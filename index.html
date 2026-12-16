@@ -3,44 +3,42 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>BloomWave 3D</title>
+  <title>Seed of Ancient Light</title>
 </head>
 <body>
   <div id="app"></div>
 
   <div id="hud" class="hidden">
     <div class="top">
-      <div class="bar hp"><span id="hpFill"></span><label id="hpText">100</label></div>
-      <div id="timer">90</div>
+      <div>
+        <div id="hearts"></div>
+        <div id="beacons">Beacons 0/3</div>
+        <div id="objective"></div>
+      </div>
       <div class="restore">
         <div id="restorePct">0%</div>
-        <div class="bar green"><span id="restoreFill"></span><i id="goalMark"></i></div>
-        <small>Restore goal 80%</small>
+        <small>World Restored</small>
+        <div id="timer">0:00</div>
       </div>
     </div>
-    <div class="bar xp"><span id="xpFill"></span><label id="lvl">Lv 1</label></div>
     <div id="banner"></div>
+    <div id="prompt"></div>
     <div id="dash">DASH<i></i></div>
-    <div id="hint">WASD / Arrows / hold left mouse to move &middot; Space / Shift / right click to dash &middot; M mute</div>
+    <div id="hint">WASD / Arrows move &middot; Space / Left click slash &middot; Shift / Right click dash &middot; E awaken &middot; M mute</div>
   </div>
 
   <div id="menu" class="panel">
-    <h1>BloomWave <b>3D</b></h1>
-    <p class="tag">The floating island is choking on smog. Bring it back to life.</p>
+    <h1>Seed of <b>Ancient Light</b></h1>
+    <p class="tag">The Blight has turned the floating shrine to grey stone. You are its Eco-Knight.</p>
     <ul>
-      <li><b>Goal:</b> restore <b>80%</b> of the island before <b>90 seconds</b> run out.</li>
-      <li><b>Move:</b> WASD, arrow keys, or hold the left mouse button. <b>Dash:</b> Space, Shift or right click.</li>
-      <li>Your <b>BloomWave</b> pulses on its own: it heals the ground and pops smog.</li>
-      <li>Hit pink <b>Bloom Nodes</b> with your wave: they burst and chain to nearby nodes.</li>
-      <li>Grab glowing <b>Bio-Seeds</b> to level up and pick an upgrade.</li>
-      <li>Smog re-pollutes the ground. A <b>Smog Titan</b> and a final <b>Smog Surge</b> hit near the end.</li>
+      <li><b>Goal:</b> awaken the <b>3 Ancient Beacons</b>, then destroy the <b>Blight Core</b> at the Ancient Tree.</li>
+      <li><b>Move:</b> WASD / arrows. <b>Slash:</b> Space or left click: purifies the ground in front of you.</li>
+      <li><b>Dash:</b> Shift or right click. Don't dash into the void!</li>
+      <li>West beacon is wrapped in vines. East beacon is across a chasm: push the stone block onto the plate.</li>
+      <li>You have 5 hearts. Pink seeds heal you.</li>
     </ul>
     <button id="startBtn">Start (Enter)</button>
-  </div>
-
-  <div id="cards" class="panel hidden">
-    <h2>Level up! Pick one</h2>
-    <div id="cardList"></div>
+    <p class="alt"><a href="./bloomwave.html">Earlier prototype: BloomWave 3D</a></p>
   </div>
 
   <div id="end" class="panel hidden">
@@ -50,6 +48,6 @@
     <button id="restartBtn">Play again (R)</button>
   </div>
 
-  <script type="module" src="/src/main.ts"></script>
+  <script type="module" src="/src/shrine/main.ts"></script>
 </body>
 </html>

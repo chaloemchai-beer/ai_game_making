@@ -1,0 +1,302 @@
+import * as THREE from 'three';
+
+export const TILE = 1.25;
+const BLIGHT = new THREE.Color(0x4b4552);
+const GREEN = new THREE.Color(0x62c24a);
+
+type Shape = { k: 'c'; x: number; z: number; r: number } | { k: 'r'; x0: number; z0: number; x1: number; z1: number };
+const circle = (x: number, z: number, r: number): Shape => ({ k: 'c', x, z, r });
+const rect = (x0: number, z0: number, x1: number, z1: number): Shape => ({ k: 'r', x0, z0, x1, z1 });
+const inside = (s: Shape, x: number, z: number) =>
+  s.k === 'c' ? (x - s.x) ** 2 + (z - s.z) ** 2 <= s.r * s.r : x >= s.x0 && x <= s.x1 && z >= s.z0 && z <= s.z1;
+
+export const SPOTS = {
+  start: { x: 0, z: 25 }, west: { x: -25, z: 0 }, north: { x: 0, z: -25 }, east: { x: 25, z: 0 },
+  block: { x: 7, z: 6 }, plate: { x: 11.6, z: 0 },
+};
+/** Chasm between the hub and the east island. The bridge spans it once the plate is pressed. */
+export const GAP = { x0: 12.6, x1: 18, z0: -1.8, z1: 1.8 };
+
+// Hub with the Ancient Tree, start platform (south) and three beacon islands joined by paths.
+const SHAPES: Shape[] = [
+  circle(0, 0, 11), circle(0, 25, 6.5), rect(-2.2, 10, 2.2, 19.5),
+  circle(-25, 0, 7.5), rect(-19, -2.2, -10, 2.2),
+  circle(0, -25, 7.5), rect(-2.2, -19, 2.2, -10),
+  rect(10, -2.6, 13, 2.6), circle(25, 0, 7.5),
+];
+
+export interface Tile { x: number; z: number; health: number; shown: number; jitter: number; sprout: Sprout | null }
+interface Sprout { x: number; z: number; rot: number; size: number; age: number; dying: boolean; kind: number; tile: Tile }
+
+const easeOutBack = (t: number) => 1 + 2.7 * Math.pow(t - 1, 3) + 1.7 * Math.pow(t - 1, 2);
+
+/** Instanced vegetation: kind 0 = pine, 1 = round tree, 2 = flower. */
+class Sprouts {
+  list: Sprout[] = [];
+  private trunk: THREE.InstancedMesh;
+  private pine: THREE.InstancedMesh;
+  private round: THREE.InstancedMesh;
+  private flower: THREE.InstancedMesh;
+  private m = new THREE.Matrix4();
+  private q = new THREE.Quaternion();
+  private v = new THREE.Vector3();
+  private s = new THREE.Vector3();
+  private up = new THREE.Vector3(0, 1, 0);
+  private flowerColors = [0xff8fc8, 0xfff07a, 0xffffff, 0xb59cff].map((c) => new THREE.Color(c));
+
+  constructor(scene: THREE.Scene, private cap = 500) {
+    const mk = (geo: THREE.BufferGeometry, color: number) => {
+      const im = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ color, flatShading: true }), cap);
+      im.castShadow = true;
+      im.count = 0;
+      scene.add(im);
+      return im;
+    };
+    this.trunk = mk(new THREE.CylinderGeometry(0.12, 0.18, 0.8, 6).translate(0, 0.4, 0), 0x7a5534);
+    this.pine = mk(new THREE.ConeGeometry(0.7, 1.6, 7).translate(0, 1.4, 0), 0x3fa34d);
+    this.round = mk(new THREE.IcosahedronGeometry(0.75, 0).translate(0, 1.25, 0), 0x56b84a);
+    this.flower = mk(new THREE.IcosahedronGeometry(0.16, 0).translate(0, 0.25, 0), 0xffffff);
+    this.flower.castShadow = false;
+  }
+
+  add(t: Tile, kind: number) {
+    if (this.list.length >= this.cap) return;
+    const sp: Sprout = {
+      x: t.x + (Math.random() - 0.5) * 0.7, z: t.z + (Math.random() - 0.5) * 0.7, rot: Math.random() * 6.28,
+      size: kind === 2 ? 0.8 + Math.random() * 0.6 : 0.7 + Math.random() * 0.6, age: 0, dying: false, kind, tile: t,
+    };
+    t.sprout = sp;
+    this.list.push(sp);
+  }
+
+  update(dt: number) {
+    for (let i = this.list.length - 1; i >= 0; i--) {
+      const sp = this.list[i];
+      if (sp.tile.health < 0.3) sp.dying = true;
+      if (sp.dying) {
+        sp.age -= dt * 3;
+        if (sp.age <= 0) { sp.tile.sprout = null; this.list.splice(i, 1); }
+      } else sp.age = Math.min(1, sp.age + dt * 2.5);
+    }
+    let nt = 0, np = 0, nr = 0, nf = 0;
+    for (const sp of this.list) {
+      const k = Math.max(0.001, (sp.dying ? sp.age : easeOutBack(sp.age)) * sp.size);
+      this.m.compose(this.v.set(sp.x, 0, sp.z), this.q.setFromAxisAngle(this.up, sp.rot), this.s.setScalar(k));
+      if (sp.kind === 2) {
+        this.flower.setMatrixAt(nf, this.m);
+        this.flower.setColorAt(nf, this.flowerColors[Math.floor(sp.rot) % 4]);
+        nf++;
+      } else {
+        this.trunk.setMatrixAt(nt++, this.m);
+        if (sp.kind === 0) this.pine.setMatrixAt(np++, this.m); else this.round.setMatrixAt(nr++, this.m);
+      }
+    }
+    for (const [im, n] of [[this.trunk, nt], [this.pine, np], [this.round, nr], [this.flower, nf]] as const) {
+      im.count = n;
+      im.instanceMatrix.needsUpdate = true;
+      if (im.instanceColor) im.instanceColor.needsUpdate = true;
+    }
+  }
+
+  clear() { for (const sp of this.list) sp.tile.sprout = null; this.list = []; }
+}
+
+interface Wave { x: number; z: number; r: number; max: number; speed: number }
+
+/** Shrine island: blighted tiles (health 0) that turn green (health 1) when purified. */
+export class ShrineMap {
+  tiles: Tile[] = [];
+  restored = 0;
+  bridgeOpen = false;
+  onRestored: (t: Tile) => void = () => {};
+  private N = Math.ceil(34 / TILE);
+  private side = this.N * 2 + 1;
+  private grid = new Int32Array(this.side * this.side).fill(-1);
+  private mesh: THREE.InstancedMesh;
+  private sprouts: Sprouts;
+  private waves: Wave[] = [];
+  private bridge: THREE.Group;
+  private color = new THREE.Color();
+
+  constructor(scene: THREE.Scene) {
+    for (let ix = 0; ix < this.side; ix++)
+      for (let iz = 0; iz < this.side; iz++) {
+        const x = (ix - this.N) * TILE, z = (iz - this.N) * TILE;
+        if (!SHAPES.some((s) => inside(s, x, z))) continue;
+        this.grid[ix * this.side + iz] = this.tiles.length;
+        this.tiles.push({ x, z, health: 0, shown: 0, jitter: Math.random(), sprout: null });
+      }
+
+    this.mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(TILE * 0.97, 0.5, TILE * 0.97), new THREE.MeshStandardMaterial({ roughness: 0.9 }), this.tiles.length);
+    this.mesh.receiveShadow = true;
+    const m = new THREE.Matrix4();
+    this.tiles.forEach((t, i) => {
+      m.makeTranslation(t.x, -0.25 + t.jitter * 0.07, t.z);
+      this.mesh.setMatrixAt(i, m);
+      this.paint(i);
+    });
+    scene.add(this.mesh);
+    this.sprouts = new Sprouts(scene);
+
+    // Rock underside of each landmass.
+    const rockMat = new THREE.MeshStandardMaterial({ color: 0x6b5a4c, roughness: 1, flatShading: true });
+    for (const s of SHAPES) {
+      if (s.k === 'c') {
+        const base = new THREE.Mesh(new THREE.CylinderGeometry(s.r + 0.3, s.r * 0.3, 9, 22, 2), rockMat);
+        base.position.set(s.x, -4.75, s.z);
+        scene.add(base);
+      } else {
+        const base = new THREE.Mesh(new THREE.BoxGeometry(s.x1 - s.x0 + 0.4, 3, s.z1 - s.z0 + 0.4), rockMat);
+        base.position.set((s.x0 + s.x1) / 2, -1.75, (s.z0 + s.z1) / 2);
+        scene.add(base);
+      }
+    }
+
+    // Ruins: pillars around the hub and an arch on the south path.
+    const stone = new THREE.MeshStandardMaterial({ color: 0x9a94a0, flatShading: true });
+    for (let i = 0; i < 8; i++) {
+      const a = Math.PI / 8 + (i * Math.PI) / 4, h = 1.5 + Math.random() * 2.2;
+      const p = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.55, h, 7), stone);
+      p.position.set(Math.cos(a) * 9.6, h / 2, Math.sin(a) * 9.6);
+      p.castShadow = true;
+      scene.add(p);
+    }
+    for (const sx of [-2.7, 2.7]) {
+      const p = new THREE.Mesh(new THREE.BoxGeometry(0.8, 4, 0.8), stone);
+      p.position.set(sx, 2, 15);
+      p.castShadow = true;
+      scene.add(p);
+    }
+    const lintel = new THREE.Mesh(new THREE.BoxGeometry(6.6, 0.8, 1), stone);
+    lintel.position.set(0, 4.3, 15);
+    lintel.castShadow = true;
+    scene.add(lintel);
+    const rockGeo = new THREE.DodecahedronGeometry(0.7, 0);
+    for (let i = 0; i < 26; i++) {
+      const t = this.tiles[(Math.random() * this.tiles.length) | 0];
+      if (Math.hypot(t.x, t.z) < 8 || Math.abs(t.x) < 3 || Math.abs(t.z) < 3) continue;
+      const r = new THREE.Mesh(rockGeo, stone);
+      r.position.set(t.x, 0.15, t.z);
+      r.scale.set(0.6 + Math.random(), 0.4 + Math.random() * 0.5, 0.6 + Math.random());
+      r.castShadow = true;
+      scene.add(r);
+    }
+
+    // Bridge planks (hidden below until raised).
+    this.bridge = new THREE.Group();
+    const plank = new THREE.MeshStandardMaterial({ color: 0xa07a4e, flatShading: true });
+    for (let x = GAP.x0; x < GAP.x1; x += 0.6) {
+      const b = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.25, 3.8), plank);
+      b.position.set(x + 0.3, -0.12, 0);
+      b.castShadow = b.receiveShadow = true;
+      this.bridge.add(b);
+    }
+    this.bridge.position.y = -12;
+    this.bridge.visible = false;
+    scene.add(this.bridge);
+  }
+
+  get percent() { return this.restored / this.tiles.length; }
+
+  walkable(x: number, z: number) {
+    if (this.bridgeOpen && x >= GAP.x0 - 0.5 && x <= GAP.x1 + 0.5 && z >= GAP.z0 && z <= GAP.z1) return true;
+    return SHAPES.some((s) => inside(s, x, z));
+  }
+
+  openBridge() { this.bridgeOpen = true; this.bridge.visible = true; }
+
+  private paint(i: number) {
+    const t = this.tiles[i];
+    this.color.copy(BLIGHT).lerp(GREEN, t.shown).offsetHSL(0, 0, (t.jitter - 0.5) * 0.06);
+    this.mesh.setColorAt(i, this.color);
+  }
+
+  private forCircle(x: number, z: number, r: number, fn: (t: Tile) => void) {
+    const n = this.side, N = this.N, r2 = r * r;
+    const ix0 = Math.max(0, Math.floor((x - r) / TILE + N)), ix1 = Math.min(n - 1, Math.ceil((x + r) / TILE + N));
+    const iz0 = Math.max(0, Math.floor((z - r) / TILE + N)), iz1 = Math.min(n - 1, Math.ceil((z + r) / TILE + N));
+    for (let ix = ix0; ix <= ix1; ix++)
+      for (let iz = iz0; iz <= iz1; iz++) {
+        const idx = this.grid[ix * n + iz];
+        if (idx < 0) continue;
+        const t = this.tiles[idx];
+        if ((t.x - x) ** 2 + (t.z - z) ** 2 <= r2) fn(t);
+      }
+  }
+
+  private heal(t: Tile) {
+    if (t.health < 0.5) {
+      this.onRestored(t);
+      if (!t.sprout) {
+        const r = Math.random();
+        if (r < 0.08) this.sprouts.add(t, r < 0.04 ? 0 : 1);
+        else if (r < 0.3) this.sprouts.add(t, 2);
+      }
+    }
+    t.health = 1;
+  }
+
+  restoreCircle(x: number, z: number, r: number) { this.forCircle(x, z, r, (t) => this.heal(t)); }
+
+  /** Purify a cone in front of (x, z): angle is the facing, half is the half-width in radians. */
+  restoreFan(x: number, z: number, angle: number, range: number, half: number) {
+    this.forCircle(x, z, range, (t) => {
+      const a = Math.atan2(t.x - x, t.z - z);
+      const d = Math.atan2(Math.sin(a - angle), Math.cos(a - angle));
+      if (Math.abs(d) <= half || Math.hypot(t.x - x, t.z - z) < 1) this.heal(t);
+    });
+  }
+
+  polluteCircle(x: number, z: number, r: number, amount: number) {
+    this.forCircle(x, z, r, (t) => { t.health = Math.max(0, t.health - amount); });
+  }
+
+  /** Expanding purification ring (beacons, finale). */
+  wave(x: number, z: number, max: number, speed = 14) { this.waves.push({ x, z, r: 0, max, speed }); }
+
+  randomBlightedTile(farFrom?: { x: number; z: number }, minDist = 0) {
+    for (let i = 0; i < 40; i++) {
+      const t = this.tiles[(Math.random() * this.tiles.length) | 0];
+      if (t.health >= 0.5) continue;
+      if (farFrom && Math.hypot(t.x - farFrom.x, t.z - farFrom.z) < minDist) continue;
+      return t;
+    }
+    return null;
+  }
+
+  update(dt: number) {
+    for (let i = this.waves.length - 1; i >= 0; i--) {
+      const w = this.waves[i];
+      w.r = Math.min(w.max, w.r + w.speed * dt);
+      this.restoreCircle(w.x, w.z, w.r);
+      if (w.r >= w.max) this.waves.splice(i, 1);
+    }
+
+    let restored = 0, dirty = false;
+    const k = Math.min(1, dt * 6);
+    for (let i = 0; i < this.tiles.length; i++) {
+      const t = this.tiles[i];
+      if (t.health >= 0.5) restored++;
+      if (Math.abs(t.shown - t.health) > 0.01) {
+        t.shown += (t.health - t.shown) * k;
+        this.paint(i);
+        dirty = true;
+      }
+    }
+    this.restored = restored;
+    if (dirty && this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
+    this.sprouts.update(dt);
+
+    if (this.bridge.visible && this.bridge.position.y < 0) this.bridge.position.y = Math.min(0, this.bridge.position.y + dt * 10);
+  }
+
+  reset() {
+    this.waves = [];
+    this.sprouts.clear();
+    for (const t of this.tiles) t.health = 0;
+    this.restoreCircle(SPOTS.start.x, SPOTS.start.z, 6.6);
+    this.bridgeOpen = false;
+    this.bridge.visible = false;
+    this.bridge.position.y = -12;
+  }
+}

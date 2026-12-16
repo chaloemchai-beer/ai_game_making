@@ -1,0 +1,309 @@
+import '../style.css';
+import './shrine.css';
+import * as THREE from 'three';
+import { createScene } from '../game/scene';
+import { Effects, Sparkles } from '../game/effects';
+import { Sfx } from '../game/audio';
+import { ShrineMap, SPOTS, GAP } from './map';
+import { Knight, SLASH_RANGE, SLASH_HALF } from './knight';
+import { Enemies, type Enemy } from './enemies';
+import { Shrine, Life, type Beacon } from './objects';
+
+type State = 'menu' | 'play' | 'finale' | 'end';
+const BLIGHT_SKY = new THREE.Color(0x5e5468);
+const CLEAR_SKY = new THREE.Color(0x9fd8f0);
+
+const { renderer, scene, camera } = createScene(document.getElementById('app')!);
+const map = new ShrineMap(scene);
+const knight = new Knight(scene);
+const enemies = new Enemies(scene);
+const shrine = new Shrine(scene);
+const life = new Life(scene);
+const fx = new Effects(scene);
+const sparkles = new Sparkles(scene, 0xb6ff6a);
+const puffs = new Sparkles(scene, 0x8a5aa8, 300, 0.45);
+const sfx = new Sfx();
+
+let state: State = 'menu';
+let time = 0, kills = 0, shake = 0, menuAngle = 0, roamTimer = 0, finaleT = 0;
+map.onRestored = (t) => { if (Math.random() < 0.4) sparkles.emit(t.x, t.z); };
+
+// ---- slash arc visual ----
+const arcMat = new THREE.MeshBasicMaterial({ color: 0xb6ff8a, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false });
+const arc = new THREE.Group();
+const arcMesh = new THREE.Mesh(new THREE.RingGeometry(0.6, SLASH_RANGE, 24, 1, -SLASH_HALF, SLASH_HALF * 2), arcMat);
+arcMesh.rotation.x = -Math.PI / 2;
+arc.add(arcMesh);
+arc.position.y = 0.6;
+scene.add(arc);
+
+// ---- UI ----
+const $ = (id: string) => document.getElementById(id)!;
+const show = (id: string, on: boolean) => $(id).classList.toggle('hidden', !on);
+let bannerTimer = 0;
+function banner(text: string) {
+  const b = $('banner');
+  b.textContent = text;
+  b.classList.add('show');
+  clearTimeout(bannerTimer);
+  bannerTimer = window.setTimeout(() => b.classList.remove('show'), 2400);
+}
+const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+
+// ---- input ----
+const keys = new Set<string>();
+addEventListener('keydown', (e) => {
+  if (e.repeat) return;
+  keys.add(e.code);
+  if (e.code === 'KeyM') sfx.toggleMute();
+  if (state === 'menu' && e.code === 'Enter') startGame();
+  else if (state === 'end' && (e.code === 'KeyR' || e.code === 'Enter')) startGame();
+  else if (state === 'play') {
+    if (e.code === 'Space') doSlash();
+    if (e.code.startsWith('Shift')) doDash();
+    if (e.code === 'KeyE') tryAwaken(true);
+  }
+  if (e.code === 'Space') e.preventDefault();
+});
+addEventListener('keyup', (e) => keys.delete(e.code));
+addEventListener('blur', () => keys.clear());
+renderer.domElement.addEventListener('pointerdown', (e) => {
+  if (state !== 'play') return;
+  if (e.button === 0) doSlash();
+  if (e.button === 2) doDash();
+});
+renderer.domElement.addEventListener('contextmenu', (e) => e.preventDefault());
+$('startBtn').addEventListener('click', startGame);
+$('restartBtn').addEventListener('click', startGame);
+
+// ---- flow ----
+function startGame() {
+  sfx.init();
+  sfx.tempo = 0.27;
+  sfx.startMusic();
+  enemies.clear();
+  life.clear();
+  fx.clear();
+  sparkles.clear();
+  puffs.clear();
+  map.reset();
+  shrine.reset();
+  knight.reset(SPOTS.start.x, SPOTS.start.z);
+  const ring = (kind: 'slime' | 'wisp', c: { x: number; z: number }, n: number, zone: 'west' | 'north' | 'east' | 'hub', r = 4, off = 0) => {
+    for (let i = 0; i < n; i++) { const a = off + (i / n) * Math.PI * 2; enemies.spawn(kind, c.x + Math.cos(a) * r, c.z + Math.sin(a) * r, zone); }
+  };
+  ring('slime', SPOTS.west, 3, 'west');
+  ring('slime', SPOTS.north, 2, 'north', 3);
+  ring('wisp', SPOTS.north, 2, 'north', 5, 0.8);
+  ring('slime', SPOTS.east, 2, 'east', 3);
+  ring('wisp', SPOTS.east, 1, 'east', 4.5, 1);
+  ring('slime', { x: 0, z: 0 }, 3, 'hub', 9, 0.6);
+  time = 0; kills = 0; roamTimer = 10; shake = 0;
+  state = 'play';
+  show('menu', false); show('end', false); show('hud', true);
+  banner('Awaken the 3 Ancient Beacons');
+}
+
+function endGame(win: boolean) {
+  state = 'end';
+  sfx.stopMusic();
+  if (win) sfx.win(); else sfx.lose();
+  const pct = Math.floor(map.percent * 100);
+  const score = win ? Math.max(0, Math.round(20000 - time * 60)) + knight.hearts * 1000 + kills * 50 : pct * 50 + shrine.awakeCount * 1500 + kills * 50;
+  $('end').className = `panel ${win ? 'win' : 'lose'}`;
+  $('endTitle').textContent = win ? 'The shrine blooms again!' : 'The Blight prevails...';
+  $('endText').textContent = win ? `The Ancient Tree is alive. Time: ${fmt(time)}` : 'Your hearts ran out. The shrine still needs you.';
+  $('endStats').innerHTML = [`Score: <b>${score}</b>`, `World Restored: ${pct}%`, `Beacons: ${shrine.awakeCount}/3`, `Blight cleared: ${kills}`, `Hearts left: ${Math.max(0, knight.hearts)}`].join('<br>');
+  show('hud', false); show('end', true);
+}
+
+function onKill(e: Enemy) {
+  kills++;
+  const p = e.obj.position;
+  puffs.emit(p.x, p.z, e.kind === 'core' ? 80 : 10, e.radius * 1.5, 3);
+  map.restoreCircle(p.x, p.z, e.kind === 'core' ? 6 : 2.2);
+  if (e.kind !== 'core' && Math.random() < (e.kind === 'wisp' ? 0.4 : 0.25)) life.dropHeart(p.x, p.z);
+  if (e.kind === 'core') startFinale();
+}
+
+function doSlash() {
+  if (!knight.slash()) return;
+  sfx.slash();
+  const p = knight.pos, f = knight.facing;
+  arc.position.x = p.x; arc.position.z = p.z;
+  arc.rotation.y = f - Math.PI / 2;
+  arcMat.opacity = 0.75;
+  map.restoreFan(p.x, p.z, f, SLASH_RANGE, SLASH_HALF);
+  const killed = enemies.slash(p.x, p.z, f, SLASH_RANGE, SLASH_HALF, 1);
+  if (killed.length) sfx.hit();
+  killed.forEach(onKill);
+  const cut = shrine.slashVines(p.x, p.z, f, SLASH_RANGE, SLASH_HALF);
+  if (cut) { sfx.hit(); puffs.emit(p.x + knight.dirX * 2, p.z + knight.dirZ * 2, 12, 1, 2); if (!shrine.vines.length) banner('The vines are gone!'); }
+}
+
+function doDash() {
+  if (!knight.dash()) return;
+  sfx.dash();
+}
+
+function blockers(b: Beacon): string | null {
+  if (b.zone === 'west' && shrine.vines.length) return `Cut the blight vines (${shrine.vines.length} left)`;
+  const g = enemies.count(b.zone);
+  return g ? `Defeat the guardians (${g} left)` : null;
+}
+
+function tryAwaken(pressed: boolean) {
+  for (const b of shrine.beacons) {
+    if (b.awake) continue;
+    const d = Math.hypot(knight.pos.x - b.x, knight.pos.z - b.z);
+    if (d > 3.5 || blockers(b)) continue;
+    if (!pressed && d > 2.2) continue;
+    shrine.awaken(b);
+    map.wave(b.x, b.z, 14);
+    fx.ring(b.x, b.z, 14, 0x9ff0ff, 1.2);
+    sparkles.emit(b.x, b.z, 80, 3, 6);
+    for (let i = 0; i < 3; i++) life.bunny(b.x + (Math.random() - 0.5) * 6, b.z + (Math.random() - 0.5) * 6);
+    sfx.beacon();
+    shake = 0.4;
+    const n = shrine.awakeCount;
+    banner(`Beacon awakened ${n}/3`);
+    if (n === 3) {
+      shrine.openGate();
+      enemies.spawn('core', 0, 0, 'boss');
+      window.setTimeout(() => { banner('The barrier falls... the Blight Core awakens!'); sfx.rumble(); shake = 0.7; }, 1600);
+    }
+  }
+}
+
+function startFinale() {
+  state = 'finale';
+  finaleT = 3.8;
+  for (const e of [...enemies.list]) puffs.emit(e.obj.position.x, e.obj.position.z, 10, 1, 3);
+  enemies.clear();
+  map.wave(0, 0, 50, 15);
+  fx.ring(0, 0, 30, 0xffffff, 1.5);
+  shrine.bloomTree();
+  for (let i = 0; i < 10; i++) { const a = Math.random() * 6.28, r = 7 + Math.random() * 4; life.bunny(Math.cos(a) * r, Math.sin(a) * r); }
+  sfx.beacon();
+  banner('The Ancient Tree awakens!');
+  shake = 0.8;
+}
+
+function prompt(): string {
+  const p = knight.pos;
+  for (const b of shrine.beacons) {
+    if (b.awake || Math.hypot(p.x - b.x, p.z - b.z) > 5) continue;
+    return blockers(b) ?? 'Press E to awaken the beacon';
+  }
+  if (!shrine.plateDone && Math.hypot(p.x - shrine.block.position.x, p.z - shrine.block.position.z) < 3.5) return 'Push the stone block onto the glowing plate';
+  if (!map.bridgeOpen && p.x > 9 && Math.abs(p.z) < 3.5) return 'The bridge is down. Find a way to raise it.';
+  return '';
+}
+
+function readMove(): [number, number] {
+  let dx = 0, dz = 0;
+  if (keys.has('KeyW') || keys.has('ArrowUp')) dz -= 1;
+  if (keys.has('KeyS') || keys.has('ArrowDown')) dz += 1;
+  if (keys.has('KeyA') || keys.has('ArrowLeft')) dx -= 1;
+  if (keys.has('KeyD') || keys.has('ArrowRight')) dx += 1;
+  return [dx, dz];
+}
+
+function update(dt: number) {
+  time += dt;
+  const [dx, dz] = readMove();
+  knight.move(dx, dz, dt, map);
+  shrine.blockGate(knight.pos);
+  if (shrine.pushBlock(knight.pos, map)) {
+    map.openBridge();
+    sfx.rumble();
+    banner('A bridge rises across the chasm!');
+    shake = 0.4;
+  }
+  if (knight.update(dt, map) === 'fell') { sfx.hurt(); shake = 0.4; }
+  if (knight.dashTime > 0) sparkles.emit(knight.pos.x, knight.pos.z, 2, 0.6, 1.2);
+
+  enemies.update(dt, knight, map, (x, z) => { if (knight.hurt(x, z)) { sfx.hurt(); shake = 0.35; } });
+  tryAwaken(false);
+
+  roamTimer -= dt;
+  if (roamTimer <= 0 && enemies.list.length < 14 && !enemies.core) {
+    roamTimer = 9;
+    const t = map.randomBlightedTile(knight.pos, 12);
+    if (t && !(t.x > GAP.x0 && Math.abs(t.z) < 3 && !map.bridgeOpen)) enemies.spawn('slime', t.x, t.z, 'roam');
+  }
+
+  const healed = life.update(dt, knight.pos, map);
+  if (healed) { knight.hearts = Math.min(knight.maxHearts, knight.hearts + healed); sfx.heart(); }
+
+  const hearts = $('hearts');
+  hearts.innerHTML = Array.from({ length: knight.maxHearts }, (_, i) => `<span class="${i < knight.hearts ? '' : 'empty'}">&#9829;</span>`).join('');
+  $('beacons').innerHTML = `Beacons <b>${shrine.awakeCount}/3</b>`;
+  $('objective').textContent = shrine.awakeCount < 3 ? 'Follow the purple beams to the beacons' : 'Destroy the Blight Core at the Ancient Tree';
+  $('restorePct').textContent = `${Math.floor(map.percent * 100)}%`;
+  $('timer').textContent = fmt(time);
+  $('prompt').textContent = prompt();
+  const dash = $('dash');
+  dash.style.setProperty('--k', `${knight.dashReady}`);
+  dash.classList.toggle('ready', knight.dashReady >= 1);
+
+  if (knight.hearts <= 0) endGame(false);
+}
+
+// ---- camera: elevated third-person (~50 degrees), follows automatically ----
+const camPos = new THREE.Vector3();
+const look = new THREE.Vector3();
+const lead = new THREE.Vector3();
+const leadTarget = new THREE.Vector3();
+function updateCamera(dt: number) {
+  if (state === 'menu') {
+    menuAngle += dt * 0.1;
+    camera.position.set(Math.sin(menuAngle) * 46, 30, Math.cos(menuAngle) * 46);
+    camera.lookAt(0, 0, 0);
+    return;
+  }
+  const p = knight.pos;
+  const focusX = state === 'finale' ? 0 : p.x, focusZ = state === 'finale' ? 0 : p.z;
+  const zoom = state === 'finale' ? 1.6 : 1;
+  leadTarget.set(knight.moving ? knight.dirX * 2.5 : 0, 0, knight.moving ? knight.dirZ * 2.5 : 0);
+  lead.lerp(leadTarget, 1 - Math.exp(-dt * 2.5));
+  camPos.set(focusX + lead.x, 15 * zoom, focusZ + lead.z + 12 * zoom);
+  camera.position.lerp(camPos, 1 - Math.exp(-dt * (state === 'finale' ? 1.5 : 4)));
+  shake = Math.max(0, shake - dt);
+  const s = shake * 0.5;
+  look.set(focusX + lead.x + (Math.random() - 0.5) * s, 0.5, focusZ + lead.z - 1.5 + (Math.random() - 0.5) * s);
+  camera.lookAt(look);
+}
+
+let last = performance.now();
+renderer.setAnimationLoop(() => {
+  const now = performance.now();
+  const dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+
+  if (state === 'play') update(dt);
+  if (state === 'finale') {
+    finaleT -= dt;
+    knight.update(dt, map);
+    life.update(dt, knight.pos, map);
+    $('restorePct').textContent = `${Math.floor(map.percent * 100)}%`;
+    if (finaleT <= 0) endGame(true);
+  }
+  if (state === 'end' || state === 'menu') life.update(dt, knight.pos, map);
+  map.update(dt);
+  shrine.update(dt, now / 1000);
+  fx.update(dt);
+  sparkles.update(dt);
+  puffs.update(dt);
+  arcMat.opacity = Math.max(0, arcMat.opacity - dt * 5);
+
+  (scene.background as THREE.Color).copy(BLIGHT_SKY).lerp(CLEAR_SKY, map.percent);
+  (scene.fog as THREE.Fog).color.copy(scene.background as THREE.Color);
+  (scene.fog as THREE.Fog).far = 130;
+
+  updateCamera(dt);
+  renderer.render(scene, camera);
+});
+
+// Dev-only handles for play-testing from the console.
+if (import.meta.env.DEV) Object.assign(window, { knight, map, enemies, shrine });

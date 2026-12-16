@@ -56,6 +56,12 @@ export class Sfx {
   boss() { this.tone(75, 1.4, 'sawtooth', 0.28, 38); }
   chain(n: number) { this.seq([659, 880, 1175, 1568].map((f) => f * (1 + n * 0.06)), 0.05, 0.5, 'sine', 0.2); this.tone(110, 0.8, 'sine', 0.3, 55); }
   dash() { this.tone(500, 0.18, 'sine', 0.12, 1400); }
+  slash() { this.tone(900, 0.13, 'sawtooth', 0.05, 250); this.tone(1800, 0.08, 'triangle', 0.04, 700); }
+  hit() { this.tone(240, 0.1, 'square', 0.08, 120); }
+  beacon() { this.seq([523, 784, 1047, 1319, 1568], 0.08, 0.7, 'sine', 0.18); this.tone(65, 1.5, 'sine', 0.35, 130); }
+  rumble() { this.tone(55, 1.2, 'sawtooth', 0.2, 35); }
+  heart() { this.seq([880, 1320], 0.06, 0.2, 'triangle', 0.15); }
+  orb() { this.tone(400, 0.25, 'sine', 0.05, 200); }
   win() { this.seq([523, 659, 784, 1047, 1319], 0.12, 0.4, 'triangle', 0.2); }
   lose() { this.seq([392, 330, 262, 196], 0.18, 0.45, 'sine', 0.2); }
 

@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BloomWave 3D</title>
+</head>
+<body>
+  <div id="app"></div>
+
+  <div id="hud" class="hidden">
+    <div class="top">
+      <div class="bar hp"><span id="hpFill"></span><label id="hpText">100</label></div>
+      <div id="timer">90</div>
+      <div class="restore">
+        <div id="restorePct">0%</div>
+        <div class="bar green"><span id="restoreFill"></span><i id="goalMark"></i></div>
+        <small>Restore goal 80%</small>
+      </div>
+    </div>
+    <div class="bar xp"><span id="xpFill"></span><label id="lvl">Lv 1</label></div>
+    <div id="banner"></div>
+    <div id="dash">DASH<i></i></div>
+    <div id="hint">WASD / Arrows / hold left mouse to move &middot; Space / Shift / right click to dash &middot; M mute</div>
+  </div>
+
+  <div id="menu" class="panel">
+    <h1>BloomWave <b>3D</b></h1>
+    <p class="tag">The floating island is choking on smog. Bring it back to life.</p>
+    <ul>
+      <li><b>Goal:</b> restore <b>80%</b> of the island before <b>90 seconds</b> run out.</li>
+      <li><b>Move:</b> WASD, arrow keys, or hold the left mouse button. <b>Dash:</b> Space, Shift or right click.</li>
+      <li>Your <b>BloomWave</b> pulses on its own: it heals the ground and pops smog.</li>
+      <li>Hit pink <b>Bloom Nodes</b> with your wave: they burst and chain to nearby nodes.</li>
+      <li>Grab glowing <b>Bio-Seeds</b> to level up and pick an upgrade.</li>
+      <li>Smog re-pollutes the ground. A <b>Smog Titan</b> and a final <b>Smog Surge</b> hit near the end.</li>
+    </ul>
+    <button id="startBtn">Start (Enter)</button>
+  </div>
+
+  <div id="cards" class="panel hidden">
+    <h2>Level up! Pick one</h2>
+    <div id="cardList"></div>
+  </div>
+
+  <div id="end" class="panel hidden">
+    <h1 id="endTitle"></h1>
+    <p id="endText"></p>
+    <div id="endStats"></div>
+    <button id="restartBtn">Play again (R)</button>
+  </div>
+
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

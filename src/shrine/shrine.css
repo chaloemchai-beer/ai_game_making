@@ -1,0 +1,11 @@
+#hearts { font-size: 26px; letter-spacing: 2px; color: #ff5a7a; text-shadow: 0 2px 4px rgba(0,0,0,.6); }
+#hearts .empty { color: rgba(255,255,255,.25); }
+#beacons { font-weight: 800; margin-top: 2px; text-shadow: 0 1px 3px #000; }
+#beacons b { color: #9ff0ff; }
+#objective { font-size: 13px; opacity: .9; margin-top: 2px; text-shadow: 0 1px 3px #000; }
+#hud #timer { font-size: 18px; text-align: right; }
+#prompt { position: fixed; bottom: 92px; left: 0; right: 0; text-align: center; font-size: 17px; font-weight: 700; text-shadow: 0 2px 6px #000; }
+#prompt:not(:empty) { animation: pulse 1.2s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: .6; } }
+.alt { margin: 14px 0 0; font-size: 12px; }
+.alt a { color: #9dff7a; opacity: .7; }
