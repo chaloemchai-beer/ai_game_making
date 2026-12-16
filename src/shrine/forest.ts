@@ -187,6 +187,8 @@ export class Forest {
   private water: THREE.MeshStandardMaterial;
   private blightLeaf = new THREE.Color(0x8d8495);
   private white = new THREE.Color(0xffffff);
+  /** Trunk positions and radii (x, z, r) for camera collision. */
+  private trunks: Float32Array = new Float32Array(0);
   private waterDead = new THREE.Color(0x4a3a5a);
   private waterLive = new THREE.Color(0x2c6f78);
 
@@ -296,6 +298,8 @@ export class Forest {
       return im;
     };
     const trunkH = 9;
+    this.trunks = new Float32Array(trees.length * 3);
+    trees.forEach((mm, i) => this.trunks.set([mm.elements[12], mm.elements[14], 1.1 * Math.hypot(mm.elements[0], mm.elements[2])], i * 3));
     const trunkGeo = trunkGeometry(trunkH);
     inst(trunkGeo, barkMat, trees, false);
     const canopy = foliage(new THREE.Vector3(0.3, trunkH * 0.95, 0), new THREE.Vector3(3.4, 2.4, 3.4), 46, [2, 3]);
@@ -317,6 +321,19 @@ export class Forest {
     inst(build(foliage(new THREE.Vector3(0, 0.75, 0), new THREE.Vector3(1.1, 0.8, 1.1), 20, [0.9, 1.3])), bushMat, bushes, false);
     inst(fernGeometry(), fernMat, ferns, false);
     inst(rockGeometry(), rockMat, rocks, true);
+  }
+
+  /** Shortest camera distance along (dx, dz) from the focus before a trunk blocks the view. */
+  cameraLimit(fx: number, fz: number, dx: number, dz: number, dist: number) {
+    const tr = this.trunks;
+    for (let i = 0; i < tr.length; i += 3) {
+      const ox = tr[i] - fx, oz = tr[i + 1] - fz;
+      const along = ox * dx + oz * dz;
+      if (along <= 0 || along > dist + tr[i + 2]) continue;
+      const side = Math.abs(ox * dz - oz * dx);
+      if (side < tr[i + 2] + 0.35) dist = Math.min(dist, along - tr[i + 2] - 0.35);
+    }
+    return Math.max(1.4, dist);
   }
 
   update(t: number, k: number) {

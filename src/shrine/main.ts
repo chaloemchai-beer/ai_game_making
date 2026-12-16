@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { createScene } from '../game/scene';
 import { Effects, Sparkles } from '../game/effects';
 import { Sfx } from '../game/audio';
-import { ShrineMap, SPOTS, GAP, inRavine } from './map';
+import { ShrineMap, SPOTS, GAP, inRavine, groundHeight } from './map';
 import { Knight, SLASH_RANGE, SLASH_HALF } from './knight';
 import { Enemies, type Enemy } from './enemies';
 import { Shrine, Life, type Beacon } from './objects';
@@ -293,13 +293,15 @@ function updateCamera(dt: number) {
     const behind = knight.facing + Math.PI;
     cam.yaw += Math.atan2(Math.sin(behind - cam.yaw), Math.cos(behind - cam.yaw)) * Math.min(1, dt * 1.2);
   }
-  const dist = finale ? 24 : 6.5;
+  let dist = finale ? 24 : 6.5;
   const s = Math.sin(cam.yaw), c = Math.cos(cam.yaw), cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
   const shoulder = finale ? 0 : 0.7; // offset to the camera's right
   if (finale) focus.set(0, 3, 0);
   else focus.set(knight.pos.x + c * shoulder, Math.max(0, knight.pos.y) + 1.6, knight.pos.z - s * shoulder);
+  // Pull the camera in when a tree trunk stands between it and the knight (horizontal distance).
+  if (!finale) dist = visuals.cameraLimit(focus.x, focus.z, s, c, dist * cp) / Math.max(0.2, cp);
   camPos.set(focus.x + s * cp * dist, focus.y + sp * dist, focus.z + c * cp * dist);
-  camPos.y = Math.max(0.6, camPos.y);
+  camPos.y = Math.max(groundHeight(camPos.x, camPos.z) + 0.6, camPos.y);
   camera.position.lerp(camPos, 1 - Math.exp(-dt * (finale ? 2 : 14)));
   shake = Math.max(0, shake - dt);
   const j = shake * 0.25;

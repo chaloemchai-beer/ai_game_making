@@ -254,5 +254,7 @@ export class Visuals {
     this.composer.setSize(innerWidth, innerHeight);
   }
 
+  cameraLimit(fx: number, fz: number, dx: number, dz: number, dist: number) { return this.forest.cameraLimit(fx, fz, dx, dz, dist); }
+
   render() { this.composer.render(); }
 }
