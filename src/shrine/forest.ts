@@ -55,6 +55,48 @@ function finish(c: HTMLCanvasElement) {
 }
 
 // ---------- shader helpers ----------
+/** Cheap value noise for per-pixel surface detail (no textures, no extra draw calls). */
+export const NOISE_GLSL = `
+  float dHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+  float dNoise(vec2 p) {
+    vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(dHash(i), dHash(i + vec2(1.0, 0.0)), f.x), mix(dHash(i + vec2(0.0, 1.0)), dHash(i + vec2(1.0, 1.0)), f.x), f.y);
+  }
+  float dFbm(vec2 p) { return dNoise(p) * 0.5 + dNoise(p * 2.03 + 7.1) * 0.3 + dNoise(p * 4.07 + 3.3) * 0.2; }
+  // Bump from a scalar height via screen-space derivatives (like three's bumpmap, minus the texture).
+  vec3 dBump(vec3 n, vec3 viewPos, float h, float k) {
+    vec3 dpx = dFdx(viewPos), dpy = dFdy(viewPos);
+    vec3 r1 = cross(dpy, n), r2 = cross(n, dpx);
+    float det = dot(dpx, r1);
+    vec3 g = sign(det) * (dFdx(h) * r1 + dFdy(h) * r2);
+    return normalize(abs(det) * n - g * k);
+  }
+`;
+
+/** Rock mottling or bark streaks, with bump lighting, on an instanced vertex-colored Lambert material. */
+function detailify(mat: THREE.Material, kind: 'rock' | 'bark') {
+  mat.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vDW;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        vec4 dw = vec4(transformed, 1.0);
+        #ifdef USE_INSTANCING
+          dw = instanceMatrix * dw;
+        #endif
+        vDW = (modelMatrix * dw).xyz;`);
+    const body = kind === 'rock'
+      ? `float dh = dFbm(vDW.xz * 2.6 + vDW.y * 1.7) * 0.7 + dNoise(vDW.xz * 6.0 + vDW.y * 5.0) * 0.3;
+         diffuseColor.rgb *= mix(0.62, 1.22, dh);
+         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.16, 0.2, 0.09), smoothstep(0.62, 0.8, dFbm(vDW.xz * 1.3 + 4.0)) * 0.55);`
+      : `float dh = dNoise(vec2((vDW.x + vDW.z) * 9.0, vDW.y * 0.9)) * 0.65 + dNoise(vec2((vDW.x - vDW.z) * 14.0, vDW.y * 2.5)) * 0.35;
+         diffuseColor.rgb *= mix(0.6, 1.2, dh);
+         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.1, 0.16, 0.06), smoothstep(0.6, 0.85, dFbm(vec2((vDW.x + vDW.z) * 2.0, vDW.y * 1.5))) * smoothstep(2.5, 0.0, vDW.y) * 0.6);`;
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', `#include <common>\nvarying vec3 vDW;\n${NOISE_GLSL}\nfloat dH;`)
+      .replace('#include <color_fragment>', `#include <color_fragment>\n${body}\ndH = dh;`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\nnormal = dBump(normal, -vViewPosition, dH, ${kind === 'rock' ? '0.06' : '0.05'});`);
+  };
+}
 /** Adds wind sway above height y0, and optionally lights thin cards on both faces with the same normal. */
 function windify(mat: THREE.Material, time: { value: number }, amp: number, y0: number, twoSidedLight = true) {
   mat.onBeforeCompile = (sh) => {
@@ -288,23 +330,37 @@ export class Forest {
       sh.vertexShader = sh.vertexShader
         .replace('#include <common>', `#include <common>
           attribute float aR; attribute float aPath; attribute float aN; attribute float aSlope;
-          uniform float uGlobal; varying float vR; varying float vPath; varying float vN; varying float vSlope;`)
+          uniform float uGlobal; varying float vR; varying float vPath; varying float vN; varying float vSlope; varying vec3 vTW;`)
         .replace('#include <begin_vertex>', `#include <begin_vertex>
-          vR = aR < 0.0 ? uGlobal : aR; vPath = aPath; vN = aN; vSlope = aSlope;`);
+          vR = aR < 0.0 ? uGlobal : aR; vPath = aPath; vN = aN; vSlope = aSlope; vTW = (modelMatrix * vec4(transformed, 1.0)).xyz;`);
       sh.fragmentShader = sh.fragmentShader
         .replace('#include <common>', `#include <common>
-          varying float vR; varying float vPath; varying float vN; varying float vSlope;`)
+          varying float vR; varying float vPath; varying float vN; varying float vSlope; varying vec3 vTW;
+          ${NOISE_GLSL}`)
         .replace('vec4 diffuseColor = vec4( diffuse, opacity );', `
-          vec3 deadGround = mix(vec3(0.06, 0.05, 0.07), vec3(0.13, 0.11, 0.14), vN);
-          vec3 deadPath = vec3(0.16, 0.13, 0.15);
-          vec3 grass = mix(vec3(0.035, 0.09, 0.02), vec3(0.12, 0.25, 0.05), vN);
-          vec3 dirt = mix(vec3(0.16, 0.09, 0.045), vec3(0.26, 0.17, 0.09), vN);
-          vec3 rock = mix(vec3(0.11, 0.1, 0.09), vec3(0.2, 0.19, 0.17), vN);
-          vec3 live = mix(grass, dirt, vPath);
-          vec3 dead = mix(deadGround, deadPath, vPath);
+          vec2 tw = vTW.xz;
+          float n1 = dFbm(tw * 0.55), n3 = dFbm(tw * 2.1 + 5.0), n2 = dNoise(tw * 7.0), n4 = dNoise(tw * 19.0);
+          // Ragged trail edges instead of a smooth blend.
+          float path = smoothstep(0.3, 0.7, vPath + (n3 - 0.5) * 0.55);
+          vec3 deadGround = mix(vec3(0.06, 0.05, 0.07), vec3(0.13, 0.11, 0.14), vN) * mix(0.75, 1.2, n1);
+          vec3 deadPath = vec3(0.16, 0.13, 0.15) * mix(0.8, 1.15, n3);
+          vec3 grass = mix(vec3(0.035, 0.09, 0.02), vec3(0.12, 0.25, 0.05), vN) * mix(0.7, 1.25, n1);
+          grass = mix(grass, vec3(0.15, 0.14, 0.05), smoothstep(0.6, 0.78, n3) * 0.55);   // dry patches
+          grass = mix(grass, vec3(0.08, 0.055, 0.03), smoothstep(0.72, 0.95, n2) * 0.6);  // bare soil
+          vec3 dirt = mix(vec3(0.16, 0.09, 0.045), vec3(0.26, 0.17, 0.09), vN) * mix(0.78, 1.15, n1 * 0.5 + n4 * 0.5);
+          dirt = mix(dirt, vec3(0.33, 0.3, 0.25), smoothstep(0.82, 0.96, n4) * 0.75);     // pebbles
+          float strata = sin(vTW.y * 5.5 + n3 * 5.0) * 0.5 + 0.5;
+          vec3 rock = mix(vec3(0.11, 0.1, 0.09), vec3(0.2, 0.19, 0.17), vN) * mix(0.65, 1.2, strata * 0.55 + n4 * 0.45);
+          rock = mix(rock, vec3(0.13, 0.17, 0.07), smoothstep(0.55, 0.75, n1) * 0.5 * vR); // lichen once restored
+          vec3 live = mix(grass, dirt, path);
+          vec3 dead = mix(deadGround, deadPath, path);
           vec3 c = mix(dead, live, vR);
-          c = mix(c, rock * mix(0.8, 1.0, vR), smoothstep(0.35, 0.6, vSlope));
-          vec4 diffuseColor = vec4(c, opacity);`);
+          float rk = smoothstep(0.35, 0.6, vSlope);
+          c = mix(c, rock * mix(0.8, 1.0, vR), rk);
+          float tH = mix(n2 * 0.6 + n3 * 0.4, strata * 0.7 + n3 * 0.3, rk);
+          float tK = mix(0.025, 0.07, rk) * vR + 0.015;
+          vec4 diffuseColor = vec4(c, opacity);`)
+        .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n normal = dBump(normal, -vViewPosition, tH, tK);');
     };
     this.terrain = new THREE.Mesh(geo, tmat);
     this.terrain.receiveShadow = true;
@@ -333,6 +389,7 @@ export class Forest {
     windify(fernMat, this.time, 0.07, 0.1);
     const barkMat = new THREE.MeshLambertMaterial({ vertexColors: true });
     const rockMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+    detailify(barkMat, 'bark'); detailify(rockMat, 'rock');
 
     // Placement on a jittered grid, never on the trails or in the river.
     const deadA: THREE.Matrix4[] = [], deadB: THREE.Matrix4[] = [];
@@ -401,6 +458,7 @@ export class Forest {
 
     // Dead grove: two gnarled tree shapes; leaf clusters at the twig tips grow back with the west restore.
     const deadBark = new THREE.MeshLambertMaterial({ vertexColors: true });
+    detailify(deadBark, 'bark');
     const growMat = new THREE.MeshLambertMaterial({ map: leafTex, alphaTest: 0.5, side: THREE.DoubleSide, vertexColors: true });
     this.leafMats.push(growMat);
     growMat.onBeforeCompile = (sh) => {

@@ -5,7 +5,7 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { TILE, pathAmount, type ShrineMap } from './map';
-import { Forest } from './forest';
+import { Forest, NOISE_GLSL } from './forest';
 import { Scenery } from './scenery';
 
 const BLIGHT_SKY = new THREE.Color(0x5e5468);
@@ -53,11 +53,12 @@ class Grass {
       sh.vertexShader = sh.vertexShader
         .replace('#include <common>', `#include <common>
           attribute float aH; attribute float aRestore; attribute float aSeed;
-          uniform float uTime; varying float vH; varying float vR;`)
+          uniform float uTime; varying float vH; varying float vR; varying vec3 vG;`)
         .replace('#include <begin_vertex>', `#include <begin_vertex>
           vH = aH; vR = aRestore;
           transformed.y *= mix(0.4, 1.0, aRestore);
           vec3 ip = instanceMatrix[3].xyz;
+          vG = vec3(ip.xz, aSeed);
           float w = sin(uTime * 1.7 + ip.x * 0.33 + ip.z * 0.21 + aSeed * 6.28) * 0.6
                   + sin(uTime * 3.3 + ip.x * 0.8 - ip.z * 0.5) * 0.25;
           float bend = aH * aH * mix(0.06, 0.22, aRestore);
@@ -65,12 +66,18 @@ class Grass {
           transformed.z += w * bend * 0.6;`);
       sh.fragmentShader = sh.fragmentShader
         .replace('#include <common>', `#include <common>
-          varying float vH; varying float vR;`)
+          varying float vH; varying float vR; varying vec3 vG;
+          ${NOISE_GLSL}`)
         // Blades are thin cards: light both faces as if facing up, so backfaces are not black.
         .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n normal = normalize(vNormal);')
         .replace('vec4 diffuseColor = vec4( diffuse, opacity );', `
           vec3 dead = mix(vec3(0.07, 0.055, 0.08), vec3(0.22, 0.17, 0.24), vH);
-          vec3 live = mix(vec3(0.05, 0.2, 0.03), vec3(0.28, 0.62, 0.1), vH);
+          // Meadow variation: darker lush patches, dry straw-colored patches, per-clump tint.
+          float gp = dFbm(vG.xy * 0.3), dry = smoothstep(0.58, 0.8, dFbm(vG.xy * 0.13 + 9.0));
+          vec3 live = mix(vec3(0.04, 0.15, 0.025), vec3(0.24, 0.52, 0.09), vH) * mix(0.72, 1.15, gp);
+          live = mix(live, mix(vec3(0.09, 0.09, 0.03), vec3(0.45, 0.42, 0.17), vH), dry * 0.75);
+          live *= 0.85 + 0.3 * vG.z;
+          live = mix(live, live * vec3(1.15, 1.05, 0.7), vH * vH * 0.5); // sun-bleached tips
           vec4 diffuseColor = vec4(mix(dead, live, vR), opacity);`);
     };
 
