@@ -9,6 +9,7 @@ import { Knight, SLASH_RANGE, SLASH_HALF } from './knight';
 import { Enemies, type Enemy } from './enemies';
 import { Shrine, Life, type Beacon } from './objects';
 import { Visuals } from './visuals';
+import { ThornHusk } from './thornhusk';
 
 type State = 'menu' | 'play' | 'finale' | 'end';
 
@@ -17,6 +18,8 @@ const map = new ShrineMap(scene);
 const visuals = new Visuals(renderer, scene, camera, map);
 const knight = new Knight(scene);
 const enemies = new Enemies(scene);
+const husk = new ThornHusk(scene);
+let huskSeen = false, armorHint = false;
 const shrine = new Shrine(scene);
 const life = new Life(scene);
 const fx = new Effects(scene);
@@ -94,6 +97,7 @@ function startGame() {
   sfx.tempo = 0.27;
   sfx.startMusic();
   enemies.clear();
+  husk.clear();
   life.clear();
   fx.clear();
   sparkles.clear();
@@ -105,11 +109,12 @@ function startGame() {
     for (let i = 0; i < n; i++) { const a = off + (i / n) * Math.PI * 2; enemies.spawn(kind, c.x + Math.cos(a) * r, c.z + Math.sin(a) * r, zone); }
   };
   ring('slime', SPOTS.west, 3, 'west');
-  ring('slime', SPOTS.north, 2, 'north', 3);
   ring('wisp', SPOTS.north, 2, 'north', 5, 0.8);
   ring('slime', SPOTS.east, 2, 'east', 3);
   ring('wisp', SPOTS.east, 1, 'east', 4.5, 1);
   ring('slime', { x: 0, z: 0 }, 3, 'hub', 9, 0.6);
+  husk.spawn(SPOTS.north.x, SPOTS.north.z + 4);
+  huskSeen = armorHint = false;
   time = 0; kills = 0; roamTimer = 10; shake = 0;
   cam.yaw = 0; cam.pitch = 0.32;
   camera.position.set(SPOTS.start.x, 6, SPOTS.start.z + 8);
@@ -150,6 +155,25 @@ function doSlash() {
   arc.rotation.y = f - Math.PI / 2;
   arcMat.opacity = 0.75;
   map.restoreFan(p.x, p.z, f, SLASH_RANGE, SLASH_HALF);
+  const hh = husk.slash(p.x, p.z, f, SLASH_RANGE, SLASH_HALF);
+  if (hh) {
+    sfx.hit();
+    const hp = husk.pos;
+    if (hh === 'armor') {
+      fx.ring(hp.x, hp.z, 1.4, 0xffb070, 0.25);
+      if (!armorHint) { armorHint = true; banner('Thorns deflect your blade! Strike its back.'); }
+    } else puffs.emit(hp.x, hp.z, 6, 0.8, 2);
+    if (hh === 'kill') {
+      kills++;
+      sfx.chain(2);
+      shake = 0.6;
+      puffs.emit(hp.x, hp.z, 50, 2, 4);
+      map.restoreCircle(hp.x, hp.z, 7);
+      fx.ring(hp.x, hp.z, 8, 0xb6ff8a, 0.8);
+      for (let i = 0; i < 2; i++) life.dropHeart(hp.x + (Math.random() - 0.5) * 2, hp.z + (Math.random() - 0.5) * 2);
+      banner('The Thorn Husk crumbles!');
+    }
+  }
   const killed = enemies.slash(p.x, p.z, f, SLASH_RANGE, SLASH_HALF, 1);
   if (killed.length) sfx.hit();
   killed.forEach(onKill);
@@ -163,6 +187,7 @@ function doDash() {
 }
 
 function blockers(b: Beacon): string | null {
+  if (b.zone === 'north' && husk.alive) return 'Defeat the Thorn Husk';
   if (b.zone === 'west' && shrine.vines.length) return `Cut the blight vines (${shrine.vines.length} left)`;
   const g = enemies.count(b.zone);
   return g ? `Defeat the guardians (${g} left)` : null;
@@ -246,7 +271,18 @@ function update(dt: number) {
   if (knight.update(dt, map) === 'fell') { sfx.hurt(); shake = 0.4; }
   if (knight.dashTime > 0) sparkles.emit(knight.pos.x, knight.pos.z, 2, 0.6, 1.2);
 
-  enemies.update(dt, knight, map, (x, z) => { if (knight.hurt(x, z)) { sfx.hurt(); shake = 0.35; } });
+  const hurtKnight = (x: number, z: number) => { if (knight.hurt(x, z)) { sfx.hurt(); shake = 0.35; } };
+  enemies.update(dt, knight, map, hurtKnight);
+  if (husk.update(dt, knight, map, hurtKnight)) {
+    sfx.rumble();
+    shake = Math.max(shake, 0.45);
+    const hp = husk.pos;
+    fx.ring(hp.x + Math.sin(husk.facing) * 1.6, hp.z + Math.cos(husk.facing) * 1.6, 3, 0xff5a6a, 0.4);
+    puffs.emit(hp.x + Math.sin(husk.facing) * 1.6, hp.z + Math.cos(husk.facing) * 1.6, 16, 1.5, 2.5);
+  }
+  if (husk.engaged && !huskSeen) { huskSeen = true; sfx.boss(); banner('A Thorn Husk guards the north beacon!'); }
+  show('bossBar', husk.engaged);
+  $('bossBar').style.setProperty('--k', `${husk.hpFrac}`);
   tryAwaken(false);
 
   roamTimer -= dt;
@@ -338,4 +374,4 @@ renderer.setAnimationLoop(() => {
 });
 
 // Dev-only handles for play-testing from the console.
-if (import.meta.env.DEV) Object.assign(window, { knight, map, enemies, shrine, renderer, scene, visuals });
+if (import.meta.env.DEV) Object.assign(window, { knight, map, enemies, shrine, renderer, scene, visuals, husk });

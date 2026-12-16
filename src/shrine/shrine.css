@@ -9,3 +9,5 @@
 @keyframes pulse { 50% { opacity: .6; } }
 .alt { margin: 14px 0 0; font-size: 12px; }
 .alt a { color: #9dff7a; opacity: .7; }
+#bossBar { position: fixed; top: 64px; left: 50%; transform: translateX(-50%); width: min(420px, 70vw); text-align: center; font-weight: 800; letter-spacing: .08em; text-shadow: 0 2px 6px #000; }
+#bossBar i { display: block; height: 10px; margin-top: 4px; border-radius: 6px; border: 1px solid rgba(255,255,255,.5); background: linear-gradient(90deg, #ff4a6a calc(var(--k, 1) * 100%), rgba(0,0,0,.45) 0); }

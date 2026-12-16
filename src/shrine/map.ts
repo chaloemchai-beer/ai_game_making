@@ -32,7 +32,7 @@ export function shapeDist(x: number, z: number) {
     if (s.k === 'c') d = Math.min(d, Math.hypot(x - s.x, z - s.z) - s.r);
     else {
       const dx = Math.max(s.x0 - x, 0, x - s.x1), dz = Math.max(s.z0 - z, 0, z - s.z1);
-      d = Math.min(d, dx || dz ? Math.hypot(dx, dz) : Math.max(s.x0 - x, x - s.x1, s.z0 - z, s.z1 - z));
+      d = Math.min(d, dx || dz ? Math.hypot(dx, dz) : Math.max(s.x0 - x, x - s.x1, s.z0 - z, z - s.z1));
     }
   }
   return d;
