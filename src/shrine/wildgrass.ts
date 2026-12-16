@@ -1,12 +1,12 @@
 import * as THREE from 'three';
 import { NOISE_GLSL, useNoise } from './forest';
-import { groundHeight, inRuins, lakeDist, noise2, OPEN, RAVINE, shapeDist } from './map';
+import { groundHeight, inRuins, lakeDist, noise2, OPEN, RAVINE, shapeDist, S } from './map';
 
 /**
  * Meadow grass for the open country. One patch of clumps rides along with the camera and wraps on the GPU; a baked
  * height-and-cover map seats every clump on the ground, so the whole map is grassed for a single draw call.
  */
-const PATCH = 58, HALF = OPEN + 12, TEX = 432;
+const PATCH = 58, HALF = OPEN + 12, TEX = 560;
 
 export class WildGrass {
   readonly mesh: THREE.InstancedMesh;
@@ -19,7 +19,7 @@ export class WildGrass {
       const dry = noise2(x * 0.05 + 4, z * 0.05), snow = Math.min(1, Math.max(0, (-z - 50 + (noise2(x * 0.1, z * 0.1) - 0.5) * 10) / 12));
       let cover = Math.min(1, Math.max(0, (d - 0.1) / 0.8)) * Math.min(1, 0.35 + noise2(x * 0.16, z * 0.16) * 1.2);
       if (Math.abs(x - RAVINE.cx) < RAVINE.half + 1.4 || lakeDist(x, z) < 9 || inRuins(x, z, 0.6) || (x > -50 && x < -8 && z > 12 && z < 60 && d < 5)) cover = 0;
-      data[o] = half(groundHeight(x, z)); data[o + 1] = half(cover * (1 - snow * 0.85)); data[o + 2] = half(dry); data[o + 3] = one;
+      data[o] = half(groundHeight(x, z) * S); data[o + 1] = half(cover * (1 - snow * 0.85)); data[o + 2] = half(dry); data[o + 3] = one;
     }
     const tex = new THREE.DataTexture(data, TEX, TEX, THREE.RGBAFormat, THREE.HalfFloatType);
     tex.minFilter = tex.magFilter = THREE.LinearFilter; tex.needsUpdate = true;
@@ -47,7 +47,7 @@ export class WildGrass {
           attribute float aH; attribute vec3 aO; uniform sampler2D uTex; uniform vec2 uCam; uniform float uTime; varying float vH; varying vec3 vG; ${NOISE_GLSL}`)
         .replace('#include <begin_vertex>', `
           vec2 base = aO.xy * ${PATCH.toFixed(1)}, wp = base + ${PATCH.toFixed(1)} * floor((uCam - base) / ${PATCH.toFixed(1)} + 0.5);
-          vec4 gd = texture2D(uTex, wp / ${(HALF * 2).toFixed(1)} + 0.5);
+          vec4 gd = texture2D(uTex, wp / ${(HALF * 2 * S).toFixed(1)} + 0.5);
           float edge = 1.0 - smoothstep(${(PATCH * 0.36).toFixed(1)}, ${(PATCH * 0.49).toFixed(1)}, length(wp - uCam)) , nearCam = smoothstep(0.9, 2.6, length(wp - cameraPosition.xz)), tall = step(aO.z * 0.95, gd.g) * edge * nearCam * (0.65 + aO.z * 0.7) * (0.7 + 0.6 * dNoise(wp * 0.21));
           float ca = cos(aO.z * 50.0), sa = sin(aO.z * 50.0);
           vec3 transformed = vec3(position.x * ca - position.z * sa, position.y, position.x * sa + position.z * ca) * max(tall, 0.0);

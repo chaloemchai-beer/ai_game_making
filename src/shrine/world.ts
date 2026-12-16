@@ -1,13 +1,13 @@
 import * as THREE from 'three';
 import { stoneGeometry } from './forest';
 import { softBeam } from './beam';
-import { groundHeight, PROPS } from './map';
+import { groundHeight, PROPS, S as LAND } from './map';
 
 /** Verdant Reach, the first continent: named regions, Seedstone waypoints, viewpoints and far landmarks.
  *  Spec: design/quick-specs/verdant-reach-world-map-2026-12-16.md */
 export const WORLD = {
   name: 'Verdant Reach',
-  wakeR: 3,        // m, walk this close to a Seedstone to wake it
+  wakeR: 4.4,        // m, walk this close to a Seedstone to wake it
   pillarH: 30,     // m, light pillar over a woken Seedstone (clears the canopy)
   cardTime: 3,     // s, region title on the first visit
   tagTime: 2,      // s, small region name on re-entry
@@ -33,7 +33,8 @@ export const REGIONS: Region[] = [
   { id: 'rusted', name: 'Rusted Quarter', sub: 'Ruins of the world before', label: [-24, 40], inside: (x, z) => x < -7 && z >= 11 },
   { id: 'dawn', name: 'Dawnroot Glade', sub: 'Where Wren first woke', label: [4, 25], inside: () => true },
 ];
-export const regionAt = (x: number, z: number) => REGIONS.find((r) => r.inside(x, z))!;
+/** Region at a world position (the table above is in plan units). */
+export const regionAt = (x: number, z: number) => REGIONS.find((r) => r.inside(x / LAND, z / LAND))!;
 export const regionById = (id: RegionId) => REGIONS.find((r) => r.id === id)!;
 
 export interface Seedstone { region: RegionId; x: number; z: number; face: number; awake: boolean; crystal: THREE.Mesh; pillar: THREE.Group; rune: THREE.Mesh }
@@ -68,7 +69,7 @@ export class World {
   private eyeMat = new THREE.MeshBasicMaterial({ color: 0xffd77a, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
   private ev: WorldEvent = {};
 
-  constructor(scene: THREE.Scene) {
+  constructor(scene: THREE.Group) {
     // Vertical fade for the light pillars: bright at the stone, gone at the top.
     const c = document.createElement('canvas');
     c.width = 4; c.height = 128;
@@ -102,7 +103,7 @@ export class World {
       root.add(a, b, cr, rn, pillar);
       scene.add(root);
       PROPS.push({ x, z, r: 0.85 });
-      this.stones.push({ region, x, z, face, awake: false, crystal: cr, pillar, rune: rn });
+      this.stones.push({ region, x: x * LAND, z: z * LAND, face, awake: false, crystal: cr, pillar, rune: rn });
     }
 
     // Viewpoints: a worn stone platform with a floating golden eye.
@@ -120,7 +121,7 @@ export class World {
       eye.rotation.y = (yaw0 + yaw1) / 2;
       root.add(p, eye);
       scene.add(root);
-      this.views.push({ name, x, z, yaw0, yaw1, reveals, used: false, eye });
+      this.views.push({ name, x: x * LAND, z: z * LAND, yaw0, yaw1, reveals, used: false, eye });
     }
 
     buildLandmarks(scene, stoneMat);
@@ -159,10 +160,10 @@ export class World {
     return ev;
   }
 
-  nearView(x: number, z: number) { return this.views.find((v) => Math.hypot(x - v.x, z - v.z) < 2.6) ?? null; }
+  nearView(x: number, z: number) { return this.views.find((v) => Math.hypot(x - v.x, z - v.z) < 3.6) ?? null; }
 
   /** Where Wren lands when travelling to a stone: two steps out the front. */
-  arrival(s: Seedstone) { return { x: s.x + Math.sin(s.face) * 2, z: s.z + Math.cos(s.face) * 2, facing: s.face }; }
+  arrival(s: Seedstone) { return { x: s.x + Math.sin(s.face) * 3.2, z: s.z + Math.cos(s.face) * 3.2, facing: s.face }; }
 
   update(t: number) {
     const k = 0.5 + 0.5 * Math.sin(t * 2.2);
@@ -178,7 +179,7 @@ export class World {
 }
 
 /** Far landmarks for regions that lacked one: a sun-stone over Dawnroot and a broken watchtower on the Mossbrook trail. */
-function buildLandmarks(scene: THREE.Scene, mat: THREE.Material) {
+function buildLandmarks(scene: THREE.Group, mat: THREE.Material) {
   const add = (g: THREE.BufferGeometry, m: THREE.Material, x: number, z: number, y = 0, ry = 0, rz = 0) => {
     const o = new THREE.Mesh(g, m);
     o.position.set(x, groundHeight(x, z) + y, z);

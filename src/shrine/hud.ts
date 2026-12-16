@@ -79,7 +79,7 @@ export class Hud {
 
   /** Map turns with the camera (up = where the camera looks). */
   drawMap(px: number, pz: number, facing: number, camYaw: number, markers: MapMarker[]) {
-    const g = this.mini, W = g.canvas.width, R = W / 2, range = 34, s = R / range, u = W / 156;
+    const g = this.mini, W = g.canvas.width, R = W / 2, range = 46, s = R / range, u = W / 156;
     g.clearRect(0, 0, W, W);
     g.save();
     g.beginPath(); g.arc(R, R, R - 3, 0, Math.PI * 2); g.clip();

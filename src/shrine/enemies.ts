@@ -25,7 +25,7 @@ const LUNGE_SPEED = 13, WISP_WIND = 0.6;
 const CORE = { ring: { track: burst(0.95), hit: 0.95, end: 1.7 }, smash: { track: smash(1.05), hit: 1.05, end: 2.2 }, call: { track: ROAR, hit: 0.85, end: 1.9 } };
 const MAX_ATTACKERS = 2, SPACING = 1.5;
 /** The Core circles the Ancient Tree at this radius. */
-export const CORE_ORBIT = 6.6;
+export const CORE_ORBIT = 10.5;
 export type Phase = 'move' | 'wind' | 'strike' | 'rest' | 'stun';
 const HOT = new THREE.Color(0xff1a3c);
 

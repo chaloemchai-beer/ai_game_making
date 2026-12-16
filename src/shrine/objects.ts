@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { DarkTree } from './blighted';
 import { beamTime, softBeam } from './beam';
-import { SPOTS, type ShrineMap, groundHeight } from './map';
+import { SPOTS, S, type ShrineMap, groundY } from './map';
 import { stoneMaterial, stoneGeometry, NOISE_GLSL, useNoise } from './forest';
 
 const std = (color: number, extra: THREE.MeshStandardMaterialParameters = {}) => new THREE.MeshStandardMaterial({ color, flatShading: true, ...extra });
@@ -49,7 +49,7 @@ export class Shrine {
   private vineGeo = new THREE.TorusKnotGeometry(0.35, 0.12, 40, 6, 2, 3);
   private vineMat = std(0x3a1d4a, { emissive: 0x5a1a6a, emissiveIntensity: 0.5 });
 
-  constructor(private scene: THREE.Scene) {
+  constructor(private scene: THREE.Group) {
     const stone = stoneMaterial();
     const pillarGeo = stoneGeometry(new THREE.CylinderGeometry(0.6, 0.8, 2.6, 14, 6), 0.07, 2.4, 0.22);
     for (const zone of ['west', 'north', 'east'] as BeaconZone[]) {
@@ -66,14 +66,14 @@ export class Shrine {
       const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.95, 46, 20, 1, true), beamMat);
       beam.position.set(x, 24, z);
       scene.add(pillar, crystal, beam);
-      this.beacons.push({ zone, x, z, awake: false, crystal, mat, beam: beamMat });
+      this.beacons.push({ zone, x: x * S, z: z * S, awake: false, crystal, mat, beam: beamMat });
     }
 
     const plate = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.9, 0.12, 16), this.plateMat);
     plate.position.set(SPOTS.plate.x, 0.06, SPOTS.plate.z);
-    this.block = new THREE.Mesh(stoneGeometry(new THREE.BoxGeometry(1.4, 1.4, 1.4, 5, 5, 5), 0.035, 3, 0.26), stone);
-    const rune = new THREE.Mesh(new THREE.PlaneGeometry(0.8, 0.8), std(0xffd36a, { emissive: 0xffb020, emissiveIntensity: 0.8 }));
-    rune.position.y = 0.74;
+    this.block = new THREE.Mesh(stoneGeometry(new THREE.BoxGeometry(1.15, 1.15, 1.15, 5, 5, 5), 0.035, 3, 0.26), stone);
+    const rune = new THREE.Mesh(new THREE.PlaneGeometry(0.66, 0.66), std(0xffd36a, { emissive: 0xffb020, emissiveIntensity: 0.8 }));
+    rune.position.y = 0.61;
     rune.rotation.x = -Math.PI / 2;
     this.block.add(rune);
     this.block.castShadow = true;
@@ -107,7 +107,7 @@ export class Shrine {
       this.scene.add(obj);
       this.vines.push({ obj, hp: 2 });
     }
-    this.block.position.set(SPOTS.block.x, 0.7, SPOTS.block.z);
+    this.block.position.set(SPOTS.block.x, 0.57, SPOTS.block.z);
     this.plateDone = false;
     this.plateMat.emissive.setHex(0xffd36a);
     this.gateOpen = false;
@@ -131,9 +131,9 @@ export class Shrine {
   slashVines(x: number, z: number, angle: number, range: number, half: number) {
     let cut = 0;
     for (let i = this.vines.length - 1; i >= 0; i--) {
-      const v = this.vines[i], p = v.obj.position, d = Math.hypot(p.x - x, p.z - z);
-      const a = Math.atan2(p.x - x, p.z - z);
-      if (d > range + 0.5 || (d > 1 && Math.abs(Math.atan2(Math.sin(a - angle), Math.cos(a - angle))) > half)) continue;
+      const v = this.vines[i], p = v.obj.position, dx = p.x * S - x, dz = p.z * S - z, d = Math.hypot(dx, dz);
+      const a = Math.atan2(dx, dz);
+      if (d > range + 0.9 || (d > 1.5 && Math.abs(Math.atan2(Math.sin(a - angle), Math.cos(a - angle))) > half)) continue;
       v.hp--;
       v.obj.scale.setScalar(0.75);
       if (v.hp <= 0) { this.scene.remove(v.obj); this.vines.splice(i, 1); cut++; }
@@ -144,17 +144,18 @@ export class Shrine {
   /** Pushes the block out of the knight's way; returns true the moment it lands on the plate. */
   pushBlock(kp: THREE.Vector3, map: ShrineMap) {
     if (this.plateDone) return false;
-    const b = this.block.position;
+    const at = this.block.position, b = { x: at.x * S, z: at.z * S };
     const dx = b.x - kp.x, dz = b.z - kp.z, d = Math.hypot(dx, dz);
-    const minD = 1.25;
+    const minD = 1.5;
     if (d < minD && d > 0.001) {
       const push = minD - d;
       const nx = b.x + (dx / d) * push, nz = b.z + (dz / d) * push;
-      const ok = map.walkable(nx, nz) && (this.gateOpen || Math.hypot(nx, nz) > 7.2);
+      const ok = map.walkable(nx, nz) && (this.gateOpen || Math.hypot(nx, nz) > 7.2 * S);
       if (ok) { b.x = nx; b.z = nz; } else { kp.x -= (dx / d) * push; kp.z -= (dz / d) * push; }
     }
-    if (Math.hypot(b.x - 11.6, b.z) < 0.9) {
-      b.set(11.6, 0.7, 0);
+    at.set(b.x / S, 0.57, b.z / S);
+    if (Math.hypot(b.x - SPOTS.plate.x * S, b.z) < 1.3) {
+      at.set(SPOTS.plate.x, 0.57, 0);
       this.plateDone = true;
       this.plateMat.emissive.setHex(0x40ff80);
       return true;
@@ -166,8 +167,8 @@ export class Shrine {
   blockGate(kp: THREE.Vector3) {
     if (this.gateOpen) return false;
     const d = Math.hypot(kp.x, kp.z);
-    if (d >= 7.1) return false;
-    const k = 7.1 / (d || 1); kp.x *= k; kp.z *= k;
+    if (d >= 7.1 * S) return false;
+    const k = (7.1 * S) / (d || 1); kp.x *= k; kp.z *= k;
     if (this.smokeMsgCd > 0) return false;
     this.smokeMsgCd = 4;
     return true;
@@ -230,7 +231,7 @@ export class Life {
 
   dropHeart(x: number, z: number) {
     const obj = new THREE.Mesh(this.heartGeo, this.heartMat);
-    obj.position.set(x, groundHeight(x, z) + 0.5, z);
+    obj.position.set(x, groundY(x, z) + 0.5, z);
     this.scene.add(obj);
     this.hearts.push({ obj, t: 0 });
   }
@@ -258,7 +259,7 @@ export class Life {
       const h = this.hearts[i];
       h.t += dt;
       h.obj.rotation.y += dt * 3;
-      h.obj.position.y = groundHeight(h.obj.position.x, h.obj.position.z) + 0.5 + Math.sin(h.t * 4) * 0.12;
+      h.obj.position.y = groundY(h.obj.position.x, h.obj.position.z) + 0.5 + Math.sin(h.t * 4) * 0.12;
       if (Math.hypot(h.obj.position.x - kp.x, h.obj.position.z - kp.z) < 1 || h.t > 15) {
         if (h.t <= 15) got++;
         this.scene.remove(h.obj);

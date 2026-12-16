@@ -1,4 +1,4 @@
-import { noise2, inRavine, inLake, lakeDist, LAKE, groundHeight, pathAmount, shapeDist, trailDist, OPEN, CAMPS, OLD_TOWN, LANDMARK_CLEAR, DEAD_GROVE } from './map';
+import { noise2, inRavine, inLake, lakeDist, LAKE, groundHeight, pathAmount, shapeDist, trailDist, OPEN, CAMPS, OLD_TOWN, LANDMARK_CLEAR, DEAD_GROVE, S } from './map';
 import type { MapMarker } from './hud';
 import { tr } from './i18n';
 import { REGIONS, type Region, type RegionId, type Seedstone, type Viewpoint } from './world';
@@ -9,8 +9,8 @@ import { REGIONS, type Region, type RegionId, type Seedstone, type Viewpoint } f
 const X0 = -OPEN - 8, Z0 = -OPEN - 8, SIZE = (OPEN + 8) * 2, PX = 3, N = SIZE * PX, FN = 160, FS = SIZE / FN;
 const $ = (id: string) => document.getElementById(id)!;
 
-/** World area the painting covers: x0, z0, size. */
-export const MAP_AREA = [X0, Z0, SIZE] as const;
+/** World area the painting covers: x0, z0, size (metres). The map itself works in plan units; `open` converts. */
+export const MAP_AREA = [X0 * S, Z0 * S, SIZE * S] as const;
 
 export interface MapView {
   px: number; pz: number; facing: number;
@@ -106,6 +106,7 @@ export class WorldMap {
   get isOpen() { return !!this.view; }
 
   open(v: MapView) {
+    v = { ...v, px: v.px / S, pz: v.pz / S, goal: { text: v.goal.text, at: v.goal.at.map((q) => ({ x: q.x / S, z: q.z / S })) } };
     while (this.row < N) this.paintRow();
     this.view = v;
     this.zoom = 1.7; this.cx = v.px; this.cz = v.pz;
@@ -113,12 +114,12 @@ export class WorldMap {
     for (const m of v.markers) {
       if (!(m.kind in INFO) || m.kind === 'stone' || m.kind === 'stoneOn' || m.kind === 'view' || m.kind === 'boss') continue;
       const icon = m.kind as Icon;
-      this.pins.push({ x: m.x, z: m.z, icon, title: INFO[icon][0], text: INFO[icon][1] });
+      this.pins.push({ x: m.x / S, z: m.z / S, icon, title: INFO[icon][0], text: INFO[icon][1] });
     }
-    for (const w of v.views) this.pins.push({ x: w.x, z: w.z, icon: 'view', title: w.name, text: w.used ? 'You have taken in this view.' : INFO.view[1] });
+    for (const w of v.views) this.pins.push({ x: w.x / S, z: w.z / S, icon: 'view', title: w.name, text: w.used ? 'You have taken in this view.' : INFO.view[1] });
     for (const st of v.stones) {
       const icon = st.awake ? 'stoneOn' : 'stone', name = REGIONS.find((r) => r.id === st.region)!.name;
-      this.pins.push({ x: st.x, z: st.z, icon, title: name, text: INFO[icon][1], stone: st });
+      this.pins.push({ x: st.x / S, z: st.z / S, icon, title: name, text: INFO[icon][1], stone: st });
     }
     $('wmGoal').textContent = tr(v.goal.text);
     this.listPlaces();
@@ -177,7 +178,7 @@ export class WorldMap {
     const go = (p: Pin) => () => { this.zoom = Math.max(this.zoom, 2.6); this.cx = p.x; this.cz = p.z; this.fit(); this.select(p); };
     for (const p of this.pins.filter((q) => q.stone)) { const on = v.revealed.has(p.stone!.region); row(p.title, p.stone!.awake ? 'Travel' : on ? 'Visited' : 'Not visited', on, go(p)); }
     for (const p of this.pins.filter((q) => q.icon === 'cave' || q.icon === 'village')) row(p.title, p.icon === 'village' ? 'Trader' : 'Cave', true, go(p));
-    for (const p of this.pins.filter((q) => q.icon === 'view')) row(p.title, 'Viewpoint', v.views.some((w) => w.used && w.x === p.x && w.z === p.z), go(p));
+    for (const p of this.pins.filter((q) => q.icon === 'view')) row(p.title, 'Viewpoint', v.views.some((w) => w.used && w.name === p.title), go(p));
   }
 
   private open_(x: number, z: number) { return this.view!.revealed.has(REGIONS.find((r) => r.inside(x, z))!.id); }

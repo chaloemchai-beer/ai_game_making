@@ -1,12 +1,14 @@
 import * as THREE from 'three';
 import { stoneGeometry } from '../forest';
+import { W } from '../map';
 
 /** The ruined gate of Mossbrook at the head of the northwest trail (north of the west beacon).
  *  Walking up and pressing E loads the village zone. One post snapped, the crossbeam hanging,
  *  ivy over everything, and only fog and tree trunks beyond. */
-export const VILLAGE_GATE = { x: -26, z: -25.2 };
+const AT = { x: -26, z: -25.2 };
+export const VILLAGE_GATE = W(AT);
 
-export function buildVillageGate(scene: THREE.Scene) {
+export function buildVillageGate(scene: THREE.Object3D) {
   const g = new THREE.Group();
   const wood = new THREE.MeshLambertMaterial({ color: 0x5a4632 });
   const dark = new THREE.MeshLambertMaterial({ color: 0x46382a });
@@ -34,7 +36,7 @@ export function buildVillageGate(scene: THREE.Scene) {
   for (let i = 0; i < 4; i++) add(blob, leaf, 2.1 + Math.sin(i * 1.7) * 0.5, 0.4 + i * 0.4, Math.cos(i * 1.7) * 0.5, 0, i, 0).scale.set(1.1, 1.1, 1.1);
   // Fallen stakes of the old fence either side.
   for (const [x, z, r] of [[-3.4, 0.2, 0.3], [-4.6, -0.3, -0.5], [3.5, 0.1, 0.2], [4.8, -0.4, 1.4]]) add(new THREE.CylinderGeometry(0.1, 0.13, 1.4, 5), wood, x, 0.55, z, 0.25 * Math.sign(r), 0, r * 0.5);
-  g.position.set(VILLAGE_GATE.x, 0, VILLAGE_GATE.z);
+  g.position.set(AT.x, 0, AT.z);
   // Front (+Z) faces south, down the trail.
   scene.add(g);
   return g;

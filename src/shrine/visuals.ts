@@ -5,14 +5,16 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
-import { TILE, pathAmount, type ShrineMap } from './map';
+import { TILE, pathAmount, S, type ShrineMap } from './map';
 import { Forest, NOISE_GLSL, useNoise } from './forest';
 import { Scenery } from './scenery';
 import { WildGrass } from './wildgrass';
 import { Landmarks } from './landmarks';
 import { Atmosphere } from './mood';
 
-const CLUMPS_PER_TILE = 5;
+const CLUMPS_PER_TILE = 8;
+/** Tile grass is cut into blocks this wide (plan units), so only what is near gets drawn and updated. */
+const BLOCK = 13;
 const BLADES = 6;
 
 /** One grass clump: a few tapered blades. aH = 0 at the root, 1 at the tip. */
@@ -36,19 +38,10 @@ function clumpGeometry() {
 
 /** Wind-swept grass: grey and stunted on blighted tiles, tall and green once restored. */
 class Grass {
-  mesh: THREE.InstancedMesh;
-  private restore: THREE.InstancedBufferAttribute;
-  private owner: number[] = [];
+  private blocks: { mesh: THREE.InstancedMesh; restore: THREE.InstancedBufferAttribute; owner: number[]; x: number; z: number }[] = [];
   readonly time = { value: 0 };
 
-  constructor(scene: THREE.Scene, private map: ShrineMap) {
-    const n = map.tiles.length * CLUMPS_PER_TILE;
-    const geo = clumpGeometry();
-    this.restore = new THREE.InstancedBufferAttribute(new Float32Array(n), 1).setUsage(THREE.DynamicDrawUsage);
-    const seed = new Float32Array(n);
-    geo.setAttribute('aRestore', this.restore);
-    geo.setAttribute('aSeed', new THREE.InstancedBufferAttribute(seed, 1));
-
+  constructor(scene: THREE.Object3D, private map: ShrineMap) {
     const mat = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide });
     mat.onBeforeCompile = (sh) => {
       useNoise(sh);
@@ -85,34 +78,43 @@ class Grass {
           vec4 diffuseColor = vec4(mix(dead, live, vR), opacity);`);
     };
 
-    this.mesh = new THREE.InstancedMesh(geo, mat, n);
-    this.mesh.receiveShadow = true;
-    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), s = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
-    let i = 0;
-    map.tiles.forEach((t, ti) => {
-      for (let k = 0; k < CLUMPS_PER_TILE; k++, i++) {
+    const groups = new Map<string, number[]>();
+    map.tiles.forEach((t, i) => { const k = `${Math.floor(t.x / BLOCK)},${Math.floor(t.z / BLOCK)}`; (groups.get(k) ?? groups.set(k, []).get(k)!).push(i); });
+    const base = clumpGeometry(), m = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), s = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
+    for (const [key, ids] of groups) {
+      const n = ids.length * CLUMPS_PER_TILE, geo = new THREE.BufferGeometry(), restore = new THREE.InstancedBufferAttribute(new Float32Array(n), 1).setUsage(THREE.DynamicDrawUsage), seed = new Float32Array(n), owner: number[] = [];
+      for (const a of ['position', 'normal', 'aH']) geo.setAttribute(a, base.attributes[a]);
+      geo.setAttribute('aRestore', restore); geo.setAttribute('aSeed', new THREE.InstancedBufferAttribute(seed, 1));
+      const mesh = new THREE.InstancedMesh(geo, mat, n);
+      mesh.receiveShadow = true;
+      let i = 0;
+      for (const ti of ids) for (let k = 0; k < CLUMPS_PER_TILE; k++, i++) {
+        const t = map.tiles[ti];
         p.set(t.x + (Math.random() - 0.5) * TILE, 0, t.z + (Math.random() - 0.5) * TILE);
         const worn = pathAmount(p.x, p.z);
-        q.setFromAxisAngle(up, Math.random() * 6.28);
-        m.compose(p, q, s.setScalar(worn > 0.5 ? 0 : (0.8 + Math.random() * 0.5) * (1 - worn)));
-        this.mesh.setMatrixAt(i, m);
+        m.compose(p, q.setFromAxisAngle(up, Math.random() * 6.28), s.setScalar(worn > 0.5 ? 0 : ((0.85 + Math.random() * 0.55) * (1 - worn)) / S));
+        mesh.setMatrixAt(i, m);
         seed[i] = Math.random();
-        this.owner.push(ti);
+        owner.push(ti);
       }
-    });
-    this.mesh.computeBoundingSphere();
-    scene.add(this.mesh);
+      mesh.computeBoundingSphere();
+      scene.add(mesh);
+      const [bx, bz] = key.split(',').map(Number);
+      this.blocks.push({ mesh, restore, owner, x: (bx + 0.5) * BLOCK, z: (bz + 0.5) * BLOCK });
+    }
   }
 
-  update(t: number) {
+  /** (x, z) and `far` in plan units: blocks past it are neither drawn nor updated. */
+  update(t: number, x: number, z: number, far: number) {
     this.time.value = t;
-    const a = this.restore.array as Float32Array, tiles = this.map.tiles;
-    let dirty = false;
-    for (let i = 0; i < a.length; i++) {
-      const v = tiles[this.owner[i]].shown;
-      if (a[i] !== v) { a[i] = v; dirty = true; }
+    const tiles = this.map.tiles;
+    for (const b of this.blocks) {
+      if (!(b.mesh.visible = Math.hypot(b.x - x, b.z - z) < far + BLOCK * 0.7)) continue;
+      const a = b.restore.array as Float32Array;
+      let dirty = false;
+      for (let i = 0; i < a.length; i++) { const v = tiles[b.owner[i]].shown; if (a[i] !== v) { a[i] = v; dirty = true; } }
+      if (dirty) b.restore.needsUpdate = true;
     }
-    if (dirty) this.restore.needsUpdate = true;
   }
 }
 
@@ -123,7 +125,7 @@ class Ambience {
   private motes: THREE.Points;
   private moteMat: THREE.ShaderMaterial;
 
-  constructor(scene: THREE.Scene) {
+  constructor(scene: THREE.Object3D) {
     const c = document.createElement('canvas');
     c.width = 64; c.height = 64;
     const g = c.getContext('2d')!;
@@ -143,7 +145,7 @@ class Ambience {
     for (let i = 0; i < 7; i++) {
       const r = new THREE.Mesh(rayGeo, this.rayMat);
       const a = i * 0.9 + Math.random() * 0.4, d = 3 + Math.random() * 7;
-      r.position.set(Math.cos(a) * d, 16, Math.sin(a) * d);
+      r.position.set(Math.cos(a) * d * 1.3, 16, Math.sin(a) * d * 1.3);
       r.scale.set(1.2 + Math.random() * 1.8, 17, 1);
       r.rotation.z = 0.35; // slanted like late sun
       this.rays.push(r);
@@ -188,7 +190,7 @@ class Ambience {
     this.rayMat.opacity = k * 0.1;
     for (const r of this.rays) {
       r.visible = k > 0.01;
-      r.rotation.y = Math.atan2(camera.position.x - r.position.x, camera.position.z - r.position.z);
+      r.rotation.y = Math.atan2(camera.position.x / S - r.position.x, camera.position.z / S - r.position.z);
     }
     this.moteMat.uniforms.uTime.value = t;
     this.moteMat.uniforms.uAlpha.value = k;
@@ -283,18 +285,18 @@ export class Visuals {
     this.cap = Visuals.ratioCap(); this.applyRatio(this.cap);
   }
 
-  constructor(private renderer: THREE.WebGLRenderer, private scene: THREE.Scene, private camera: THREE.PerspectiveCamera, map: ShrineMap) {
+  constructor(private renderer: THREE.WebGLRenderer, private scene: THREE.Scene, land: THREE.Group, private camera: THREE.PerspectiveCamera, map: ShrineMap) {
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.15;
     // Image-based light for the textured models (Wren, bosses): a soft sky/ground gradient baked once into a PMREM and
     // set on their materials only (see pbr.ts), so the many small flat-colored props don't pay for the lookup.
     SKY_ENV.tex = Visuals.skyEnv(renderer);
-    this.forest = new Forest(scene, map);
-    this.grass = new Grass(scene, map);
+    this.forest = new Forest(land as unknown as THREE.Scene, map);
+    this.grass = new Grass(land, map);
     this.wild = new WildGrass(scene, this.forest.time, this.forest.global);
-    this.ambience = new Ambience(scene);
-    this.scenery = new Scenery(scene);
-    this.landmarks = new Landmarks(scene);
+    this.ambience = new Ambience(land);
+    this.scenery = new Scenery(land);
+    this.landmarks = new Landmarks(land as unknown as THREE.Scene);
     this.air = new Atmosphere(scene);
     this.target = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 }); // smooth edges: the post chain bypasses the canvas's own antialiasing
     this.composer = new EffectComposer(renderer, this.target);
@@ -339,7 +341,7 @@ export class Visuals {
     fog.near = THREE.MathUtils.lerp(this.air.near, this.air.near + 30, k);
     fog.far = THREE.MathUtils.lerp(this.air.far, this.air.far + 50, k) * this.view;
     this.grade.uniforms.uRestore.value = k;
-    this.grass.update(t);
+    this.grass.update(t, x / S, z / S, (Math.min(fog.far, 78) * this.view) / S);
     this.forest.update(t, k, x, z, (fog.far + 12) * Math.min(1, this.view));
     this.wild.update(x, z);
     this.scenery.update(t, k, this.forest.westK, this.air.dead, this.air.sunColor);

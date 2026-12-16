@@ -18,11 +18,14 @@ const MOODS: Record<RegionId, Mood> = {
   moss: { dead: 0x50705a, live: 0xa8d8a8, near: 8, far: 58, sun: 0xcdeabb, power: 1.9, sky: 0xd2eacb, air: 0xc8ff70, drift: [0.12, 0.08, 0.12], size: 0.07 },
 };
 
+/** The haze stands back a little further than the figures above, to suit the size of the land. */
+const AIR = 1.3;
+
 /** Blends the sun, sky light, fog and drifting motes toward the region Wren stands in. One extra draw call. */
 export class Atmosphere {
   readonly dead = new THREE.Color(MOODS.dawn.dead);
   readonly live = new THREE.Color(MOODS.dawn.live);
-  near = MOODS.dawn.near; far = MOODS.dawn.far;
+  near = MOODS.dawn.near * AIR; far = MOODS.dawn.far * AIR;
   private to: Mood = MOODS.dawn;
   private c = new THREE.Color();
   private sun?: THREE.DirectionalLight;
@@ -84,7 +87,7 @@ export class Atmosphere {
   update(dt: number, t: number, x: number, z: number, restore: number) {
     const m = this.to, k = 1 - Math.exp(-dt * 1.3), c = this.c;
     this.dead.lerp(c.setHex(m.dead), k); this.live.lerp(c.setHex(m.live), k);
-    this.near += (m.near - this.near) * k; this.far += (m.far - this.far) * k;
+    this.near += (m.near * AIR - this.near) * k; this.far += (m.far * AIR - this.far) * k;
     const u = this.mat.uniforms;
     u.uColor.value.lerp(c.setHex(m.air), k);
     u.uSize.value += (m.size - u.uSize.value) * k;

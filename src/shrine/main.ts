@@ -17,7 +17,7 @@ import * as THREE from 'three';
 import { createScene } from '../game/scene';
 import { Effects, Sparkles } from '../game/effects';
 import { Sfx } from '../game/audio';
-import { ShrineMap, SPOTS, GAP, groundHeight, OLD_TOWN } from './map';
+import { ShrineMap, SPOTS, GAP, LAKE, OLD_TOWN, S, W, groundY } from './map';
 import { Knight, SLASH_RANGE, SLASH_HALF } from './knight';
 import { SwordWave, WAVE, WAVE_CD, type WaveHooks } from './swordwave';
 import { Enemies, type Enemy } from './enemies';
@@ -48,10 +48,16 @@ import { WorldMap, MAP_AREA } from './worldmap';
 type State = 'menu' | 'play' | 'intro' | 'finale' | 'end' | 'map' | 'vista' | 'ult' | 'boss' | 'shop' | 'story' | 'pause';
 
 const { renderer, scene, camera } = createScene(document.getElementById('app')!);
-const map = new ShrineMap(scene);
-const visuals = new Visuals(renderer, scene, camera, map);
+/** Everything that stands still lives in this group, laid out in plan units (see map.ts). */
+const land = new THREE.Group();
+land.scale.setScalar(S);
+scene.add(land);
+const map = new ShrineMap(land as unknown as THREE.Scene);
+const visuals = new Visuals(renderer, scene, land, camera, map);
+/** Key spots, in world metres. */
+const AT = { start: W(SPOTS.start), west: W(SPOTS.west), north: W(SPOTS.north), east: W(SPOTS.east), relic: W(OLD_TOWN.relic), town: W(OLD_TOWN.center), mere: W(LAKE) };
 const knight = new Knight(scene);
-const menuRays = new MenuRays(scene, SPOTS.start.x, SPOTS.start.z);
+const menuRays = new MenuRays(scene, AT.start.x, AT.start.z);
 const enemies = new Enemies(scene);
 const thud = (x: number, z: number, big: boolean) => {
   if (big) { sfx.rumble(); shake = Math.max(shake, 0.5); fx.impact.shatter(x, z, 2.9, 0xa040ff); visuals.kick(0.45); puffs.emit(x, z, 10, 2.4, 2.5); }
@@ -71,7 +77,7 @@ for (const b of bosses) { b.onImpact = thud; b.onWarn = () => sfx.warn(); }
 husk.onPhase = () => { sfx.roar(); banner('The Husk tears free of its roots!'); };
 heart.onPhase = (ph) => { sfx.roar(); banner(ph === 2 ? 'The Blight Heart roars... roots stir beneath you!' : 'The Heart blazes! Jump the blight waves!'); };
 warden.onPhase = () => { sfx.roar(); banner('The Warden rages! Two boulders at once!'); };
-const shrine = new Shrine(scene);
+const shrine = new Shrine(land);
 const life = new Life(scene);
 const fx = new Effects(scene);
 const sparkles = new Sparkles(scene, 0xb6ff6a);
@@ -80,20 +86,20 @@ const sfx = new Sfx();
 const wave = new SwordWave(scene);
 const waveTip = new THREE.Vector3();
 Enemies.onWarn = () => sfx.warn();
-buildCaveMouth(scene);
-buildVillageGate(scene);
-const ruins = new Ruins(scene);
+buildCaveMouth(land);
+buildVillageGate(land);
+const ruins = new Ruins(land as unknown as THREE.Scene);
 const merge = new SlimeMerge(scene);
-const mere = new Mirrormere(scene);
-const wild = new Wild(scene);
-fx.impact.ground = groundHeight; sparkles.ground = puffs.ground = groundHeight;
+const mere = new Mirrormere(land);
+const wild = new Wild(land);
+fx.impact.ground = groundY; sparkles.ground = puffs.ground = groundY;
 const ult = new Ultimate(scene);
 let hitStop = 0; // seconds the action hangs after a heavy blow
-const buds = new Glimmerbuds(scene, groundHeight);
+const buds = new Glimmerbuds(scene, groundY);
 let budBase = 0, budHint = false;
 const ui = new Hud();
-ui.ground = (x, z) => (cave ? 0 : groundHeight(x, z));
-const world = new World(scene);
+ui.ground = (x, z) => (cave ? 0 : groundY(x, z));
+const world = new World(land);
 const worldMap = new WorldMap();
 let bossOverride: { name: string; frac: number } | null = null;
 /** Show a boss bar (e.g. from another boss's update); null hides it unless the husk or core is active. */
@@ -104,7 +110,7 @@ let caveSeed = false, fading = false;
 
 let state: State = 'menu';
 let time = 0, kills = 0, shake = 0, menuAngle = 0, roamTimer = 0, finaleT = 0;
-map.onRestored = (t) => { if (Math.random() < 0.4) sparkles.emit(t.x, t.z); };
+map.onRestored = (t) => { if (Math.random() < 0.4) sparkles.emit(t.x * S, t.z * S); };
 
 // ---- blade trail ----
 const swordTrail = new SwordTrail();
@@ -248,7 +254,7 @@ for (const id of ['howBtn', 'pControls']) $(id).addEventListener('click', () => 
 $('howClose').addEventListener('click', () => show('howto', false));
 $('pResume').addEventListener('click', resume);
 $('pRestart').addEventListener('click', () => { show('pause', false); startGame(); });
-$('pQuit').addEventListener('click', () => { show('pause', false); leaveZone(); tutorial.stop(); sfx.stopMusic(); state = 'menu'; show('hud', false); show('menu', true); visuals.air.region = 'dawn'; placeKnight(SPOTS.start.x, SPOTS.start.z, Math.PI * 0.85); });
+$('pQuit').addEventListener('click', () => { show('pause', false); leaveZone(); tutorial.stop(); sfx.stopMusic(); state = 'menu'; show('hud', false); show('menu', true); visuals.air.region = 'dawn'; placeKnight(AT.start.x, AT.start.z, Math.PI * 0.85); });
 function pause() { if (state !== 'play' || fading) return; state = 'pause'; keys.clear(); waveWant = 'no'; wave.cancel(); knight.block(false); pauseNav.focus(0); show('pause', true); if (locked()) document.exitPointerLock(); }
 function resume() { if (state !== 'pause') return; show('pause', false); state = 'play'; lockMouse(); }
 // While the mouse is captured the browser keeps Esc for itself and only releases it: that is our pause key.
@@ -259,7 +265,7 @@ function newGame() {
   state = 'story';
   story.play(OPENING, () => { startGame(); if (settings.tutorial) tutorial.start(); });
 }
-knight.reset(SPOTS.start.x, SPOTS.start.z); // stand Wren in the title shot
+knight.reset(AT.start.x, AT.start.z); // stand Wren in the title shot
 knight.facing = Math.PI * 0.85;
 $('restartBtn').addEventListener('click', startGame);
 
@@ -318,30 +324,30 @@ function startGame() {
   map.reset();
   shrine.reset();
   world.reset(); visuals.air.region = 'dawn'; worldMap.close(); regionCard(null);
-  knight.reset(SPOTS.start.x, SPOTS.start.z);
+  knight.reset(AT.start.x, AT.start.z);
   const ring = (kind: 'slime' | 'wisp', c: { x: number; z: number }, n: number, zone: 'west' | 'north' | 'east' | 'hub', r = 4, off = 0) => {
     for (let i = 0; i < n; i++) { const a = off + (i / n) * Math.PI * 2; enemies.spawn(kind, c.x + Math.cos(a) * r, c.z + Math.sin(a) * r, zone); }
   };
-  ring('slime', SPOTS.west, 3, 'west');
-  ring('wisp', SPOTS.north, 2, 'north', 5, 0.8);
-  ring('wisp', SPOTS.east, 1, 'east', 4.5, 1);
-  ring('slime', { x: 0, z: 0 }, 3, 'hub', 9, 0.6);
-  husk.spawn(SPOTS.north.x, SPOTS.north.z + 4);
-  warden.spawn(SPOTS.east.x + 7, SPOTS.east.z + 1.5, -Math.PI / 2);
+  ring('slime', AT.west, 3, 'west', 6);
+  ring('wisp', AT.north, 2, 'north', 7.5, 0.8);
+  ring('wisp', AT.east, 1, 'east', 7, 1);
+  ring('slime', { x: 0, z: 0 }, 4, 'hub', 15, 0.6);
+  husk.spawn(AT.north.x, AT.north.z + 6.4);
+  warden.spawn(AT.east.x + 10, AT.east.z + 2.4, -Math.PI / 2);
   armorHint = false;
   // Old town: slimes nest among the wrecks, a wisp guards the relic.
   ruins.reset();
   mere.reset(); wild.reset(); camped.clear();
-  for (const [x, z] of [[26, 36], [27.5, 39.6], [49.5, 29.4], [50, 32.8], [39.6, 47.6], [42.6, 48.4]]) enemies.spawn('slime', x, z, 'mere');
-  enemies.spawn('wisp', 44.5, 36, 'mere');
-  for (const [x, z] of [[-30, 24], [-21, 22.6], [-26, 31], [-34, 26.5], [-24, 45], [-15, 48], [-30, 51.5]]) enemies.spawn('slime', x, z, 'roam');
-  enemies.spawn('wisp', -26, 52, 'roam');
-  enemies.spawn('wisp', OLD_TOWN.relic.x + 1.5, OLD_TOWN.relic.z + 2.5, 'roam');
-  heart.spawn(SPOTS.west.x - 5, SPOTS.west.z, Math.PI / 2);
+  for (const [x, z] of [[26, 36], [27.5, 39.6], [49.5, 29.4], [50, 32.8], [39.6, 47.6], [42.6, 48.4]]) enemies.spawn('slime', x * S, z * S, 'mere');
+  enemies.spawn('wisp', 44.5 * S, 36 * S, 'mere');
+  for (const [x, z] of [[-30, 24], [-21, 22.6], [-26, 31], [-34, 26.5], [-24, 45], [-15, 48], [-30, 51.5]]) enemies.spawn('slime', x * S, z * S, 'roam');
+  enemies.spawn('wisp', -26 * S, 52 * S, 'roam');
+  enemies.spawn('wisp', AT.relic.x + 1.5, AT.relic.z + 2.5, 'roam');
+  heart.spawn(AT.west.x - 8, AT.west.z, Math.PI / 2);
   time = 0; kills = 0; roamTimer = 10; shake = 0;
   buds.reset(); budBase = -1; budHint = false;
   cam.yaw = 0; cam.pitch = 0.32;
-  camera.position.set(SPOTS.start.x, 6, SPOTS.start.z + 8);
+  camera.position.set(AT.start.x, 6, AT.start.z + 8);
   lockMouse();
   state = 'play';
   show('menu', false); show('end', false); show('pause', false); show('hud', true);
@@ -446,7 +452,7 @@ function strike(x: number, z: number, f: number, range: number, half: number, fi
       visuals.kick(0.9); fx.impact.shatter(bp.x, bp.z, 4, 0xb040ff);
       sfx.chain(3); sfx.roar(); shake = 0.8; hitStop = 0.25;
       puffs.emit(bp.x, bp.z, 70, 3, 5);
-      map.restoreCircle(bp.x, bp.z, 9);
+      map.restoreCircle(bp.x, bp.z, 13);
       fx.ring(bp.x, bp.z, 10, 0xb6ff8a, 1);
       for (let i = 0; i < 3; i++) life.dropHeart(bp.x + (Math.random() - 0.5) * 3, bp.z + (Math.random() - 0.5) * 3);
       banner(`${b.name} falls!`);
@@ -525,7 +531,7 @@ function aimAssist(r: number, arc: number) {
   knight.facing = to;
 }
 const waveHooks: WaveHooks = {
-  ground: (x, z) => (cave ? 0 : groundHeight(x, z)),
+  ground: (x, z) => (cave ? 0 : groundY(x, z)),
   seek(x, z, f, r) {
     let best = r, at: number | null = null;
     const see = (tx: number, tz: number) => { const d = Math.hypot(tx - x, tz - z), a = Math.atan2(tx - x, tz - z); if (d > 1 && d < best && Math.abs(Math.atan2(Math.sin(a - f), Math.cos(a - f))) < 0.9) { best = d; at = a; } };
@@ -728,11 +734,11 @@ function tryAwaken(pressed: boolean) {
   for (const b of shrine.beacons) {
     if (b.awake) continue;
     const d = Math.hypot(knight.pos.x - b.x, knight.pos.z - b.z);
-    if (d > 3.5 || blockers(b)) continue;
-    if (!pressed && d > 2.2) continue;
+    if (d > 5 || blockers(b)) continue;
+    if (!pressed && d > 3.4) continue;
     shrine.awaken(b);
-    map.wave(b.x, b.z, 14);
-    fx.ring(b.x, b.z, 14, 0x9ff0ff, 1.2);
+    map.wave(b.x, b.z, 23, 19);
+    fx.ring(b.x, b.z, 22, 0x9ff0ff, 1.4);
     sparkles.emit(b.x, b.z, 80, 3, 6);
     for (let i = 0; i < 3; i++) life.bunny(b.x + (Math.random() - 0.5) * 6, b.z + (Math.random() - 0.5) * 6);
     sfx.beacon();
@@ -752,10 +758,10 @@ function startFinale() {
   finaleT = 3.8;
   for (const e of [...enemies.list]) puffs.emit(e.obj.position.x, e.obj.position.z, 10, 1, 3);
   enemies.clear();
-  map.wave(0, 0, 50, 15);
-  fx.ring(0, 0, 30, 0xffffff, 1.5);
+  map.wave(0, 0, 84, 24);
+  fx.ring(0, 0, 46, 0xffffff, 1.8);
   shrine.bloomTree();
-  for (let i = 0; i < 10; i++) { const a = Math.random() * 6.28, r = 7 + Math.random() * 4; life.bunny(Math.cos(a) * r, Math.sin(a) * r); }
+  for (let i = 0; i < 10; i++) { const a = Math.random() * 6.28, r = 12 + Math.random() * 6; life.bunny(Math.cos(a) * r, Math.sin(a) * r); }
   sfx.beacon();
   banner('The Ancient Tree awakens!');
   shake = 0.8;
@@ -852,11 +858,11 @@ function prompt(): string {
   if (nearGate()) return 'Press E to enter the ruins of Mossbrook';
   { const v = world.nearView(p.x, p.z); if (v) return `Press E to take in the view from ${v.name}`; }
   for (const b of shrine.beacons) {
-    if (b.awake || Math.hypot(p.x - b.x, p.z - b.z) > 5) continue;
+    if (b.awake || Math.hypot(p.x - b.x, p.z - b.z) > 7) continue;
     return blockers(b) ?? 'Press E to awaken the beacon';
   }
-  if (!shrine.plateDone && Math.hypot(p.x - shrine.block.position.x, p.z - shrine.block.position.z) < 3.5) return 'Push the stone block onto the glowing plate';
-  if (!map.bridgeOpen && p.x > 9 && Math.abs(p.z) < 3.5) return 'The bridge is down. Find a way to raise it.';
+  if (!shrine.plateDone && Math.hypot(p.x - shrine.block.position.x * S, p.z - shrine.block.position.z * S) < 4) return 'Push the stone block onto the glowing plate';
+  if (!map.bridgeOpen && p.x > 9 * S && p.x < GAP.x1 * S && Math.abs(p.z) < 6) return 'The bridge is down. Find a way to raise it.';
   return '';
 }
 
@@ -876,8 +882,8 @@ function readMove(): [number, number] {
 /** A hit from an enemy of `list`: hurt, block or parry, with the matching feedback. */
 // ---- zones: the cave is its own scene, swapped in behind a fade so the overworld never draws it ----
 const near = (p: { x: number; z: number }, r = 3.2) => !cave && Math.hypot(knight.pos.x - p.x, knight.pos.z - p.z) < r;
-const nearMouth = () => near(CAVE_MOUTH);
-const nearGate = () => near(VILLAGE_GATE, 3);
+const nearMouth = () => near(CAVE_MOUTH, 4.8);
+const nearGate = () => near(VILLAGE_GATE, 4.6);
 
 function interact() {
   if (fading) return;
@@ -904,7 +910,7 @@ function interact() {
     talk({ who: `${mem.name} (${n}/3)`, text: mem.text });
     if (n === 3) {
       knight.hearts = knight.maxHearts;
-      map.restoreCircle(OLD_TOWN.center.x, OLD_TOWN.center.z + 12, 16);
+      map.restoreCircle(AT.town.x, AT.town.z + 19, 26);
       fx.ring(knight.pos.x, knight.pos.z, 10, 0xffe6a8, 1);
       sfx.beacon(); shake = 0.3;
       banner('Memories of the old world restored! The town blooms');
@@ -916,7 +922,7 @@ function interact() {
     ruins.takeRelic();
     knight.maxHearts++; knight.hearts = knight.maxHearts;
     sfx.heart(); shake = 0.3;
-    sparkles.emit(OLD_TOWN.relic.x, OLD_TOWN.relic.z, 50, 2, 5);
+    sparkles.emit(AT.relic.x, AT.relic.z, 50, 2, 5);
     banner('Sunstone found! Max HP up');
     talk({ who: 'Sunstone', text: 'A warm stone from the old world. The people here built towers of grey stone and iron carts... and the Blight grew from what they left behind.' });
   }
@@ -934,7 +940,7 @@ function tickWild(dt: number) {
   const c = wild.tick(knight.pos.x, knight.pos.z);
   if (c) {
     const from = enemies.list.length;
-    for (let i = 0; i < c.n + c.spitters; i++) { const a = (i / (c.n + c.spitters)) * 6.283, r = 3 + (i % 2) * 1.6; enemies.spawn(i < c.n ? 'slime' : 'wisp', c.x + Math.cos(a) * r, c.z + Math.sin(a) * r, 'camp'); }
+    for (let i = 0; i < c.n + c.spitters; i++) { const a = (i / (c.n + c.spitters)) * 6.283, r = 4.4 + (i % 2) * 2.2; enemies.spawn(i < c.n ? 'slime' : 'wisp', c.x + Math.cos(a) * r, c.z + Math.sin(a) * r, 'camp'); }
     camped.set(c, enemies.list.slice(from));
   }
   for (const [k, list] of camped) if (k.state === 'awake' && !list.some((e) => enemies.list.includes(e))) {
@@ -946,14 +952,14 @@ function openChest() {
   const c = wild.nearChest(knight.pos.x, knight.pos.z);
   if (!c || wild.locked(c)) return false;
   c.open = true; sfx.heart(); sfx.chain(1);
-  sparkles.emit(c.x, c.z, 24, 0.8, 3.5, groundHeight(c.x, c.z) + 0.6);
+  sparkles.emit(c.x, c.z, 24, 0.8, 3.5, groundY(c.x, c.z) + 0.6);
   loot(c.x, c.z, c.shards);
   if (c.tonic && purse.tonics < MAX_TONICS) { purse.tonics++; ui.number(c.x, 2.1, c.z, '+1 tonic', 'heal'); }
   return true;
 }
 
 /** Monsters still standing round a Tide Bell. */
-function bellGuards(b: { x: number; z: number }) { return enemies.list.filter((e) => Math.hypot(e.obj.position.x - b.x, e.obj.position.z - b.z) < 8).length; }
+function bellGuards(b: { x: number; z: number }) { return enemies.list.filter((e) => Math.hypot(e.obj.position.x - b.x, e.obj.position.z - b.z) < 11).length; }
 function ringBell() {
   const b = mere.near(knight.pos.x, knight.pos.z);
   if (!b || bellGuards(b)) return false;
@@ -961,13 +967,13 @@ function ringBell() {
   const n = mere.rung;
   sfx.bell(n); shake = 0.2;
   fx.ring(b.x, b.z, 3.6, 0x3a9cb0, 0.9); sparkles.emit(b.x, b.z, 16, 2.4, 4);
-  map.restoreCircle(b.x, b.z, 6); gain(0.4);
+  map.restoreCircle(b.x, b.z, 9); gain(0.4);
   if (n < mere.bells.length) { banner(`Tide Bell rung (${n}/3)`); return true; }
   // The Heart wakes: the water clears, the column rises, and the mere gives up its pearl.
   knight.maxHearts++; knight.hearts = knight.maxHearts; loot(knight.pos.x, knight.pos.z, 10);
   window.setTimeout(() => { sfx.beacon(); sfx.rumble(); shake = 0.6; }, 500);
-  map.wave(39.5, 35, 20, 11);
-  fx.ring(39.5, 35, 12, 0x3a9cb0, 1.4);
+  map.wave(AT.mere.x, AT.mere.z, 32, 17);
+  fx.ring(AT.mere.x, AT.mere.z, 19, 0x3a9cb0, 1.6);
   banner('The Heart of the Mere awakens! Max HP up');
   talk({ who: 'Voice in the water', text: 'You woke us gently. Take our pearl, and go with the tide. The water will remember your name long after the Blight forgets its own.' });
   return true;
@@ -996,7 +1002,7 @@ function fadeTo(swap: () => void, ms = 380) {
 }
 
 function placeKnight(x: number, z: number, facing: number) {
-  const gy = cave ? 0 : groundHeight(x, z);
+  const gy = cave ? 0 : groundY(x, z);
   knight.pos.set(x, gy, z); knight.gy = gy;
   knight.lastSafe.set(x, gy, z);
   knight.facing = facing;
@@ -1006,10 +1012,10 @@ function placeKnight(x: number, z: number, facing: number) {
 
 /** Where Wren reappears in the overworld when leaving a zone: a step in front of its door, facing away. */
 function exitSpot(id: string) {
-  if (id === 'village') return { x: VILLAGE_GATE.x, z: VILLAGE_GATE.z + 2.4, facing: 0 }; // back down the trail
-  const d = CAVE_MOUTH, hz = 25;
+  if (id === 'village') return { x: VILLAGE_GATE.x, z: VILLAGE_GATE.z + 4, facing: 0 }; // back down the trail
+  const d = CAVE_MOUTH, hz = AT.start.z;
   const dx = -d.x, dz = hz - d.z, l = Math.hypot(dx, dz);
-  return { x: d.x + (dx / l) * 2.4, z: d.z + (dz / l) * 2.4, facing: Math.atan2(dx, dz) };
+  return { x: d.x + (dx / l) * 4.6, z: d.z + (dz / l) * 4.6, facing: Math.atan2(dx, dz) };
 }
 
 function enterZone(z: Zone) {
@@ -1031,7 +1037,7 @@ function leaveZone() {
   cave.dispose();
   cave = null;
   talk(null);
-  visuals.setScene(null); fx.setScene(scene, groundHeight);
+  visuals.setScene(null); fx.setScene(scene, groundY);
   $('hud').classList.remove('zone');
   const e = exitSpot(id);
   placeKnight(e.x, e.z, e.facing);
@@ -1084,7 +1090,7 @@ function hud(promptText: string, dt = 0.016) {
     marks.push(...cave.markers());
   } else {
     if (worldMap.ready) ui.useMap('painted', worldMap.base, ...MAP_AREA);
-    else ui.bakeMap('shrine', (x, z) => map.walkable(x, z), -44, -44, 104);
+    else ui.bakeMap('shrine', (x, z) => map.walkable(x, z), -44 * S, -44 * S, 104 * S);
     overworldMarks(marks);
   }
   ui.drawMap(knight.pos.x, knight.pos.z, knight.facing, cam.yaw, marks);
@@ -1097,7 +1103,7 @@ function overworldMarks(marks: MapMarker[]) {
     for (const v of world.views) marks.push({ x: v.x, z: v.z, kind: 'view' });
     for (const b of shrine.beacons) marks.push({ x: b.x, z: b.z, kind: b.awake ? 'beaconOn' : 'beacon' });
     marks.push({ x: CAVE_MOUTH.x, z: CAVE_MOUTH.z, kind: 'cave' }, { x: VILLAGE_GATE.x, z: VILLAGE_GATE.z, kind: 'village' });
-    if (!ruins.relicTaken) marks.push({ x: OLD_TOWN.relic.x, z: OLD_TOWN.relic.z, kind: 'relic' });
+    if (!ruins.relicTaken) marks.push({ x: AT.relic.x, z: AT.relic.z, kind: 'relic' });
     for (const c of wild.camps) if (c.state !== 'cleared') marks.push({ x: c.x, z: c.z, kind: 'camp' });
     for (const b of mere.bells) if (!b.rung) marks.push({ x: b.x, z: b.z, kind: 'bell' });
     for (const n of ruins.nests) if (n.hp > 0) marks.push({ x: n.x, z: n.z, kind: 'nest' });
@@ -1151,7 +1157,7 @@ function update(dt: number) {
   const onHurt = (x: number, z: number, e?: Enemy, boss: Boss | null = null) => hurtBy(enemies, sparkles, x, z, e, boss);
   enemies.update(dt, knight, map, onHurt);
   for (const b of bosses) {
-    if (b.alive && !seen.has(b) && (b.engaged || (b.dormant && Math.hypot(knight.pos.x - b.pos.x, knight.pos.z - b.pos.z) < 9.5))) { startBossIntro(b); return; }
+    if (b.alive && !seen.has(b) && (b.engaged || (b.dormant && Math.hypot(knight.pos.x - b.pos.x, knight.pos.z - b.pos.z) < 13))) { startBossIntro(b); return; }
     b.update(dt, knight, map, (x, z) => onHurt(x, z, undefined, b));
   }
   growBuds();
@@ -1162,8 +1168,8 @@ function update(dt: number) {
   roamTimer -= dt;
   if (roamTimer <= 0 && enemies.list.length < 14 && !enemies.core) {
     roamTimer = 9;
-    const t = map.randomBlightedTile(knight.pos, 12);
-    if (t && !(t.x > GAP.x0 && Math.abs(t.z) < 3 && !map.bridgeOpen)) enemies.spawn('slime', t.x, t.z, 'roam');
+    const t = map.randomBlightedTile(knight.pos, 16);
+    if (t && !(t.x > GAP.x0 && Math.abs(t.z) < 3 && !map.bridgeOpen)) enemies.spawn('slime', t.x * S, t.z * S, 'roam');
   }
 
   ruins.update(time, dt);
@@ -1180,7 +1186,7 @@ function update(dt: number) {
   if (healed) { knight.hearts = Math.min(knight.maxHearts, knight.hearts + healed); sfx.heart(); ui.number(knight.pos.x, 2.2, knight.pos.z, `+${healed * HP_PER_HEART}`, 'heal'); }
 
   $('beacons').textContent = tr(`Beacons ${shrine.awakeCount}/3`);
-  const inTown = (knight.pos.x < -12 && knight.pos.z > 12) || (knight.pos.z > 38 && knight.pos.x < -2);
+  const tx = knight.pos.x / S, tz = knight.pos.z / S, inTown = (tx < -12 && tx > -50 && tz > 12 && tz < 62) || (tz > 38 && tz < 62 && tx < -2 && tx > -50);
   const inMere = world.current === 'mere';
   objEl.textContent = inMere && mere.rung < 3 ? `Mirrormere: ring the Tide Bells ${mere.rung}/3`
     : inTown && !ruins.relicTaken
@@ -1204,8 +1210,8 @@ function updateCamera(dt: number) {
     // Low, slow drift past Wren toward the shrine, like a living painting.
     menuAngle += dt;
     const sway = Math.sin(menuAngle * 0.12);
-    camera.position.set(SPOTS.start.x - 3.5 + sway * 0.5, 2.3 + Math.sin(menuAngle * 0.2) * 0.12, SPOTS.start.z + 6.5);
-    camera.lookAt(SPOTS.start.x + 2.5 + sway * 0.6, 2.4, SPOTS.start.z - 10);
+    camera.position.set(AT.start.x - 3.5 + sway * 0.5, 2.3 + Math.sin(menuAngle * 0.2) * 0.12, AT.start.z + 6.5);
+    camera.lookAt(AT.start.x + 2.5 + sway * 0.6, 2.4, AT.start.z - 10);
     return;
   }
   if (state === 'intro') {
@@ -1220,7 +1226,7 @@ function updateCamera(dt: number) {
     const S = state === 'ult' ? ult : bossIntro;
     shake = Math.max(0, shake - dt);
     if (S.cut) camera.position.copy(S.camPos); else camera.position.lerp(S.camPos, 1 - Math.exp(-dt * 16));
-    if (!cave) camera.position.y = Math.max(camera.position.y, groundHeight(camera.position.x, camera.position.z) + 0.35);
+    if (!cave) camera.position.y = Math.max(camera.position.y, groundY(camera.position.x, camera.position.z) + 0.35);
     const j = shake * 0.3 * settings.shake;
     look.copy(S.camLook); look.x += (Math.random() - 0.5) * j; look.y += (Math.random() - 0.5) * j;
     camera.lookAt(look);
@@ -1230,9 +1236,9 @@ function updateCamera(dt: number) {
   if (state === 'vista' && vista) {
     // Rise above the viewpoint and pan across the land it overlooks.
     const k = Math.min(1, vistaT / (WORLD.sweep * 0.68)), e = k * k * (3 - 2 * k), v = vista;
-    const a = v.yaw0 + (v.yaw1 - v.yaw0) * e, gy = groundHeight(v.x, v.z);
-    camPos.set(v.x - Math.sin(a) * (3 + 5 * e), gy + 3 + 13 * e, v.z - Math.cos(a) * (3 + 5 * e));
-    look.set(v.x + Math.sin(a) * 34, gy + 4 + 9 * e, v.z + Math.cos(a) * 34);
+    const a = v.yaw0 + (v.yaw1 - v.yaw0) * e, gy = groundY(v.x, v.z);
+    camPos.set(v.x - Math.sin(a) * (4 + 8 * e), gy + 3 + 21 * e, v.z - Math.cos(a) * (4 + 8 * e));
+    look.set(v.x + Math.sin(a) * 54, gy + 4 + 14 * e, v.z + Math.cos(a) * 54);
     camera.position.lerp(camPos, 1 - Math.exp(-dt * 3));
     camera.lookAt(look);
     return;
@@ -1244,15 +1250,15 @@ function updateCamera(dt: number) {
     const behind = knight.facing + Math.PI;
     cam.yaw += Math.atan2(Math.sin(behind - cam.yaw), Math.cos(behind - cam.yaw)) * Math.min(1, dt * 1.2);
   }
-  let dist = finale ? 32 : 6.5;
+  let dist = finale ? 46 : 6.5;
   const s = Math.sin(cam.yaw), c = Math.cos(cam.yaw), cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
   const shoulder = finale ? 0 : 0.7; // offset to the camera's right
-  if (finale) focus.set(0, 11, 0);
+  if (finale) focus.set(0, 19, 0);
   else focus.set(knight.pos.x + c * shoulder, knight.pos.y + 1.6, knight.pos.z - s * shoulder);
   // Pull the camera in when a tree trunk stands between it and the knight (horizontal distance).
   if (!finale) dist = (cave ? cave.cameraLimit(focus.x, focus.z, s, c, dist * cp) : visuals.cameraLimit(focus.x, focus.z, s, c, dist * cp)) / Math.max(0.2, cp);
   camPos.set(focus.x + s * cp * dist, focus.y + sp * dist, focus.z + c * cp * dist);
-  camPos.y = cave ? Math.min(cave.ceiling, Math.max(0.6, camPos.y)) : Math.max(groundHeight(camPos.x, camPos.z) + 0.6, camPos.y);
+  camPos.y = cave ? Math.min(cave.ceiling, Math.max(0.6, camPos.y)) : Math.max(groundY(camPos.x, camPos.z) + 0.6, camPos.y);
   camera.position.lerp(camPos, 1 - Math.exp(-dt * (finale ? 2 : 14)));
   shake = Math.max(0, shake - dt);
   const j = shake * 0.25 * settings.shake;
@@ -1320,4 +1326,4 @@ renderer.setAnimationLoop(() => {
 });
 
 // Dev-only handles for play-testing from the console.
-if (import.meta.env.DEV) Object.assign(window, { knight, map, enemies, shrine, renderer, scene, visuals, husk, heart, warden, bosses, bossIntro, startBossIntro, buds, ult, doUlt, story, tutorial, settings, purse, shop, openShop, closeShop, doSlash, swordTrail, wave, waveKey, tickWave, cam, ui, bossBar, ruins, merge, mere, wild, groundHeight, fx, sparkles, puffs, world, worldMap, openMap, closeMap, startVista, startIntro: () => startIntro(), zones: { enterCave, enterVillage, leaveZone, interact, get cave() { return cave; } } });
+if (import.meta.env.DEV) Object.assign(window, { knight, map, enemies, shrine, renderer, scene, visuals, husk, heart, warden, bosses, bossIntro, startBossIntro, buds, ult, doUlt, story, tutorial, settings, purse, shop, openShop, closeShop, doSlash, swordTrail, wave, waveKey, tickWave, cam, ui, bossBar, ruins, merge, mere, wild, groundY, fx, sparkles, puffs, world, worldMap, openMap, closeMap, startVista, startIntro: () => startIntro(), zones: { enterCave, enterVillage, leaveZone, interact, get cave() { return cave; } } });

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { type ShrineMap, shapeDist, arenaDist, groundHeight, pathAmount, fbm, noise2, RAVINE, DEAD_GROVE, FALL, inVista, inRuins , LANDMARK_CLEAR, inBuilding, ROOT_R, lakeDist, PROPS, OPEN, CAMPS, CHESTS, addTrunk } from './map';
+import { type ShrineMap, shapeDist, arenaDist, groundHeight, pathAmount, fbm, noise2, RAVINE, DEAD_GROVE, FALL, inVista, inRuins , LANDMARK_CLEAR, inBuilding, ROOT_R, lakeDist, PROPS, OPEN, CAMPS, CHESTS, addTrunk, S } from './map';
 
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
 const WORLD = 128, SEGS = 200;
@@ -11,9 +11,9 @@ function leafTexture() {
   const c = document.createElement('canvas');
   c.width = c.height = 512;
   const g = c.getContext('2d')!;
-  for (let i = 0; i < 70; i++) {
-    const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * 185;
-    const x = 256 + Math.cos(a) * r, y = 256 + Math.sin(a) * r, len = rand(30, 54), w = len * rand(0.36, 0.46);
+  for (let i = 0; i < 190; i++) {
+    const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * 205;
+    const x = 256 + Math.cos(a) * r, y = 256 + Math.sin(a) * r, len = rand(17, 31), w = len * rand(0.36, 0.46);
     const h = rand(84, 120), sat = rand(36, 58), lit = rand(22, 42) * (0.75 + 0.25 * (1 - r / 185));
     g.save();
     g.translate(x, y);
@@ -459,7 +459,7 @@ export class Forest {
           varying float vR; varying float vPath; varying float vN; varying float vSlope; varying vec3 vTW; varying float vN1;
           ${NOISE_GLSL}${BUMP_GLSL}`)
         .replace('vec4 diffuseColor = vec4( diffuse, opacity );', `
-          vec2 tw = vTW.xz;
+          vec2 tw = vTW.xz, pw = tw / ${S.toFixed(2)};
           float n1 = vN1, n3 = dFbm(tw * 2.1 + 5.0), n2 = dNoise(tw * 7.0), n4 = dNoise(tw * 19.0);
           // Ragged trail edges instead of a smooth blend.
           float path = smoothstep(0.3, 0.7, vPath + (n3 - 0.5) * 0.55);
@@ -474,15 +474,15 @@ export class Forest {
           vec3 rock = mix(vec3(0.11, 0.1, 0.09), vec3(0.2, 0.19, 0.17), vN) * mix(0.65, 1.2, strata * 0.55 + n4 * 0.45);
           rock = mix(rock, vec3(0.13, 0.17, 0.07), smoothstep(0.55, 0.75, n1) * 0.5 * vR); // lichen once restored
           // Regional ground: dry gold south, amber bracken east, grey turf west, snow on the northern heights.
-          grass = mix(grass, grass * vec3(2.1, 1.45, 0.8), smoothstep(56.0, 70.0, tw.y + n3 * 8.0) * step(tw.x, 16.0));
-          grass = mix(grass, vec3(0.2, 0.115, 0.035) * mix(0.6, 1.5, n1), smoothstep(-14.0, -26.0, tw.y + n3 * 8.0) * smoothstep(18.0, 26.0, tw.x) * 0.75);
-          grass = mix(grass, vec3(dot(grass, vec3(0.4))) * vec3(0.85, 1.0, 0.85), smoothstep(-48.0, -60.0, tw.x + n3 * 8.0) * 0.45);
+          grass = mix(grass, grass * vec3(2.1, 1.45, 0.8), smoothstep(56.0, 70.0, pw.y + n3 * 8.0) * step(pw.x, 16.0));
+          grass = mix(grass, vec3(0.2, 0.115, 0.035) * mix(0.6, 1.5, n1), smoothstep(-14.0, -26.0, pw.y + n3 * 8.0) * smoothstep(18.0, 26.0, pw.x) * 0.75);
+          grass = mix(grass, vec3(dot(grass, vec3(0.4))) * vec3(0.85, 1.0, 0.85), smoothstep(-48.0, -60.0, pw.x + n3 * 8.0) * 0.45);
           vec3 live = mix(grass, dirt, path);
           vec3 dead = mix(deadGround, deadPath, path);
           vec3 c = mix(dead, live, vR);
           float rk = smoothstep(0.3, 0.52, vSlope);
           c = mix(c, rock * mix(0.8, 1.0, vR), rk);
-          float snow = smoothstep(-48.0, -64.0, tw.y + (n3 - 0.5) * 14.0) * smoothstep(0.5, 0.3, vSlope + n2 * 0.12) * step(tw.x, 100.0);
+          float snow = smoothstep(-48.0, -64.0, pw.y + (n3 - 0.5) * 14.0) * smoothstep(0.5, 0.3, vSlope + n2 * 0.12) * step(pw.x, 100.0);
           c = mix(c, vec3(0.62, 0.7, 0.8) * mix(0.85, 1.1, n1), snow);
           float tH = mix(n2 * 0.6 + n3 * 0.4, strata * 0.7 + n3 * 0.3, rk);
           float tK = mix(0.025, 0.07, rk) * vR + 0.015;
@@ -517,7 +517,7 @@ export class Forest {
           // Two layers of ripples sliding downstream, foam threads where they pile up and along the banks.
           float w1 = dFbm(vec2(vW.x * 1.5, vW.y * 0.5 - uTime * 0.9)), w2 = dFbm(vec2(vW.x * 3.1 + 7.0, vW.y * 1.1 - uTime * 1.7));
           wH = w1 * 0.6 + w2 * 0.4;
-          float bank = smoothstep(1.5, 2.5, abs(vW.x - ${RAVINE.cx.toFixed(2)}));
+          float bank = smoothstep(1.5, 2.5, abs(vW.x / ${S.toFixed(2)} - ${RAVINE.cx.toFixed(2)}));
           float foam = smoothstep(0.6 - bank * 0.16, 0.72 - bank * 0.12, wH);
           diffuseColor.rgb = mix(diffuseColor.rgb * mix(0.7, 1.35, wH), vec3(0.82, 0.94, 0.95), foam * 0.55);`)
         .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = dBump(normal, -vViewPosition, wH, 0.22);');
@@ -573,12 +573,12 @@ export class Forest {
           else put(trees, tx, tz, s, s * rand(0.9, 1.3), 0.1);
         }
       }
-    for (let i = 0; i < 9000; i++) {
+    for (let i = 0; i < 15000; i++) {
       const x = rand(-half, half), z = rand(-half, half), d = shapeDist(x, z), ad = arenaDist(x, z);
       if (ad < 1.2 || (d > 3 && keepClear(x, z))) continue;
       if (!riverClear(x, 0.3)) continue;
-      if (d > 1 && (d < 9 || fbm(x * 0.034 + 2, z * 0.034) > 0.47) && !inGrove(x, z) && !inVista(x, z) && bushes.length < 1500 && Math.random() < 0.45) put(bushes, x, z, rand(0.7, 1.4), rand(0.6, 1.1));
-      else if (d > -0.2 && ferns.length < 2400) put(ferns, x, z, rand(0.6, 1.3));
+      if (d > 1 && (d < 9 || fbm(x * 0.034 + 2, z * 0.034) > 0.47) && !inGrove(x, z) && !inVista(x, z) && bushes.length < 2300 && Math.random() < 0.45) put(bushes, x, z, rand(0.55, 1.05), rand(0.45, 0.85));
+      else if (d > -0.2 && ferns.length < 4000) put(ferns, x, z, rand(0.45, 0.95));
       if (d > 1.3 && rocks.length < 420 && Math.random() < 0.07) { const s = d > 14 ? rand(0.5, 2.8) : rand(0.4, 1.6); if (d > 1.2 + s * 0.6) put(rocks, x, z, s, s, 0.15); }
     }
     // Boulders tumbled at the foot of the waterfall.
@@ -610,7 +610,7 @@ export class Forest {
         im.layers.set(layer);
         im.computeBoundingSphere();
         group.add(im);
-        this.cells.push({ o: im, x: im.boundingSphere!.center.x, z: im.boundingSphere!.center.z, r: im.boundingSphere!.radius, far: layer ? 45 : mat === fernMat || mat === bushMat ? 62 : 999 });
+        this.cells.push({ o: im, x: im.boundingSphere!.center.x, z: im.boundingSphere!.center.z, r: im.boundingSphere!.radius, far: layer ? 32 : mat === fernMat || mat === bushMat ? 46 : 999 });
       }
       scene.add(group);
       return group;
@@ -633,7 +633,7 @@ export class Forest {
 
     // Shadows: only trees near the play area cast them, through a light proxy (few big leaf cards)
     // on layer 1, which only the sun's shadow camera renders. Full canopies in the shadow pass cost ~6x fps.
-    const sun = scene.children.find((o): o is THREE.DirectionalLight => (o as THREE.DirectionalLight).isDirectionalLight);
+    const sun = scene.parent!.children.find((o): o is THREE.DirectionalLight => (o as THREE.DirectionalLight).isDirectionalLight);
     if (sun) {
       sun.shadow.camera.layers.enable(1);
       const near = trees.filter((mm) => {
@@ -685,24 +685,26 @@ export class Forest {
 
   /** Shortest camera distance along (dx, dz) from the focus before a trunk blocks the view. */
   cameraLimit(fx: number, fz: number, dx: number, dz: number, dist: number) {
+    fx /= S; fz /= S; dist /= S; // world metres in, plan units inside
     const tr = this.trunks;
     for (let i = 0; i < tr.length; i += 3) {
       const ox = tr[i] - fx, oz = tr[i + 1] - fz;
       const along = ox * dx + oz * dz;
-      if (along <= 0 || along > dist + tr[i + 2] + 0.3) continue;
+      if (along <= 0 || along > dist + tr[i + 2] + 0.2) continue;
       const side = Math.abs(ox * dz - oz * dx);
-      if (side < tr[i + 2] + 0.35) dist = Math.min(dist, along - tr[i + 2] - 0.35);
+      if (side < tr[i + 2] + 0.22) dist = Math.min(dist, along - tr[i + 2] - 0.22);
     }
     for (const p of PROPS) { // pillars, Seedstones, columns
       const ox = p.x - fx, oz = p.z - fz, along = ox * dx + oz * dz;
-      if (along > 0.6 && along < dist + p.r && Math.abs(ox * dz - oz * dx) < p.r + 0.45) dist = Math.min(dist, along - p.r - 0.2);
+      if (along > 0.4 && along < dist + p.r && Math.abs(ox * dz - oz * dx) < p.r + 0.28) dist = Math.min(dist, along - p.r - 0.14);
     }
-    for (let s = 1.4; s < dist; s += 0.4) if (inBuilding(fx + dx * s, fz + dz * s, 0.3)) { dist = s - 0.4; break; }
-    return Math.max(1.4, dist);
+    for (let s = 0.9; s < dist; s += 0.25) if (inBuilding(fx + dx * s, fz + dz * s, 0.2)) { dist = s - 0.25; break; }
+    return Math.max(1.4, dist * S);
   }
 
   /** (x, z): the player; cells past the haze (`far`) are skipped. */
   update(t: number, k: number, px: number, pz: number, far: number) {
+    px /= S; pz /= S; far /= S;
     for (const c of this.cells) { const d = Math.hypot(c.x - px, c.z - pz) - c.r; c.o.visible = d < Math.min(far, c.far); }
     this.time.value = t;
     this.global.value = k;

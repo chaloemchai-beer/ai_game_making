@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { NOISE_GLSL, useNoise } from './forest';
-import { OPEN, fbm, noise2, RAVINE, FALL, DEAD_GROVE } from './map';
+import { OPEN, fbm, noise2, RAVINE, FALL, DEAD_GROVE, S } from './map';
 
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
 
@@ -37,7 +37,7 @@ export function cards(count: number, place: (i: number) => [number, number, numb
         c.x += sin(uTime * 0.07 + c.z * 0.13) * 2.0 * uDrift;
         c.y += sin(uTime * 0.5 + c.x) * 0.15 * uDrift;
         vec4 mv = modelViewMatrix * vec4(c, 1.0);
-        mv.xy += position.xy * vec2(sx, sy);
+        mv.xy += position.xy * vec2(sx, sy) * length(modelMatrix[0].xyz);
         vUv = uv;
         vFade = smoothstep(2.0, 8.0, -mv.z);
         gl_Position = projectionMatrix * mv;
@@ -70,8 +70,8 @@ export class Scenery {
   private deadSky = new THREE.Color(0x3d3550); private liveSky = new THREE.Color(0x3f86cf);
   private fallDead = new THREE.Color(0x6a5a78); private fallLive = new THREE.Color(0xcff4ff);
 
-  constructor(scene: THREE.Scene) {
-    const fog = scene.fog as THREE.Fog;
+  constructor(scene: THREE.Group) {
+    const fog = (scene.parent as THREE.Scene).fog as THREE.Fog;
     // Sky dome: horizon matches the fog, zenith deepens to blue as the world heals.
     this.sky = new THREE.ShaderMaterial({
       uniforms: { uHorizon: { value: fog.color }, uZenith: { value: new THREE.Color() }, uSun: { value: new THREE.Color(0xffe0b0) }, uT: { value: 0 }, uK: { value: 0 }, uNoiseTex: { value: null } },
@@ -97,7 +97,7 @@ export class Scenery {
     const dome = new THREE.Mesh(new THREE.SphereGeometry(400, 32, 16), this.sky);
     dome.renderOrder = -1;
     dome.frustumCulled = false;
-    dome.onBeforeRender = (_r, _s, cam) => dome.position.copy(cam.position);
+    dome.onBeforeRender = (_r, _s, cam) => dome.position.copy(cam.position).divideScalar(S);
     scene.add(dome);
 
     // Mountain ring far beyond the forest: one mesh, snow on the peaks.

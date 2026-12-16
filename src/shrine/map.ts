@@ -2,7 +2,16 @@ import * as THREE from 'three';
 import { buildVineGate } from './blighted';
 import { stoneMaterial, stoneGeometry, barkMaterial, leafMaterial, shrubGeometry } from './forest';
 
-export const TILE = 1.25;
+/**
+ * The land is laid out in plan units and drawn inside one group scaled by S, so every clearing, road, tree and building
+ * keeps its proportions while standing at a believable size beside Wren (1.7 m). Builders work in plan units; anything
+ * that deals with actors uses world metres. Convert with `groundY`, `plan` and `W`.
+ */
+export const S = 1.6;
+export const W = (p: { x: number; z: number }) => ({ x: p.x * S, z: p.z * S });
+/** Ground height in world metres. */
+export const groundY = (x: number, z: number) => groundHeight(x / S, z / S) * S;
+export const TILE = 1;
 const BLIGHT = new THREE.Color(0x4b4552);
 const GREEN = new THREE.Color(0x62c24a);
 
@@ -39,23 +48,23 @@ export const OLD_TOWN = {
   relic: { x: -26, z: 14.6 },
   /** Building footprints [cx, cz, width (x), depth (z), floors]. Kept off the streets. */
   buildings: [
-    [-34, 16.6, 6, 6.2, 3], [-21.2, 16.4, 4.6, 5.6, 4], [-16, 17.4, 4.6, 5, 2],
-    [-34.6, 33.4, 5.2, 6, 2], [-20.4, 33.2, 5.6, 5.4, 3], [-14.6, 32.6, 3.6, 4.4, 1],
+    [-34, 16.6, 6, 6.2, 5], [-21.2, 16.4, 4.6, 5.6, 6], [-16, 17.4, 4.6, 5, 3],
+    [-34.6, 33.4, 5.2, 6, 4], [-20.4, 33.2, 5.6, 5.4, 5], [-14.6, 32.6, 3.6, 4.4, 2],
     // South: around the plaza and along the old highway.
-    [-38.6, 47.5, 5, 6, 2, 1], [-15, 41.5, 5, 4.4, 3, 1], [-20, 55, 6, 5, 2, -1], [-33, 56, 5, 4.6, 1, -1],
+    [-38.6, 47.5, 5, 6, 4, 1], [-15, 41.5, 5, 4.4, 5, 1], [-20, 55, 6, 5, 3, -1], [-33, 56, 5, 4.6, 2, -1],
   ] as [number, number, number, number, number, number?][],
   /** Kept clear of trees but not built on: under the highway overpass. */
   clear: [[-9, 50, 5, 18]] as [number, number, number, number][],
   /** Overpass across the highway: deck along z at x, from z0 to z1, broken south end collapsed. */
   overpass: { x: -9, z0: 42, z1: 53.5, y: 5.2 },
-  /** Wrecks parked on the streets (oriented boxes): [cx, cz, length, width, yaw]. Not walkable. */
+  /** Wrecks parked on the streets (oriented boxes): [cx, cz, length, width, yaw]. Vehicles are real metres / S. Not walkable. */
   wrecks: [
-    [-18.6, 27.4, 9, 2.6, 0.1], // the bus
-    [-33.2, 22.7, 4.2, 1.9, -0.45], // a car
-    [-24.4, 34.6, 4.1, 1.9, 1.35],  // a car on the south street
+    [-18.6, 27.2, 10.6 / S, 2.6 / S, 0.1], // the bus
+    [-33.2, 22.7, 4.4 / S, 1.9 / S, -0.45], // a car
+    [-24.4, 34.6, 4.3 / S, 1.9 / S, 1.35],  // a car on the south street
     [-26, 48, 3.4, 3.4, 0.785],     // the plaza fountain
-    [-17.5, 47, 4.2, 1.9, 0.25],    // a car on the highway
-    [-29.8, 48.7, 4.0, 1.9, -0.6],  // a van at the plaza edge
+    [-17.5, 47, 4.4 / S, 1.9 / S, 0.25],    // a car on the highway
+    [-29.8, 48.7, 4.6 / S, 2 / S, -0.6],  // a van at the plaza edge
   ] as [number, number, number, number, number][],
 };
 /** True inside a building lot (grown by `pad`), so the forest keeps out of the town. */
@@ -110,7 +119,7 @@ function trunkDist(x: number, z: number) {
   return d;
 }
 /** Body radius already counted into the box colliders below. */
-const BODY = 0.35;
+const BODY = 0.35 / S;
 const boxDist = (u: number, v: number, hu: number, hv: number) => {
   const a = Math.abs(u) - hu, b = Math.abs(v) - hv;
   return a > 0 && b > 0 ? Math.hypot(a, b) : Math.max(a, b);
@@ -355,7 +364,7 @@ class Sprouts {
     if (this.list.length >= this.cap) return;
     const sp: Sprout = {
       x: t.x + (Math.random() - 0.5) * 0.7, y: 0, z: t.z + (Math.random() - 0.5) * 0.7, rot: Math.random() * 6.28,
-      size: kind === 2 ? 1 + Math.random() * 0.7 : 0.7 + Math.random() * 0.6, age: 0, dying: false, kind, tile: t,
+      size: kind === 2 ? (1.15 + Math.random() * 0.7) / S : 0.7 + Math.random() * 0.6, age: 0, dying: false, kind, tile: t,
     };
     sp.y = groundHeight(sp.x, sp.z) - 0.05;
     t.sprout = sp;
@@ -480,11 +489,11 @@ export class ShrineMap implements Ground {
 
   get percent() { return this.restored / this.tiles.length; }
 
-  dist(x: number, z: number) { return walkDist(x, z, this.bridgeOpen); }
+  dist(x: number, z: number) { return walkDist(x / S, z / S, this.bridgeOpen) * S; }
   walkable(x: number, z: number) { return this.dist(x, z) < 0; }
-  height(x: number, z: number) { return groundHeight(x, z); }
-  readonly arena: Ground = { dist: (x, z) => trailDist(x, z, this.bridgeOpen), walkable: (x, z) => trailDist(x, z, this.bridgeOpen) < 0, polluteCircle: (x, z, r, a) => this.polluteCircle(x, z, r, a) };
-  canFall(x: number, z: number) { return (inRavine(x, z) || inLake(x, z)) && !this.walkable(x, z); }
+  height(x: number, z: number) { return groundY(x, z); }
+  readonly arena: Ground = { dist: (x, z) => trailDist(x / S, z / S, this.bridgeOpen) * S, walkable: (x, z) => trailDist(x / S, z / S, this.bridgeOpen) < 0, polluteCircle: (x, z, r, a) => this.polluteCircle(x, z, r, a) };
+  canFall(x: number, z: number) { return (inRavine(x / S, z / S) || inLake(x / S, z / S)) && !this.walkable(x, z); }
 
   openBridge() { this.bridgeOpen = true; this.bridge.visible = true; }
 
@@ -518,19 +527,21 @@ export class ShrineMap implements Ground {
     t.health = 1;
   }
 
-  restoreCircle(x: number, z: number, r: number) { this.forCircle(x, z, r, (t) => this.heal(t)); }
+  // The calls below take world metres.
+  restoreCircle(x: number, z: number, r: number) { this.forCircle(x / S, z / S, r / S, (t) => this.heal(t)); }
 
   /** Purify a cone in front of (x, z): angle is the facing, half is the half-width in radians. */
   restoreFan(x: number, z: number, angle: number, range: number, half: number) {
-    this.forCircle(x, z, range, (t) => {
+    x /= S; z /= S;
+    this.forCircle(x, z, range / S, (t) => {
       const a = Math.atan2(t.x - x, t.z - z);
       const d = Math.atan2(Math.sin(a - angle), Math.cos(a - angle));
-      if (Math.abs(d) <= half || Math.hypot(t.x - x, t.z - z) < 1) this.heal(t);
+      if (Math.abs(d) <= half || Math.hypot(t.x - x, t.z - z) < 0.8) this.heal(t);
     });
   }
 
   polluteCircle(x: number, z: number, r: number, amount: number) {
-    this.forCircle(x, z, r, (t) => { t.health = Math.max(0, t.health - amount); });
+    this.forCircle(x / S, z / S, r / S, (t) => { t.health = Math.max(0, t.health - amount); });
   }
 
   /** Expanding purification ring (beacons, finale). */
@@ -540,7 +551,7 @@ export class ShrineMap implements Ground {
     for (let i = 0; i < 40; i++) {
       const t = this.tiles[(Math.random() * this.tiles.length) | 0];
       if (t.health >= 0.5) continue;
-      if (farFrom && Math.hypot(t.x - farFrom.x, t.z - farFrom.z) < minDist) continue;
+      if (farFrom && Math.hypot(t.x * S - farFrom.x, t.z * S - farFrom.z) < minDist) continue;
       return t;
     }
     return null;
@@ -576,7 +587,7 @@ export class ShrineMap implements Ground {
     this.waves = [];
     this.sprouts.clear();
     for (const t of this.tiles) t.health = 0;
-    this.restoreCircle(SPOTS.start.x, SPOTS.start.z, 6.6);
+    this.restoreCircle(SPOTS.start.x * S, SPOTS.start.z * S, 6.6 * S);
     this.bridgeOpen = false;
     this.bridge.visible = false;
     this.bridge.position.y = -12;

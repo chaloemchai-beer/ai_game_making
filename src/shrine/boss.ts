@@ -142,7 +142,7 @@ export abstract class Boss {
     switch (this.state) {
       case 'dormant': if (R) { sample(SLEEP, 0, R.want); R.want[2] += Math.sin(this.t * 1.4) * 0.06; } break;
       case 'walk': {
-        const away = Math.hypot(p.x - this.home.x, p.z - this.home.y) > 12 && d > 7;
+        const away = Math.hypot(p.x - this.home.x, p.z - this.home.y) > 15 && d > 7;
         turn(2.8, away ? Math.atan2(this.home.x - p.x, this.home.y - p.z) : undefined);
         const go = away || d > 2.9 ? this.speed * (this.phase > 1 ? 1.25 : 1) : 0;
         const moved = go ? slide(map, p, this.fx * go * dt, this.fz * go * dt) : 0;

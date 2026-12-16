@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { surface } from './forest';
-import { groundHeight, noise2, CAMPS, CHESTS, PROPS } from './map';
+import { groundHeight, noise2, CAMPS, CHESTS, PROPS, S as LAND } from './map';
 
 /** The open country round the old trails: Blight camps that wake as Wren nears, chests, and one far landmark
  *  per region. Camps guard a chest that opens once they are cleared. */
@@ -31,7 +31,7 @@ export class Wild {
   private fires: THREE.Mesh[] = [];
   private fireMat: THREE.ShaderMaterial;
 
-  constructor(scene: THREE.Scene) {
+  constructor(scene: THREE.Group) {
     const stone = surface('rock'), wood = surface('bark'), plaster = surface('plaster');
     const put = (parts: THREE.BufferGeometry[], mat: THREE.Material, x: number, z: number, r = 130) => {
       const g = mergeGeometries(parts, false)!; parts.forEach((p) => p.dispose());
@@ -71,7 +71,7 @@ export class Wild {
     // Camps: a palisade of blackened stakes round a cold fire.
     this.fireMat = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, uniforms: { uT: { value: 0 } },
-      vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; vec4 mv = modelViewMatrix * vec4(0.0, position.y, 0.0, 1.0); mv.x += position.x; gl_Position = projectionMatrix * mv; }',
+      vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; vec4 mv = modelViewMatrix * vec4(0.0, position.y, 0.0, 1.0); mv.x += position.x * length(modelMatrix[0].xyz); gl_Position = projectionMatrix * mv; }',
       fragmentShader: `uniform float uT; varying vec2 vUv; float h(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); } float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
         void main(){ vec2 p = vec2(vUv.x * 2.0 - 1.0, vUv.y); float q = n(vec2(p.x * 2.5, p.y * 3.0 - uT * 2.6)) * 0.6 + n(vec2(p.x * 6.0, p.y * 7.0 - uT * 4.4)) * 0.4;
           float f = smoothstep(0.0, 0.5, (1.0 - abs(p.x) * (1.2 + p.y * 1.6)) * (1.15 - p.y) - q * 0.75 + 0.12);
@@ -100,19 +100,24 @@ export class Wild {
       lid.position.set(0, 0.55, -0.375); obj.add(lid);
       const c = camp >= 0 ? this.camps[camp] : null;
       obj.position.set(x, groundHeight(x, z) - 0.03, z); obj.rotation.y = c ? Math.atan2(c.x - x, c.z - z) : rnd() * 6.28;
-      scene.add(obj); PROPS.push({ x, z, r: 0.75 });
+      obj.scale.setScalar(1.2 / LAND);
+      scene.add(obj); PROPS.push({ x, z, r: 0.56 });
       this.chests.push({ x, z, shards, tonic: !!tonic, camp: c, open: false, lidT: 0, obj, lid });
       this.near.push({ o: obj, x, z, r: 60 });
     }
+    this.toWorld();
   }
 
+  /** Everything above was laid out in plan units; from here on the world is in metres. */
+  private toWorld() { for (const l of [this.camps, this.chests, this.near]) for (const o of l) { o.x *= LAND; o.z *= LAND; } for (const n of this.near) n.r *= 1.35; }
+
   reset() { for (const c of this.camps) c.state = 'asleep'; for (const c of this.chests) { c.open = false; c.lidT = 0; c.lid.rotation.x = 0; } }
-  nearChest(x: number, z: number) { return this.chests.find((c) => !c.open && Math.hypot(x - c.x, z - c.z) < 2.3) ?? null; }
+  nearChest(x: number, z: number) { return this.chests.find((c) => !c.open && Math.hypot(x - c.x, z - c.z) < 2.6) ?? null; }
   locked(c: Chest) { return !!c.camp && c.camp.state !== 'cleared'; }
 
   /** Wakes a camp as Wren nears; returns it once so the caller can spawn its monsters. */
   tick(x: number, z: number): Camp | null {
-    for (const c of this.camps) if (c.state === 'asleep' && Math.hypot(x - c.x, z - c.z) < 30) { c.state = 'awake'; return c; }
+    for (const c of this.camps) if (c.state === 'asleep' && Math.hypot(x - c.x, z - c.z) < 36) { c.state = 'awake'; return c; }
     return null;
   }
 

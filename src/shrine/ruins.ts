@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { surface } from './forest';
-import { OLD_TOWN, groundHeight, noise2 } from './map';
+import { OLD_TOWN, groundHeight, noise2, S } from './map';
 
 /**
  * Old town ruins: what's left of the world before the Blight. Concrete shells, a wrecked bus, two
@@ -38,7 +38,7 @@ export class Ruins {
 
     for (const [cx, cz, w, d, floors, face] of OLD_TOWN.buildings) building(B, rnd, cx, cz, w, d, floors, face ?? (cz < OLD_TOWN.center.z ? 1 : -1));
     // The quarter's landmark: an eight-storey block that has sagged out over the west end of main street.
-    building(B, rnd, -43.5, 25, 7, 7.5, 8, 1, -0.15);
+    building(B, rnd, -43.5, 25, 7, 7.5, 12, 1, -0.15);
     const [bus, carA, carB, fount, carC, van] = OLD_TOWN.wrecks;
     wreckBus(B, rnd, ...bus);
     wreckCar(B, rnd, carA[0], carA[1], carA[2], carA[3], carA[4], 0x7a3a30);
@@ -123,7 +123,7 @@ export class Ruins {
       }
       obj.position.set(x, groundHeight(x, z), z);
       this.group.add(obj);
-      this.nests.push({ x, z, hp: NEST_HP, obj, mat, spawnT: 4, flash: 0, die: 0 });
+      this.nests.push({ x: x * S, z: z * S, hp: NEST_HP, obj, mat, spawnT: 4, flash: 0, die: 0 });
     }
 
     // Memory fragments: small objects of the old world, each with a soft glow.
@@ -142,7 +142,8 @@ export class Ruins {
       const g = new THREE.Sprite(memGlow); g.scale.setScalar(1.3); obj.add(g);
       obj.position.set(x, groundHeight(x, z) + 0.6, z);
       this.group.add(obj);
-      this.memories.push({ x, z, name, text, taken: false, obj });
+      obj.scale.setScalar(1.25 / S);
+      this.memories.push({ x: x * S, z: z * S, name, text, taken: false, obj });
     }
 
     scene.add(this.group);
@@ -158,9 +159,9 @@ export class Ruins {
     for (const n of this.nests) {
       if (n.hp <= 0) continue;
       const d = Math.hypot(n.x - x, n.z - z);
-      if (d > range + 1.1) continue;
+      if (d > range + 1.7) continue;
       const a = Math.atan2(n.x - x, n.z - z);
-      if (d > 1.7 && Math.abs(Math.atan2(Math.sin(a - angle), Math.cos(a - angle))) > half) continue;
+      if (d > 2.3 && Math.abs(Math.atan2(Math.sin(a - angle), Math.cos(a - angle))) > half) continue;
       n.hp = Math.max(0, n.hp - dmg);
       n.flash = 1;
       if (n.hp <= 0) n.die = 1;
@@ -173,14 +174,14 @@ export class Ruins {
   tickNests(dt: number, px: number, pz: number): Nest | null {
     let out: Nest | null = null;
     for (const n of this.nests) {
-      if (n.hp <= 0 || Math.hypot(n.x - px, n.z - pz) > 16) continue;
+      if (n.hp <= 0 || Math.hypot(n.x - px, n.z - pz) > 22) continue;
       n.spawnT -= dt;
       if (n.spawnT <= 0 && !out) { n.spawnT = 9; out = n; }
     }
     return out;
   }
 
-  nearMemory(x: number, z: number) { return this.memories.find((m) => !m.taken && Math.hypot(x - m.x, z - m.z) < 1.8) ?? null; }
+  nearMemory(x: number, z: number) { return this.memories.find((m) => !m.taken && Math.hypot(x - m.x, z - m.z) < 2.4) ?? null; }
   takeMemory(m: Memory) { m.taken = true; m.obj.visible = false; }
 
   update(t: number, dt = 1 / 60) {
@@ -197,7 +198,7 @@ export class Ruins {
       n.mat.emissiveIntensity = 0.5 + beat * 0.8 + n.flash * 2;
       n.obj.scale.setScalar(1 + beat * 0.06 - n.flash * 0.1);
     }
-    for (const m of this.memories) if (!m.taken) { m.obj.position.y = groundHeight(m.x, m.z) + 0.6 + Math.sin(t * 2 + m.x) * 0.08; m.obj.children[0].rotation.y = t * 0.8; }
+    for (const m of this.memories) if (!m.taken) { m.obj.position.y = groundHeight(m.x / S, m.z / S) + 0.5 + Math.sin(t * 2 + m.x) * 0.08; m.obj.children[0].rotation.y = t * 0.8; }
     if (!this.sealed && this.cageT > 0) {
       this.cageT = Math.max(0, this.cageT - dt * 0.7);
       this.cage.scale.set(1, this.cageT, 1);
@@ -211,12 +212,12 @@ export class Ruins {
   }
 
   /** Near the relic and it's still there. */
-  nearRelic(x: number, z: number) { return !this.relicTaken && Math.hypot(x - OLD_TOWN.relic.x, z - OLD_TOWN.relic.z) < 2.2; }
+  nearRelic(x: number, z: number) { return !this.relicTaken && Math.hypot(x / S - OLD_TOWN.relic.x, z / S - OLD_TOWN.relic.z) < 2.1; }
   /** Keeps the player out of the cage while it stands. */
   blockCage(p: THREE.Vector3) {
     if (this.cageT <= 0) return;
-    const dx = p.x - OLD_TOWN.relic.x, dz = p.z - OLD_TOWN.relic.z, d = Math.hypot(dx, dz);
-    if (d < 1.5) { const k = 1.5 / (d || 1); p.x = OLD_TOWN.relic.x + dx * k; p.z = OLD_TOWN.relic.z + dz * k; }
+    const rx = OLD_TOWN.relic.x * S, rz = OLD_TOWN.relic.z * S, dx = p.x - rx, dz = p.z - rz, d = Math.hypot(dx, dz), R = 1.4 * S;
+    if (d < R) { const k = R / (d || 1); p.x = rx + dx * k; p.z = rz + dz * k; }
   }
 
   takeRelic() { this.relicTaken = true; this.relic.visible = false; this.glow.visible = false; }
@@ -299,9 +300,9 @@ class Builder {
   constructor(private parts: THREE.BufferGeometry[]) {}
 
   /** Sets the local frame: position on the ground (plus `lift`), yaw, and small tilts. */
-  at(x: number, z: number, yaw = 0, lift = 0, tiltX = 0, tiltZ = 0) {
+  at(x: number, z: number, yaw = 0, lift = 0, tiltX = 0, tiltZ = 0, size = 1) {
     this.e.set(tiltX, yaw, tiltZ, 'YXZ');
-    this.frame.compose(this.p.set(x, groundHeight(x, z) + lift, z), this.q.setFromEuler(this.e), this.s.set(1, 1, 1));
+    this.frame.compose(this.p.set(x, groundHeight(x, z) + lift, z), this.q.setFromEuler(this.e), this.s.setScalar(size));
     return this;
   }
 
@@ -348,8 +349,8 @@ const DARK = 0x16191a, VINE = 0x26401a, LEAF = 0x4a7628, RUST = 0x6a3b1e;
 
 /** A concrete shell: floor slabs, walls with dark window holes, a broken top floor, rebar, vines and rubble. */
 function building(B: Builder, rnd: () => number, cx: number, cz: number, w: number, d: number, floors: number, face: number, tilt = 0) {
-  const H = 3, T = 0.3, color = CONCRETE[Math.floor(rnd() * CONCRETE.length)];
-  B.at(cx, cz, 0, tilt ? -0.9 : -0.1, 0, tilt);
+  const H = 2.1, T = 0.2, color = CONCRETE[Math.floor(rnd() * CONCRETE.length)];
+  B.at(cx, cz, 0, tilt ? -0.9 : -0.1, 0, tilt); // a storey is 2.1 units, 3.4 m
   for (let f = 0; f < floors; f++) {
     const y0 = f * H, top = f === floors - 1;
     B.box(w + 0.3, 0.25, d + 0.3, 0, y0 + 0.12, 0, color, 0.5); // slab
@@ -366,12 +367,12 @@ function building(B: Builder, rnd: () => number, cx: number, cz: number, w: numb
           B.box(0.04, 0.5 + rnd() * 0.6, 0.04, px + (alongX ? (rnd() - 0.5) * sl * 0.8 : 0), y0 + h + 0.45, pz + (alongX ? 0 : (rnd() - 0.5) * sl * 0.8), RUST, 0, (rnd() - 0.5) * 0.5, 0, (rnd() - 0.5) * 0.5);
       }
       // Windows: dark insets on the outer faces (ground floor on the street side is an open shopfront).
-      const out = alongX ? Math.sign(sz) : Math.sign(sx), n = Math.max(1, Math.floor(len / 1.7));
+      const out = alongX ? Math.sign(sz) : Math.sign(sx), n = Math.max(1, Math.floor(len / 1.25));
       for (let i = 0; i < n; i++) {
         const o = -len / 2 + (len / n) * (i + 0.5);
         const shop = f === 0 && alongX && out === face;
         if (top && rnd() < 0.5) continue;
-        const ww = shop ? (len / n) * 0.8 : 0.85, wh = shop ? 2.2 : 1.25, wy = y0 + (shop ? 1.35 : 1.75);
+        const ww = shop ? (len / n) * 0.8 : 0.66, wh = shop ? 1.5 : 0.95, wy = y0 + (shop ? 0.98 : 1.24);
         const px = alongX ? o : sx + out * (T / 2 + 0.01), pz = alongX ? sz + out * (T / 2 + 0.01) : o;
         B.box(alongX ? ww : 0.04, wh, alongX ? 0.04 : ww, px, wy, pz, DARK, 0);
       }
@@ -380,7 +381,7 @@ function building(B: Builder, rnd: () => number, cx: number, cz: number, w: numb
   // Vines hanging down the street-side facade, and a few on the sides.
   for (let i = 0; i < 4 + floors; i++) {
     const alongX = rnd() < 0.65, out = alongX ? face : rnd() < 0.5 ? 1 : -1;
-    const len = 1.5 + rnd() * floors * 2.2, o = (rnd() - 0.5) * (alongX ? w : d) * 0.9, topY = floors * H - rnd() * 1.5;
+    const len = 1.2 + rnd() * floors * 1.5, o = (rnd() - 0.5) * (alongX ? w : d) * 0.9, topY = floors * H - rnd() * 1.5;
     const px = alongX ? o : out * (w / 2 + T / 2 + 0.04), pz = alongX ? out * (d / 2 + T / 2 + 0.04) : o;
     B.box(alongX ? 0.35 : 0.06, len, alongX ? 0.06 : 0.35, px, topY - len / 2, pz, VINE, 0);
   }
@@ -400,7 +401,8 @@ function building(B: Builder, rnd: () => number, cx: number, cz: number, w: numb
 /** The wrecked city bus: faded yellow, windows gone, roof dented, tyres flat, a sapling growing through. */
 function wreckBus(B: Builder, rnd: () => number, cx: number, cz: number, len: number, wid: number, yaw: number) {
   const body = 0xb88d3c, stripe = 0x3d6c74;
-  B.at(cx, cz, yaw, -0.18, 0.05, -0.03); // sunk on flat tyres, listing to one side
+  len *= S; wid *= S; // built in real metres
+  B.at(cx, cz, yaw, -0.18 / S, 0.05, -0.03, 1 / S); // sunk on flat tyres, listing to one side
   B.box(len, 1.25, wid, 0, 0.95, 0, body, 0.45); // lower body
   B.box(len * 0.98, 0.18, wid + 0.02, 0, 1.2, 0, stripe, 0.2);
   B.box(len * 0.96, 1.0, wid - 0.1, 0, 2.05, 0, DARK, 0); // window band (dark interior)
@@ -420,7 +422,8 @@ function wreckBus(B: Builder, rnd: () => number, cx: number, cz: number, len: nu
 
 /** A rusted car shell, glass gone, sitting on its rims. */
 function wreckCar(B: Builder, rnd: () => number, cx: number, cz: number, len: number, wid: number, yaw: number, color: number, tall = 1) {
-  B.at(cx, cz, yaw, -0.12, (rnd() - 0.5) * 0.1, (rnd() - 0.5) * 0.12);
+  len *= S; wid *= S;
+  B.at(cx, cz, yaw, -0.12 / S, (rnd() - 0.5) * 0.1, (rnd() - 0.5) * 0.12, 1 / S);
   B.box(len, 0.65 * tall, wid, 0, 0.55 * tall, 0, color, 0.5);
   B.box(len * 0.5, 0.55, wid * 0.92, -len * 0.05, 1.15, 0, DARK, 0); // cabin (windows gone)
   for (const x of [-len * 0.28, len * 0.2]) B.box(0.1, 0.55, wid * 0.94, x, 1.15, 0, color, 0.3); // pillars
@@ -476,7 +479,7 @@ function props(B: Builder, rnd: () => number) {
   B.cyl(0.04, 0.05, 2.0, 5, 0, 1.0, 0, 0x4d5150, 0.1); // bus-stop post (the sign is its own mesh)
   // Concrete road barriers closing the far ends of the streets.
   for (const [x, z, yaw] of [[-38.6, 23.2, 1.57], [-38.6, 26.4, 1.4], [-34.6, 47, 1.5], [-34.6, 49.4, 1.7]] as [number, number, number][]) {
-    B.at(x, z, yaw);
+    B.at(x, z, yaw, 0, 0, 0, 0.8);
     B.box(2.0, 0.85, 0.5, 0, 0.42, 0, 0xa7a294, 0.6);
     B.box(2.0, 0.2, 0.8, 0, 0.1, 0, 0xa7a294, 0.6);
   }

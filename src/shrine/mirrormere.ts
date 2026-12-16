@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { NOISE_GLSL, surface, useNoise } from './forest';
 import { cards, puffTexture } from './scenery';
-import { LAKE, MERE, MERE_BELLS, noise2, shapeDist } from './map';
+import { LAKE, MERE, MERE_BELLS, noise2, shapeDist, S as LAND } from './map';
 
 /**
  * Mirrormere, the water realm southeast of Riverbend: a half-drowned city on a lake, walked on stone causeways,
@@ -59,7 +59,7 @@ export class Mirrormere {
   private m = new THREE.Matrix4();
   private far = [] as THREE.Object3D[];
 
-  constructor(scene: THREE.Scene) {
+  constructor(scene: THREE.Group) {
     const root = new THREE.Group(), sc = { add: (...o: THREE.Object3D[]) => { root.add(...o); return root; } } as unknown as THREE.Scene;
     scene.add(root);
     this.far.push(root);
@@ -108,15 +108,15 @@ export class Mirrormere {
 
   // ---- pieces ----
 
-  private water(sc: THREE.Scene, scene: THREE.Scene) {
-    const fog = scene.fog as THREE.Fog;
+  private water(sc: THREE.Scene, land: THREE.Group) {
+    const fog = (land.parent as THREE.Scene).fog as THREE.Fog;
     const mat = new THREE.ShaderMaterial({
       uniforms: { uT: this.time, uK: this.clear, uSky: { value: fog.color }, uNear: { value: 0 }, uFar: { value: 1 }, uNoiseTex: { value: null } },
       vertexShader: 'varying vec3 vW; varying float vD; void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; vec4 mv = viewMatrix * w; vD = -mv.z; gl_Position = projectionMatrix * mv; }',
       // Two ripple layers bend a fake sky reflection; foam rings spread from the falls; light net on the shallows.
       fragmentShader: `uniform float uT, uK, uNear, uFar; uniform vec3 uSky; varying vec3 vW; varying float vD; ${NOISE_GLSL}
         void main(){
-          vec2 p = vW.xz, q = p - vec2(${LAKE.x.toFixed(1)}, ${LAKE.z.toFixed(1)});
+          vec2 p = vW.xz * 0.8, q = vW.xz / ${LAND.toFixed(2)} - vec2(${LAKE.x.toFixed(1)}, ${LAKE.z.toFixed(1)});
           float r = length(q), a = atan(q.y, q.x);
           vec2 f1 = p * 0.55 + vec2(uT * 0.22, uT * 0.13), f2 = p * 1.3 - vec2(uT * 0.17, uT * 0.31);
           float n1 = dFbm(f1), n2 = dFbm(f2), n = n1 * 0.6 + n2 * 0.4;
@@ -322,19 +322,19 @@ export class Mirrormere {
       const glow = new THREE.Mesh(orb, this.glowOff); glow.position.y = -1.22;
       bell.position.y = 3.2; bell.add(m, glow);
       g.add(b, bell); root.add(g);
-      this.bells.push({ x, z, rung: false, swing: 0, obj: bell, glow });
+      this.bells.push({ x: x * LAND, z: z * LAND, rung: false, swing: 0, obj: bell, glow });
     }
   }
 
   // ---- play ----
   get rung() { return this.bells.filter((b) => b.rung).length; }
-  near(x: number, z: number) { return this.bells.find((b) => !b.rung && Math.hypot(x - b.x, z - b.z) < 2.8) ?? null; }
+  near(x: number, z: number) { return this.bells.find((b) => !b.rung && Math.hypot(x - b.x, z - b.z) < 3.9) ?? null; }
   ring(b: Bell) { b.rung = true; b.swing = 1; b.glow.material = this.glowOn; if (this.rung === this.bells.length) { for (const q of this.bells) q.swing = 1; this.woken = 0.001; } }
   reset() { this.woken = 0; this.clear.value = 0; this.column.visible = false; for (const b of this.bells) { b.rung = false; b.swing = 0; b.glow.material = this.glowOff; } }
 
   /** (x, z): Wren. The realm sleeps (not drawn) while she is far off in the fog. */
   update(dt: number, t: number, x: number, z: number) {
-    const near = Math.hypot(x - LAKE.x, z - LAKE.z) < 72;
+    const near = Math.hypot(x / LAND - LAKE.x, z / LAND - LAKE.z) < 76;
     this.far[0].visible = near;
     if (!near) return;
     this.time.value = t;

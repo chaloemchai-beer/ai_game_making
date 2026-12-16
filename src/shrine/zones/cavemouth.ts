@@ -1,15 +1,16 @@
 import * as THREE from 'three';
-import { groundHeight } from '../map';
+import { groundHeight, W } from '../map';
 
 /** The overworld entrance to Rootbound Hollow: a mossy rock arch with a dark, faintly glowing mouth.
  *  Sits at the rim of the start clearing, behind where Wren wakes up. */
-export const CAVE_MOUTH = { x: 3, z: 30.6 };
+const AT = { x: 3, z: 30.6 };
+export const CAVE_MOUTH = W(AT);
 
-export function buildCaveMouth(scene: THREE.Scene) {
+export function buildCaveMouth(scene: THREE.Object3D) {
   const g = new THREE.Group();
-  const y0 = groundHeight(CAVE_MOUTH.x, CAVE_MOUTH.z);
-  g.position.set(CAVE_MOUTH.x, Math.min(0, y0), CAVE_MOUTH.z);
-  g.rotation.y = Math.atan2(CAVE_MOUTH.x, CAVE_MOUTH.z - 25); // local -Z (the open side) faces the clearing
+  const y0 = groundHeight(AT.x, AT.z);
+  g.position.set(AT.x, Math.min(0, y0), AT.z);
+  g.rotation.y = Math.atan2(AT.x, AT.z - 25); // local -Z (the open side) faces the clearing
   const rock = new THREE.MeshStandardMaterial({ color: 0x77727c, roughness: 0.95, flatShading: true });
   const moss = new THREE.MeshStandardMaterial({ color: 0x4f7a3a, roughness: 1, flatShading: true });
   const geo = new THREE.DodecahedronGeometry(1, 0);

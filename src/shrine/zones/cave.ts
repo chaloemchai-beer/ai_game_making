@@ -19,6 +19,8 @@ const CHAMBERS: C[] = [
 const POOL = { x: 7.2, z: -22, r: 3.2 };
 export const CAVE = { spawn: { x: 0, z: 2.5 }, exit: { x: 0, z: 5.2 }, seed: { x: -6, z: -45 } };
 const CEIL = 7.5;
+/** Laid out in plan units, drawn K times larger. */
+const K = 1.4;
 
 /** Signed distance to the walkable floor (negative inside), pool excluded. */
 function dist(x: number, z: number) {
@@ -39,8 +41,9 @@ export class CaveZone implements Zone {
   readonly id = 'cave';
   readonly title = 'Rootbound Hollow';
   scene = new THREE.Scene();
-  spawn = { x: CAVE.spawn.x, z: CAVE.spawn.z, facing: Math.PI };
-  bounds: [number, number, number] = [-24, -52, 60];
+  private land = new THREE.Group();
+  spawn = { x: CAVE.spawn.x * K, z: CAVE.spawn.z * K, facing: Math.PI };
+  bounds: [number, number, number] = [-24 * K, -52 * K, 60 * K];
   grade = 1;
   enemies: Enemies;
   sparkles: Sparkles;
@@ -57,7 +60,8 @@ export class CaveZone implements Zone {
     this.seedTaken = seedTaken;
     const s = this.scene;
     s.background = new THREE.Color(0x05070b);
-    s.fog = new THREE.Fog(0x05070b, 7, 34);
+    s.fog = new THREE.Fog(0x05070b, 9, 48);
+    this.land.scale.setScalar(K); s.add(this.land);
     s.add(new THREE.HemisphereLight(0x4a6a8a, 0x120c08, 0.7));
     s.add(new THREE.AmbientLight(0x223040, 0.5));
 
@@ -67,17 +71,17 @@ export class CaveZone implements Zone {
     this.buildDaylight();
 
     // Wren's lantern glow: the one light that moves, warm and short-ranged.
-    this.lantern = new THREE.PointLight(0xffc48a, 5, 9, 1.8);
+    this.lantern = new THREE.PointLight(0xffc48a, 8, 13, 1.7);
     s.add(this.lantern);
-    const crystalLight = new THREE.PointLight(0x8f7bff, 18, 16, 1.6);
+    const crystalLight = new THREE.PointLight(0x8f7bff, 34, 23, 1.6);
     crystalLight.position.set(-6, 2.5, -20);
-    s.add(crystalLight);
+    this.land.add(crystalLight);
 
     // The Heart Seed on its pedestal.
     const stone = new THREE.MeshStandardMaterial({ color: 0x5f5a66, roughness: 0.95, flatShading: true });
     const ped = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.95, 1.1, 8), stone);
     ped.position.set(CAVE.seed.x, 0.55, CAVE.seed.z);
-    s.add(ped);
+    this.land.add(ped);
     this.seed = new THREE.Group();
     const gem = new THREE.Mesh(new THREE.IcosahedronGeometry(0.32, 0), new THREE.MeshStandardMaterial({ color: 0xff8fb5, emissive: 0xff4f8f, emissiveIntensity: 2.4, flatShading: true }));
     const leaf = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.42, 5), new THREE.MeshStandardMaterial({ color: 0x9dff7a, emissive: 0x4fbf3a, emissiveIntensity: 1.4, flatShading: true }));
@@ -85,10 +89,10 @@ export class CaveZone implements Zone {
     this.seed.add(gem, leaf);
     this.seed.position.set(CAVE.seed.x, 1.7, CAVE.seed.z);
     this.seed.visible = !seedTaken;
-    s.add(this.seed);
-    this.seedLight = new THREE.PointLight(0xff6fa0, seedTaken ? 0 : 16, 12, 1.6);
+    this.land.add(this.seed);
+    this.seedLight = new THREE.PointLight(0xff6fa0, seedTaken ? 0 : 28, 17, 1.6);
     this.seedLight.position.set(CAVE.seed.x, 2.2, CAVE.seed.z);
-    s.add(this.seedLight);
+    this.land.add(this.seedLight);
 
     // Drifting spores.
     const N = 220, pos = new Float32Array(N * 3);
@@ -104,25 +108,25 @@ export class CaveZone implements Zone {
     rg.addColorStop(0, 'rgba(255,255,255,1)'); rg.addColorStop(1, 'rgba(255,255,255,0)');
     dg.fillStyle = rg; dg.fillRect(0, 0, 32, 32);
     this.motes = new THREE.Points(mg, new THREE.PointsMaterial({ map: new THREE.CanvasTexture(dc), color: 0x9ffff0, size: 0.08, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false }));
-    s.add(this.motes);
+    this.land.add(this.motes);
 
     this.enemies = new Enemies(s);
-    for (const [x, z] of [[-2, -18], [5, -16], [1, -25]]) this.enemies.spawn('slime', x, z, 'roam');
-    for (const [x, z] of [[-3, -40], [-9, -42]]) this.enemies.spawn('wisp', x, z, 'roam');
+    for (const [x, z] of [[-2, -18], [5, -16], [1, -25]]) this.enemies.spawn('slime', x * K, z * K, 'roam');
+    for (const [x, z] of [[-3, -40], [-9, -42]]) this.enemies.spawn('wisp', x * K, z * K, 'roam');
     this.sparkles = new Sparkles(s, 0xb6ff6a);
     this.puffs = new Sparkles(s, 0x8a5aa8, 200, 0.45);
   }
 
-  walkable(x: number, z: number) { return dist(x, z) < 0; }
-  dist(x: number, z: number) { return dist(x, z); }
+  walkable(x: number, z: number) { return dist(x / K, z / K) < 0; }
+  dist(x: number, z: number) { return dist(x / K, z / K) * K; }
   polluteCircle() { /* the hollow is untouched by the Blight */ }
 
   /** Pull the camera in before it passes into rock. */
   cameraLimit(fx: number, fz: number, dx: number, dz: number, d: number) {
-    for (let t = 0.5; t <= d; t += 0.25) if (dist(fx + dx * t, fz + dz * t) > -0.4) return Math.max(1.2, t - 0.3);
+    for (let t = 0.5; t <= d; t += 0.25) if (dist((fx + dx * t) / K, (fz + dz * t) / K) > -0.3) return Math.max(1.2, t - 0.3);
     return d;
   }
-  get ceiling() { return CEIL - 1.2; }
+  get ceiling() { return (CEIL - 1.2) * K; }
 
   prompt(p: THREE.Vector3) {
     return this.nearSeed(p) ? 'Press E to take the Heart Seed' : this.nearExit(p) ? 'Press E to return to the shrine' : '';
@@ -134,19 +138,19 @@ export class CaveZone implements Zone {
   }
   objective() { return this.seedTaken ? 'The hollow is quiet. Return to the shrine.' : 'Find the Heart Seed deep in the hollow'; }
   markers(): MapMarker[] {
-    const m: MapMarker[] = [{ x: CAVE.exit.x, z: CAVE.exit.z, kind: 'exit' }];
-    if (!this.seedTaken) m.push({ x: CAVE.seed.x, z: CAVE.seed.z, kind: 'seed' });
+    const m: MapMarker[] = [{ x: CAVE.exit.x * K, z: CAVE.exit.z * K, kind: 'exit' }];
+    if (!this.seedTaken) m.push({ x: CAVE.seed.x * K, z: CAVE.seed.z * K, kind: 'seed' });
     for (const e of this.enemies.list) m.push({ x: e.obj.position.x, z: e.obj.position.z, kind: 'enemy' });
     return m;
   }
 
-  nearExit(p: THREE.Vector3) { return Math.hypot(p.x - CAVE.exit.x, p.z - CAVE.exit.z) < 2.6; }
-  nearSeed(p: THREE.Vector3) { return !this.seedTaken && Math.hypot(p.x - CAVE.seed.x, p.z - CAVE.seed.z) < 2.4; }
+  nearExit(p: THREE.Vector3) { return Math.hypot(p.x - CAVE.exit.x * K, p.z - CAVE.exit.z * K) < 3.4; }
+  nearSeed(p: THREE.Vector3) { return !this.seedTaken && Math.hypot(p.x - CAVE.seed.x * K, p.z - CAVE.seed.z * K) < 3; }
   takeSeed() {
     this.seedTaken = true;
     this.seed.visible = false;
     this.seedLight.intensity = 0;
-    this.sparkles.emit(CAVE.seed.x, CAVE.seed.z, 60, 1.5, 4);
+    this.sparkles.emit(CAVE.seed.x * K, CAVE.seed.z * K, 60, 1.5, 4);
   }
 
   update(dt: number, t: number, kp: THREE.Vector3) {
@@ -192,7 +196,7 @@ export class CaveZone implements Zone {
       g.computeVertexNormals();
       const mesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, flatShading: true, side: ceiling ? THREE.BackSide : THREE.FrontSide }));
       mesh.position.set(cx, 0, cz);
-      this.scene.add(mesh);
+      this.land.add(mesh);
     };
     make(false);
     make(true);
@@ -212,7 +216,7 @@ export class CaveZone implements Zone {
     const inst = (geo: THREE.BufferGeometry, mat: THREE.Material, pts: [number, number][], f: (x: number, z: number, i: number) => void) => {
       const im = new THREE.InstancedMesh(geo, mat, pts.length);
       pts.forEach(([x, z], i) => { f(x, z, i); m.compose(v, q, sc); im.setMatrixAt(i, m); });
-      this.scene.add(im);
+      this.land.add(im);
       return im;
     };
     const rock = new THREE.MeshStandardMaterial({ color: 0x4e4a52, roughness: 0.95, flatShading: true });
@@ -253,10 +257,10 @@ export class CaveZone implements Zone {
     const pool = new THREE.Mesh(new THREE.CircleGeometry(POOL.r + 0.6, 28), mat);
     pool.rotation.x = -Math.PI / 2;
     pool.position.set(POOL.x, -0.15, POOL.z);
-    this.scene.add(pool);
-    const glow = new THREE.PointLight(0x3fe0ff, 10, 12, 1.6);
+    this.land.add(pool);
+    const glow = new THREE.PointLight(0x3fe0ff, 18, 17, 1.6);
     glow.position.set(POOL.x, 1, POOL.z);
-    this.scene.add(glow);
+    this.land.add(glow);
     return mat;
   }
 
@@ -266,6 +270,6 @@ export class CaveZone implements Zone {
     hole.position.set(0, 2.2, 6.4);
     hole.rotation.y = Math.PI;
     hole.scale.y = 1.2;
-    this.scene.add(hole);
+    this.land.add(hole);
   }
 }

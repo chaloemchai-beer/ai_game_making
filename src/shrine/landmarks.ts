@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { tube } from './blighted';
 import { stoneGeometry } from './forest';
-import { groundHeight, noise2, OLD_TOWN } from './map';
+import { groundHeight, noise2, OLD_TOWN, S } from './map';
 
 /** One oversized silhouette per region, tall enough to read above the canopy. Each is one or two draw calls.
  *  Ground they stand on is kept free of trees by LANDMARK_CLEAR in map.ts. */
@@ -71,10 +71,10 @@ export class Landmarks {
 
     // Rusted Quarter: roots as thick as Wren hauled over the dead bus.
     const [bx, bz, , , yaw] = OLD_TOWN.wrecks[0], roots: THREE.BufferGeometry[] = [];
-    const at = (u: number, y: number, v: number) => V(bx + u * Math.cos(yaw) + v * Math.sin(yaw), y, bz - u * Math.sin(yaw) + v * Math.cos(yaw));
+    const at = (u: number, y: number, v: number) => V(bx + (u * Math.cos(yaw) + v * Math.sin(yaw)) / S, y / S, bz + (-u * Math.sin(yaw) + v * Math.cos(yaw)) / S); // real metres, like the bus
     for (const [u, w, r] of [[-3, 1.4, 0.42], [-0.6, -1.8, 0.55], [2.6, 0.8, 0.36]] as const) {
-      roots.push(tube([at(u - w, -0.4, -2.2), at(u - w * 0.6, 1.9, -1.75), at(u, 3.05 + r * 0.6, -0.2), at(u + w * 0.5, 2.2, 1.7), at(u + w, -0.4, 2.1)], r, r * 0.55, 26, 8));
-      roots.push(tube([at(u, 3 + r * 0.6, -0.2), at(u + 1.2, 3.1, 0.5), at(u + 2, 1.6, 1.75)], r * 0.45, 0.06, 12, 6));
+      roots.push(tube([at(u - w, -0.4, -2.2), at(u - w * 0.6, 1.9, -1.75), at(u, 3.05 + r * 0.6, -0.2), at(u + w * 0.5, 2.2, 1.7), at(u + w, -0.4, 2.1)], r / S, (r * 0.55) / S, 26, 8));
+      roots.push(tube([at(u, 3 + r * 0.6, -0.2), at(u + 1.2, 3.1, 0.5), at(u + 2, 1.6, 1.75)], (r * 0.45) / S, 0.04, 12, 6));
     }
     add(roots, new THREE.MeshStandardMaterial({ color: 0x55472f, roughness: 1, flatShading: true }));
   }

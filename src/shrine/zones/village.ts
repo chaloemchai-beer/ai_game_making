@@ -12,6 +12,8 @@ import { disposeScene, type Zone, type ZoneAction } from './zone';
  *  left in notes, chalk and carvings. Built on entry, disposed on exit; every repeated part is
  *  one InstancedMesh, one shadow-casting sun with a tight shadow box, no point lights. */
 
+/** The village is laid out below in plan units and drawn K times larger, so a cottage is a cottage beside Wren. */
+const K = 1.5;
 const PLAZA = { x: 0, z: 0, r: 15 };
 const ROAD = { x0: -2.2, x1: 2.2, z0: 10, z1: 24 };
 const GATE = { x: 0, z: 23 };
@@ -94,7 +96,7 @@ class Batch {
   private list: { m: THREE.Matrix4; c: THREE.Color }[] = [];
   constructor(readonly geo: THREE.BufferGeometry, readonly mat: THREE.Material, private shadow = true) {}
   add(m: THREE.Matrix4, color = 0xffffff) { this.list.push({ m, c: new THREE.Color(color) }); }
-  flush(scene: THREE.Scene) {
+  flush(scene: THREE.Object3D) {
     if (!this.list.length) { this.geo.dispose(); this.mat.dispose(); return; }
     const im = new THREE.InstancedMesh(this.geo, this.mat, this.list.length);
     this.list.forEach((e, i) => { im.setMatrixAt(i, e.m); im.setColorAt(i, e.c); });
@@ -112,16 +114,31 @@ function softDot(inner: string, outer: string) {
   return new THREE.CanvasTexture(c);
 }
 
+/** A tuft of seven thin, arching blades. */
+function tuftGeometry() {
+  const pos: number[] = [], nor: number[] = [];
+  for (let i = 0; i < 7; i++) {
+    const a = i * 2.4, r = 0.03 + (i % 3) * 0.045, x = Math.cos(a) * r, z = Math.sin(a) * r, wx = -Math.sin(a) * 0.014, wz = Math.cos(a) * 0.014, h = 0.28 + (i % 4) * 0.07, o = 0.05 + (i % 3) * 0.05, cx = Math.cos(a), cz = Math.sin(a);
+    const l = [x - wx, 0, z - wz], q = [x + wx, 0, z + wz], ml = [x - wx * 0.7 + cx * o * 0.4, h * 0.6, z - wz * 0.7 + cz * o * 0.4], mr = [x + wx * 0.7 + cx * o * 0.4, h * 0.6, z + wz * 0.7 + cz * o * 0.4], t = [x + cx * o, h, z + cz * o];
+    pos.push(...l, ...q, ...ml, ...q, ...mr, ...ml, ...ml, ...mr, ...t);
+    for (let k = 0; k < 9; k++) nor.push(0, 1, 0);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  return g;
+}
+
 export class VillageZone implements Zone {
   readonly id = 'village';
   readonly title = 'Ruins of Mossbrook';
   scene = new THREE.Scene();
+  private land = new THREE.Group();
   enemies: Enemies;
   sparkles: Sparkles;
   puffs: Sparkles;
-  spawn = { x: 0, z: 15.5, facing: Math.PI };
+  spawn = { x: 0, z: 16 * K, facing: Math.PI };
   ceiling = Infinity;
-  bounds: [number, number, number] = [-26, -26, 52];
+  bounds: [number, number, number] = [-26 * K, -26 * K, 52 * K];
   grade = 0.8;
   private notes: Note[] = [];
   private leaves: THREE.Points;
@@ -142,14 +159,15 @@ export class VillageZone implements Zone {
     const s = this.scene;
     // Overcast and still: grey-green sky, soft fog, a weak sun.
     s.background = new THREE.Color(0x8e9f98);
-    s.fog = new THREE.Fog(0x8fa298, 18, 80);
+    s.fog = new THREE.Fog(0x8fa298, 22, 115);
+    this.land.scale.setScalar(K); s.add(this.land);
     s.add(new THREE.HemisphereLight(0xd4dedc, 0x4a5040, 1.35));
     const sun = new THREE.DirectionalLight(0xfff0d4, 2.3);
-    sun.position.set(-18, 28, 12);
+    sun.position.set(-27, 42, 18);
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
     const sc = sun.shadow.camera;
-    sc.left = sc.bottom = -26; sc.right = sc.top = 26; sc.near = 5; sc.far = 80;
+    sc.left = sc.bottom = -36; sc.right = sc.top = 36; sc.near = 5; sc.far = 120;
     sun.shadow.bias = -0.0006;
     s.add(sun, sun.target);
 
@@ -159,7 +177,7 @@ export class VillageZone implements Zone {
     this.buildForest();
     this.buildFlora();
     this.buildNotes();
-    for (const b of [this.wall, this.rubble, this.wood, this.post, this.trunk, this.crown, this.pine, this.ivy]) b.flush(s);
+    for (const b of [this.wall, this.rubble, this.wood, this.post, this.trunk, this.crown, this.pine, this.ivy]) b.flush(this.land);
 
     // Falling leaves and drifting seed fluff instead of chimney smoke.
     const N = 140, pos = new Float32Array(N * 3);
@@ -167,34 +185,34 @@ export class VillageZone implements Zone {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     this.leaves = new THREE.Points(g, new THREE.PointsMaterial({ map: softDot('rgba(255,255,255,1)', 'rgba(255,255,255,0)'), color: 0xc8b060, size: 0.28, transparent: true, opacity: 0.8, depthWrite: false }));
-    s.add(this.leaves);
+    this.land.add(this.leaves);
 
-    this.merchant = new Merchant(s, STALL.x, STALL.z, STALL_FACE);
+    this.merchant = new Merchant(s, STALL.x * K, STALL.z * K, STALL_FACE);
     this.enemies = new Enemies(s); // nothing hunts here any more
     this.sparkles = new Sparkles(s, 0xb6ff6a, 200);
     this.puffs = new Sparkles(s, 0xa89a7c, 120, 0.4);
   }
 
-  walkable(x: number, z: number) { return openDist(x, z) < 0; }
-  dist(x: number, z: number) { return openDist(x, z); }
+  walkable(x: number, z: number) { return openDist(x / K, z / K) < 0; }
+  dist(x: number, z: number) { return openDist(x / K, z / K) * K; }
   polluteCircle() { /* the Blight passed through long ago */ }
   cameraLimit(fx: number, fz: number, dx: number, dz: number, d: number) {
     for (let t = 0.5; t <= d; t += 0.25) {
-      const x = fx + dx * t, z = fz + dz * t;
-      for (const h of SOLIDS) if (Math.hypot(x - h.x, z - h.z) < h.r - 0.2) return Math.max(1.2, t - 0.3);
+      const x = (fx + dx * t) / K, z = (fz + dz * t) / K;
+      for (const h of SOLIDS) if (Math.hypot(x - h.x, z - h.z) < h.r - 0.1) return Math.max(1.2, t - 0.3);
     }
     return d;
   }
 
   private nearest(p: THREE.Vector3) {
-    let best: Note | null = null, bd = 2.2;
-    for (const n of this.notes) { const d = Math.hypot(p.x - n.x, p.z - n.z); if (d < bd) { bd = d; best = n; } }
+    let best: Note | null = null, bd = 2.8;
+    for (const n of this.notes) { const d = Math.hypot(p.x - n.x * K, p.z - n.z * K); if (d < bd) { bd = d; best = n; } }
     return best;
   }
-  private nearWell(p: THREE.Vector3) { return Math.hypot(p.x - WELL.x, p.z - WELL.z) < WELL.r + 1.2; }
-  private nearGate(p: THREE.Vector3) { return Math.hypot(p.x - GATE.x, p.z - GATE.z) < 2.8; }
+  private nearWell(p: THREE.Vector3) { return Math.hypot(p.x - WELL.x * K, p.z - WELL.z * K) < WELL.r * K + 1.4; }
+  private nearGate(p: THREE.Vector3) { return Math.hypot(p.x - GATE.x * K, p.z - GATE.z * K) < 4; }
 
-  private nearStall(p: THREE.Vector3) { return Math.hypot(p.x - STALL.x, p.z - STALL.z) < 3.4; }
+  private nearStall(p: THREE.Vector3) { return Math.hypot(p.x - STALL.x * K, p.z - STALL.z * K) < 3.8; }
 
   prompt(p: THREE.Vector3) {
     if (this.nearStall(p)) return 'Press E to trade with Oren';
@@ -216,7 +234,7 @@ export class VillageZone implements Zone {
     }
     if (this.nearWell(p)) {
       this.drank = true;
-      this.sparkles.emit(WELL.x, WELL.z, 30, 1.2, 3);
+      this.sparkles.emit(WELL.x * K, WELL.z * K, 30, 1.2, 3);
       return { heal: true, banner: 'The spring still runs clean. You are restored', sound: 'heart' };
     }
     if (this.nearGate(p)) return { exit: true };
@@ -230,8 +248,8 @@ export class VillageZone implements Zone {
   }
 
   markers(): MapMarker[] {
-    const m: MapMarker[] = [{ x: GATE.x, z: GATE.z, kind: 'exit' }, { x: WELL.x, z: WELL.z, kind: 'well' }, { x: STALL.x, z: STALL.z, kind: 'trader' }];
-    for (const n of this.notes) if (!n.read) m.push({ x: n.x, z: n.z, kind: 'memory' });
+    const m: MapMarker[] = [{ x: GATE.x * K, z: GATE.z * K, kind: 'exit' }, { x: WELL.x * K, z: WELL.z * K, kind: 'well' }, { x: STALL.x * K, z: STALL.z * K, kind: 'trader' }];
+    for (const n of this.notes) if (!n.read) m.push({ x: n.x * K, z: n.z * K, kind: 'memory' });
     return m;
   }
 
@@ -280,7 +298,7 @@ export class VillageZone implements Zone {
     g.computeVertexNormals();
     const ground = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true }));
     ground.receiveShadow = true;
-    this.scene.add(ground);
+    this.land.add(ground);
   }
 
   /** A tree: trunk, then a crown of leaf clumps. `lean` tips it over toward `dir`. */
@@ -310,7 +328,7 @@ export class VillageZone implements Zone {
     const rnd = this.rnd, rot = Math.atan2(-h.x, -h.z);
     const base = new THREE.Matrix4().compose(_v.set(h.x, 0, h.z), _q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rot), _s.set(1, 1, 1));
     const at = (m: THREE.Matrix4) => base.clone().multiply(m);
-    const W = 2.1, D = 1.8, TH = 0.34, H = 3.3;
+    const W = 2.3, D = 2, TH = 0.28, H = 2.5;
     const segs: [number, number, number, number][] = [
       [-W, -W / 3, -D, -D], [-W / 3, W / 3, -D, -D], [W / 3, W, -D, -D], // back
       [-W, -W, -D, 0], [-W, -W, 0, D], [W, W, -D, 0], [W, W, 0, D],    // sides
@@ -341,7 +359,7 @@ export class VillageZone implements Zone {
     // Corner posts: some still standing at an angle, one or two snapped off.
     for (const [bx, bz] of [[-W, -D], [W, -D], [-W, D], [W, D]]) {
       const snapped = rnd() < 0.4;
-      this.wood.add(at(T(bx, snapped ? 0.6 : 1.45, bz, 0.24, snapped ? 1.2 : 2.9, 0.24, (rnd() - 0.5) * 0.15, 0, (rnd() - 0.5) * 0.15)), 0x5e4a36);
+      this.wood.add(at(T(bx, snapped ? 0.5 : 1.3, bz, 0.2, snapped ? 1 : 2.6, 0.2, (rnd() - 0.5) * 0.15, 0, (rnd() - 0.5) * 0.15)), 0x5e4a36);
     }
     // The roof fell in: plank slabs leaning from the wall tops down to the floor, a ridge beam across.
     for (const side of [-1, 1]) {
@@ -363,7 +381,7 @@ export class VillageZone implements Zone {
 
   /** Plaza: giant tree, the old well, broken palisade and gate, toppled lantern posts. */
   private buildPlaza() {
-    const s = this.scene, rnd = this.rnd;
+    const s = this.land, rnd = this.rnd;
     // The plaza tree has become a giant; its roots sprawl across the square.
     this.tree(TREE.x, 0, TREE.z, 11, 1.15, 3.6);
     this.tree(TREE.x + 0.4, 6.5, TREE.z - 0.3, 4, 0.5, 2.6, 0.6, 2.2); // a big low bough
@@ -434,19 +452,19 @@ export class VillageZone implements Zone {
   private buildFlora() {
     const rnd = this.rnd, m = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), s = new THREE.Vector3(), e = new THREE.Euler();
     const gt: [number, number][] = [];
-    for (let i = 0; gt.length < 1100 && i < 12000; i++) {
+    for (let i = 0; gt.length < 3200 && i < 30000; i++) {
       const x = (rnd() - 0.5) * 40, z = (rnd() - 0.5) * 52, d = openDist(x, z);
       const onPath = (Math.abs(x) < 2 && z > 5) || Math.hypot(x, z) < 6;
       if (d < 3 && (!onPath || rnd() < 0.25)) gt.push([x, z]);
     }
-    const tufts = new THREE.InstancedMesh(new THREE.ConeGeometry(0.08, 0.6, 3), new THREE.MeshLambertMaterial({ color: 0xffffff }), gt.length);
+    const tufts = new THREE.InstancedMesh(tuftGeometry(), new THREE.MeshLambertMaterial({ color: 0xffffff, side: THREE.DoubleSide }), gt.length);
     const c = new THREE.Color();
     gt.forEach(([x, z], i) => {
       const k = 0.6 + rnd() * 0.9;
-      tufts.setMatrixAt(i, m.compose(v.set(x, 0.27 * k + groundY(x, z), z), q.setFromEuler(e.set((rnd() - 0.5) * 0.6, rnd() * 6, (rnd() - 0.5) * 0.6)), s.set(k, k, k)));
+      tufts.setMatrixAt(i, m.compose(v.set(x, groundY(x, z) - 0.02, z), q.setFromEuler(e.set((rnd() - 0.5) * 0.2, rnd() * 6, (rnd() - 0.5) * 0.2)), s.set(k, k, k)));
       tufts.setColorAt(i, c.set(rnd() < 0.15 ? 0x8a8450 : rnd() < 0.5 ? 0x5e8038 : 0x4e7032));
     });
-    this.scene.add(tufts);
+    this.land.add(tufts);
     // Saplings and bushes crowding the walls and fence line.
     for (let i = 0, n = 0; n < 70 && i < 3000; i++) {
       const x = (rnd() - 0.5) * 36, z = (rnd() - 0.5) * 36, d = openDist(x, z);
@@ -487,11 +505,11 @@ export class VillageZone implements Zone {
         const yaw = Math.atan2(-x, -z);
         art.position.set(x + Math.sin(yaw) * 0.19, 0.68, z + Math.cos(yaw) * 0.19);
         art.rotation.y = yaw;
-        this.scene.add(art);
+        this.land.add(art);
       }
       const glint = new THREE.Sprite(new THREE.SpriteMaterial({ map: glintTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
       glint.position.set(x, def.kind === 'sign' ? 1.9 : def.kind === 'post' ? 1.3 : 0.95, z);
-      this.scene.add(glint);
+      this.land.add(glint);
       this.notes.push({ name: def.name, x, z, lines: def.lines, i: 0, glint, read: false });
     }
     // The chalk wall stands in front of a house: keep Wren from walking through it.
