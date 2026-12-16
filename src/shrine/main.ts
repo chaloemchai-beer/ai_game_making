@@ -10,6 +10,7 @@ import { Enemies, type Enemy } from './enemies';
 import { Shrine, Life, type Beacon } from './objects';
 import { Visuals } from './visuals';
 import { ThornHusk } from './thornhusk';
+import { BlightHeart } from './blightheart';
 import { MenuRays } from './menurays';
 import { CaveZone, CAVE } from './zones/cave';
 import { buildCaveMouth, CAVE_MOUTH } from './zones/cavemouth';
@@ -24,6 +25,17 @@ const menuRays = new MenuRays(scene, SPOTS.start.x, SPOTS.start.z);
 const enemies = new Enemies(scene);
 const husk = new ThornHusk(scene);
 let huskSeen = false, armorHint = false;
+const heart = new BlightHeart(scene);
+let heartSeen = false;
+heart.onImpact = (x, z, big) => {
+  sfx.rumble(); shake = Math.max(shake, big ? 0.6 : 0.35);
+  fx.ring(x, z, big ? 5 : 2.5, 0xc060ff, big ? 0.6 : 0.35);
+  puffs.emit(x, z, big ? 30 : 14, big ? 2.5 : 1.4, 2.5);
+};
+heart.onPhase = (ph) => {
+  sfx.boss();
+  banner(ph === 2 ? 'The Blight Heart roars... roots stir beneath you!' : 'The Heart blazes! Jump the blight waves!');
+};
 const shrine = new Shrine(scene);
 const life = new Life(scene);
 const fx = new Effects(scene);
@@ -133,6 +145,7 @@ function startGame() {
   sfx.startMusic();
   enemies.clear();
   husk.clear();
+  heart.clear();
   life.clear();
   fx.clear();
   sparkles.clear();
@@ -150,6 +163,8 @@ function startGame() {
   ring('slime', { x: 0, z: 0 }, 3, 'hub', 9, 0.6);
   husk.spawn(SPOTS.north.x, SPOTS.north.z + 4);
   huskSeen = armorHint = false;
+  heart.spawn(SPOTS.west.x - 5, SPOTS.west.z);
+  heartSeen = false;
   time = 0; kills = 0; roamTimer = 10; shake = 0;
   cam.yaw = 0; cam.pitch = 0.32;
   camera.position.set(SPOTS.start.x, 6, SPOTS.start.z + 8);
@@ -220,6 +235,23 @@ function doSlash() {
       banner('The Thorn Husk crumbles!');
     }
   }
+  const bh = heart.slash(p.x, p.z, f, range, half);
+  if (bh) {
+    sfx.hit();
+    const hp = heart.pos;
+    if (bh === 'armor') fx.ring(hp.x, hp.z, 1.8, 0xc060ff, 0.25);
+    else puffs.emit(hp.x, hp.z, 8, 1, 2.5);
+    if (bh === 'kill') {
+      kills++;
+      sfx.chain(3);
+      shake = 0.8;
+      puffs.emit(hp.x, hp.z, 80, 3, 5);
+      map.restoreCircle(hp.x, hp.z, 10);
+      fx.ring(hp.x, hp.z, 11, 0xb6ff8a, 1);
+      for (let i = 0; i < 3; i++) life.dropHeart(hp.x + (Math.random() - 0.5) * 3, hp.z + (Math.random() - 0.5) * 3);
+      banner('The Blight Heart withers away!');
+    }
+  }
   const killed = enemies.slash(p.x, p.z, f, range, half, fin ? 2 : 1);
   if (killed.length) sfx.hit();
   killed.forEach(onKill);
@@ -236,6 +268,7 @@ function doDash() {
 
 function blockers(b: Beacon): string | null {
   if (b.zone === 'north' && husk.alive) return 'Defeat the Thorn Husk';
+  if (b.zone === 'west' && heart.alive) return 'Defeat the Blight Heart';
   if (b.zone === 'west' && shrine.vines.length) return `Cut the blight vines (${shrine.vines.length} left)`;
   const g = enemies.count(b.zone);
   return g ? `Defeat the guardians (${g} left)` : null;
@@ -389,7 +422,7 @@ function hud(promptText: string) {
   dash.classList.toggle('ready', knight.dashReady >= 1);
 }
 
-function hurtBy(list: Enemies, sp: Sparkles, x: number, z: number, e?: Enemy, fromHusk = false) {
+function hurtBy(list: Enemies, sp: Sparkles, x: number, z: number, e?: Enemy, boss: ThornHusk | BlightHeart | null = null) {
   const r = knight.hurt(x, z);
   if (r === 'hit') { sfx.hurt(); shake = 0.35; }
   else if (r === 'block') { sfx.block(); shake = 0.12; sp.emit(knight.pos.x + knight.dirX * 0.8, knight.pos.z + knight.dirZ * 0.8, 6, 0.6, 1.5); }
@@ -397,8 +430,8 @@ function hurtBy(list: Enemies, sp: Sparkles, x: number, z: number, e?: Enemy, fr
     sfx.parry(); shake = 0.25;
     sp.emit(knight.pos.x + knight.dirX * 0.9, knight.pos.z + knight.dirZ * 0.9, 18, 1.2, 2.5);
     if (e && list.parried(e, knight.pos.x, knight.pos.z)) { sfx.kill(); if (list === enemies) onKill(e); else sp.emit(e.obj.position.x, e.obj.position.z, 20, 1, 3); }
-    if (fromHusk) husk.stagger(2.2);
-    banner(fromHusk ? 'Parry! The Husk reels!' : 'Parry!');
+    boss?.stagger(2.2);
+    banner(boss === husk ? 'Parry! The Husk reels!' : boss === heart ? 'Parry! The Heart is exposed!' : 'Parry!');
   }
 }
 
@@ -424,9 +457,9 @@ function update(dt: number) {
   if (knight.update(dt, map) === 'fell') { sfx.hurt(); shake = 0.4; }
   if (knight.dashTime > 0) sparkles.emit(knight.pos.x, knight.pos.z, 2, 0.6, 1.2);
 
-  const onHurt = (x: number, z: number, e?: Enemy, fromHusk = false) => hurtBy(enemies, sparkles, x, z, e, fromHusk);
+  const onHurt = (x: number, z: number, e?: Enemy, boss: ThornHusk | BlightHeart | null = null) => hurtBy(enemies, sparkles, x, z, e, boss);
   enemies.update(dt, knight, map, onHurt);
-  if (husk.update(dt, knight, map, (x, z) => onHurt(x, z, undefined, true))) {
+  if (husk.update(dt, knight, map, (x, z) => onHurt(x, z, undefined, husk))) {
     sfx.rumble();
     shake = Math.max(shake, 0.45);
     const hp = husk.pos;
@@ -434,8 +467,11 @@ function update(dt: number) {
     puffs.emit(hp.x + Math.sin(husk.facing) * 1.6, hp.z + Math.cos(husk.facing) * 1.6, 16, 1.5, 2.5);
   }
   if (husk.engaged && !huskSeen) { huskSeen = true; sfx.boss(); banner('A Thorn Husk guards the north beacon!'); }
-  show('bossBar', husk.engaged);
-  $('bossBar').style.setProperty('--k', `${husk.hpFrac}`);
+  heart.update(dt, knight, map, (x, z) => onHurt(x, z, undefined, heart));
+  if (heart.engaged && !heartSeen) { heartSeen = true; sfx.boss(); banner('The Blight Heart awakens in the dead grove!'); }
+  const boss = husk.engaged ? husk : heart.engaged ? heart : null;
+  show('bossBar', !!boss);
+  if (boss) { $('bossBar').firstElementChild!.textContent = boss === husk ? 'Thorn Husk' : heart.name; $('bossBar').style.setProperty('--k', `${boss.hpFrac}`); }
   tryAwaken(false);
 
   roamTimer -= dt;
@@ -532,4 +568,4 @@ renderer.setAnimationLoop(() => {
 });
 
 // Dev-only handles for play-testing from the console.
-if (import.meta.env.DEV) Object.assign(window, { knight, map, enemies, shrine, renderer, scene, visuals, husk, doSlash, cam, zones: { enterCave, leaveCave, interact, get cave() { return cave; } } });
+if (import.meta.env.DEV) Object.assign(window, { knight, map, enemies, shrine, renderer, scene, visuals, husk, heart, doSlash, cam, zones: { enterCave, leaveCave, interact, get cave() { return cave; } } });
