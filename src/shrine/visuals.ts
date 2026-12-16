@@ -207,6 +207,7 @@ export class Visuals {
   private ambience: Ambience;
   private scenery: Scenery;
   private composer: EffectComposer;
+  private renderPass: RenderPass;
   private grade: ShaderPass;
   private shown = 0;
   private slow = 0;
@@ -221,12 +222,22 @@ export class Visuals {
     this.ambience = new Ambience(scene);
     this.scenery = new Scenery(scene);
     this.composer = new EffectComposer(renderer);
-    this.composer.addPass(new RenderPass(scene, camera));
+    this.renderPass = new RenderPass(scene, camera);
+    this.composer.addPass(this.renderPass);
     this.composer.addPass(new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.55, 0.5, 0.82));
     this.composer.addPass(new OutputPass());
     this.grade = new ShaderPass(GradeShader);
     this.composer.addPass(this.grade);
     addEventListener('resize', () => this.composer.setSize(innerWidth, innerHeight));
+  }
+
+  /** Render another scene (a zone such as the cave), or null for the shrine world. */
+  setScene(s: THREE.Scene | null) { this.renderPass.scene = s ?? this.scene; }
+
+  /** Per-frame upkeep while a zone is shown: resolution scaling and the colour grade only. */
+  tick(dt: number, grade: number) {
+    this.adaptResolution(dt);
+    this.grade.uniforms.uRestore.value = grade;
   }
 
   update(dt: number, t: number, restore: number) {

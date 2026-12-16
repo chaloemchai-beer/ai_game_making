@@ -11,6 +11,8 @@ import { Shrine, Life, type Beacon } from './objects';
 import { Visuals } from './visuals';
 import { ThornHusk } from './thornhusk';
 import { MenuRays } from './menurays';
+import { CaveZone, CAVE } from './zones/cave';
+import { buildCaveMouth, CAVE_MOUTH } from './zones/cavemouth';
 
 type State = 'menu' | 'play' | 'finale' | 'end';
 
@@ -28,6 +30,10 @@ const fx = new Effects(scene);
 const sparkles = new Sparkles(scene, 0xb6ff6a);
 const puffs = new Sparkles(scene, 0x8a5aa8, 300, 0.45);
 const sfx = new Sfx();
+buildCaveMouth(scene);
+/** The zone being played when not in the shrine world; built on entry, disposed on exit. */
+let cave: CaveZone | null = null;
+let caveSeed = false, fading = false;
 
 let state: State = 'menu';
 let time = 0, kills = 0, shake = 0, menuAngle = 0, roamTimer = 0, finaleT = 0;
@@ -66,7 +72,7 @@ addEventListener('keydown', (e) => {
   else if (state === 'play') {
     if (e.code === 'Space' && knight.jump()) sfx.jump();
     if (e.code === 'KeyC') doDash();
-    if (e.code === 'KeyE') tryAwaken(true);
+    if (e.code === 'KeyE') interact();
   }
   if (e.code === 'Space') e.preventDefault();
 });
@@ -118,6 +124,10 @@ $('restartBtn').addEventListener('click', startGame);
 
 // ---- flow ----
 function startGame() {
+  leaveCave();
+  caveSeed = false;
+  fading = false;
+  $('fade').classList.remove('on');
   sfx.init();
   sfx.tempo = 0.27;
   sfx.startMusic();
@@ -184,6 +194,12 @@ function doSlash() {
   arc.position.x = p.x; arc.position.z = p.z;
   arc.rotation.y = f - Math.PI / 2;
   arcMat.opacity = 0.75;
+  if (cave) {
+    const killed = cave.enemies.slash(p.x, p.z, f, range, half, fin ? 2 : 1);
+    if (killed.length) sfx.hit();
+    for (const e of killed) { sfx.kill(); cave.puffs.emit(e.obj.position.x, e.obj.position.z, 12, e.radius * 1.5, 3); }
+    return;
+  }
   map.restoreFan(p.x, p.z, f, range, half);
   const hh = husk.slash(p.x, p.z, f, range, half);
   if (hh) {
@@ -264,6 +280,7 @@ function startFinale() {
 
 function prompt(): string {
   const p = knight.pos;
+  if (nearMouth()) return 'Press E to enter Rootbound Hollow';
   for (const b of shrine.beacons) {
     if (b.awake || Math.hypot(p.x - b.x, p.z - b.z) > 5) continue;
     return blockers(b) ?? 'Press E to awaken the beacon';
@@ -286,8 +303,109 @@ function readMove(): [number, number] {
   return [-s * fwd + c * right, -c * fwd - s * right];
 }
 
+/** A hit from an enemy of `list`: hurt, block or parry, with the matching feedback. */
+// ---- zones: the cave is its own scene, swapped in behind a fade so the overworld never draws it ----
+const nearMouth = () => !cave && Math.hypot(knight.pos.x - CAVE_MOUTH.x, knight.pos.z - CAVE_MOUTH.z) < 3.2;
+
+function interact() {
+  if (fading) return;
+  if (cave) {
+    if (cave.nearSeed(knight.pos)) {
+      cave.takeSeed();
+      caveSeed = true;
+      knight.maxHearts++;
+      knight.hearts = knight.maxHearts;
+      sfx.beacon();
+      shake = 0.3;
+      banner('Heart Seed! +1 max heart');
+      $('objective').textContent = 'The hollow is quiet. Return to the shrine.';
+    } else if (cave.nearExit(knight.pos)) fadeTo(leaveCave);
+    return;
+  }
+  if (nearMouth()) fadeTo(enterCave);
+  else tryAwaken(true);
+}
+
+/** Fade to black, run the swap (scene build / dispose happens unseen), fade back in. */
+function fadeTo(swap: () => void) {
+  fading = true;
+  knight.block(false);
+  $('fade').classList.add('on');
+  window.setTimeout(() => {
+    swap();
+    renderer.compile(cave ? cave.scene : scene, camera); // shaders ready before the first visible frame
+    $('fade').classList.remove('on');
+    window.setTimeout(() => { fading = false; }, 200);
+  }, 380);
+}
+
+function placeKnight(x: number, z: number, facing: number) {
+  knight.pos.set(x, 0, z);
+  knight.lastSafe.set(x, 0, z);
+  knight.facing = facing;
+  cam.yaw = facing + Math.PI;
+  camera.position.set(x + Math.sin(cam.yaw) * 6, 3, z + Math.cos(cam.yaw) * 6);
+}
+
+function enterCave() {
+  cave = new CaveZone(caveSeed);
+  cave.scene.add(knight.obj, arc);
+  placeKnight(CAVE.spawn.x, CAVE.spawn.z, Math.PI);
+  visuals.setScene(cave.scene);
+  $('hud').classList.add('zone');
+  $('objective').textContent = caveSeed ? 'The hollow is quiet. Return to the shrine.' : 'Find the Heart Seed deep in the hollow';
+  banner('Rootbound Hollow');
+}
+
+function leaveCave() {
+  if (!cave) return;
+  scene.add(knight.obj, arc); // move shared objects home before the zone is freed
+  cave.dispose();
+  cave = null;
+  visuals.setScene(null);
+  $('hud').classList.remove('zone');
+  const dx = -CAVE_MOUTH.x, dz = 25 - CAVE_MOUTH.z, l = Math.hypot(dx, dz);
+  placeKnight(CAVE_MOUTH.x + (dx / l) * 2.4, CAVE_MOUTH.z + (dz / l) * 2.4, Math.atan2(dx, dz));
+}
+
+function updateCave(dt: number, z: CaveZone) {
+  const [dx, dz] = readMove();
+  knight.running = keys.has('ShiftLeft') || keys.has('ShiftRight');
+  knight.move(dx, dz, dt, z);
+  if (knight.takeQueued()) doSlash();
+  if (knight.landed) z.puffs.emit(knight.pos.x, knight.pos.z, 6, 0.5, 1.5);
+  knight.update(dt, z);
+  z.enemies.update(dt, knight, z, (x, zz, e) => hurtBy(z.enemies, z.sparkles, x, zz, e));
+  hud(z.nearSeed(knight.pos) ? 'Press E to take the Heart Seed' : z.nearExit(knight.pos) ? 'Press E to return to the shrine' : '');
+  if (knight.hearts <= 0) endGame(false);
+}
+
+function hud(promptText: string) {
+  $('hearts').innerHTML = Array.from({ length: knight.maxHearts }, (_, i) => `<span class="${i < knight.hearts ? '' : 'empty'}">&#9829;</span>`).join('');
+  $('timer').textContent = fmt(time);
+  $('prompt').textContent = promptText;
+  const dash = $('dash');
+  dash.style.setProperty('--k', `${knight.dashReady}`);
+  dash.classList.toggle('ready', knight.dashReady >= 1);
+}
+
+function hurtBy(list: Enemies, sp: Sparkles, x: number, z: number, e?: Enemy, fromHusk = false) {
+  const r = knight.hurt(x, z);
+  if (r === 'hit') { sfx.hurt(); shake = 0.35; }
+  else if (r === 'block') { sfx.block(); shake = 0.12; sp.emit(knight.pos.x + knight.dirX * 0.8, knight.pos.z + knight.dirZ * 0.8, 6, 0.6, 1.5); }
+  else if (r === 'parry') {
+    sfx.parry(); shake = 0.25;
+    sp.emit(knight.pos.x + knight.dirX * 0.9, knight.pos.z + knight.dirZ * 0.9, 18, 1.2, 2.5);
+    if (e && list.parried(e, knight.pos.x, knight.pos.z)) { sfx.kill(); if (list === enemies) onKill(e); else sp.emit(e.obj.position.x, e.obj.position.z, 20, 1, 3); }
+    if (fromHusk) husk.stagger(2.2);
+    banner(fromHusk ? 'Parry! The Husk reels!' : 'Parry!');
+  }
+}
+
 function update(dt: number) {
   time += dt;
+  if (fading) return;
+  if (cave) { updateCave(dt, cave); return; }
   const [dx, dz] = readMove();
   knight.running = keys.has('ShiftLeft') || keys.has('ShiftRight');
   const px = knight.pos.x, pz = knight.pos.z;
@@ -306,18 +424,7 @@ function update(dt: number) {
   if (knight.update(dt, map) === 'fell') { sfx.hurt(); shake = 0.4; }
   if (knight.dashTime > 0) sparkles.emit(knight.pos.x, knight.pos.z, 2, 0.6, 1.2);
 
-  const onHurt = (x: number, z: number, e?: Parameters<Parameters<typeof enemies.update>[3]>[2], fromHusk = false) => {
-    const r = knight.hurt(x, z);
-    if (r === 'hit') { sfx.hurt(); shake = 0.35; }
-    else if (r === 'block') { sfx.block(); shake = 0.12; sparkles.emit(knight.pos.x + knight.dirX * 0.8, knight.pos.z + knight.dirZ * 0.8, 6, 0.6, 1.5); }
-    else if (r === 'parry') {
-      sfx.parry(); shake = 0.25;
-      sparkles.emit(knight.pos.x + knight.dirX * 0.9, knight.pos.z + knight.dirZ * 0.9, 18, 1.2, 2.5);
-      if (e && enemies.parried(e, knight.pos.x, knight.pos.z)) { sfx.kill(); onKill(e); }
-      if (fromHusk) husk.stagger(2.2);
-      banner(fromHusk ? 'Parry! The Husk reels!' : 'Parry!');
-    }
-  };
+  const onHurt = (x: number, z: number, e?: Enemy, fromHusk = false) => hurtBy(enemies, sparkles, x, z, e, fromHusk);
   enemies.update(dt, knight, map, onHurt);
   if (husk.update(dt, knight, map, (x, z) => onHurt(x, z, undefined, true))) {
     sfx.rumble();
@@ -341,16 +448,10 @@ function update(dt: number) {
   const healed = life.update(dt, knight.pos, map);
   if (healed) { knight.hearts = Math.min(knight.maxHearts, knight.hearts + healed); sfx.heart(); }
 
-  const hearts = $('hearts');
-  hearts.innerHTML = Array.from({ length: knight.maxHearts }, (_, i) => `<span class="${i < knight.hearts ? '' : 'empty'}">&#9829;</span>`).join('');
   $('beacons').innerHTML = `Beacons <b>${shrine.awakeCount}/3</b>`;
   $('objective').textContent = shrine.awakeCount < 3 ? 'Follow the purple beams to the beacons' : 'Destroy the Blight Core at the Ancient Tree';
   $('restorePct').textContent = `${Math.floor(map.percent * 100)}%`;
-  $('timer').textContent = fmt(time);
-  $('prompt').textContent = prompt();
-  const dash = $('dash');
-  dash.style.setProperty('--k', `${knight.dashReady}`);
-  dash.classList.toggle('ready', knight.dashReady >= 1);
+  hud(prompt());
 
   if (knight.hearts <= 0) endGame(false);
 }
@@ -383,9 +484,9 @@ function updateCamera(dt: number) {
   if (finale) focus.set(0, 3, 0);
   else focus.set(knight.pos.x + c * shoulder, Math.max(0, knight.pos.y) + 1.6, knight.pos.z - s * shoulder);
   // Pull the camera in when a tree trunk stands between it and the knight (horizontal distance).
-  if (!finale) dist = visuals.cameraLimit(focus.x, focus.z, s, c, dist * cp) / Math.max(0.2, cp);
+  if (!finale) dist = (cave ? cave.cameraLimit(focus.x, focus.z, s, c, dist * cp) : visuals.cameraLimit(focus.x, focus.z, s, c, dist * cp)) / Math.max(0.2, cp);
   camPos.set(focus.x + s * cp * dist, focus.y + sp * dist, focus.z + c * cp * dist);
-  camPos.y = Math.max(groundHeight(camPos.x, camPos.z) + 0.6, camPos.y);
+  camPos.y = cave ? Math.min(cave.ceiling, Math.max(0.6, camPos.y)) : Math.max(groundHeight(camPos.x, camPos.z) + 0.6, camPos.y);
   camera.position.lerp(camPos, 1 - Math.exp(-dt * (finale ? 2 : 14)));
   shake = Math.max(0, shake - dt);
   const j = shake * 0.25;
@@ -407,6 +508,14 @@ renderer.setAnimationLoop(() => {
     $('restorePct').textContent = `${Math.floor(map.percent * 100)}%`;
     if (finaleT <= 0) endGame(true);
   }
+  if (cave) {
+    cave.update(dt, now / 1000, knight.pos);
+    arcMat.opacity = Math.max(0, arcMat.opacity - dt * 5);
+    visuals.tick(dt, 1);
+    updateCamera(dt);
+    visuals.render();
+    return;
+  }
   if (state === 'end' || state === 'menu') life.update(dt, knight.pos, map);
   map.update(dt);
   shrine.update(dt, now / 1000);
@@ -423,4 +532,4 @@ renderer.setAnimationLoop(() => {
 });
 
 // Dev-only handles for play-testing from the console.
-if (import.meta.env.DEV) Object.assign(window, { knight, map, enemies, shrine, renderer, scene, visuals, husk });
+if (import.meta.env.DEV) Object.assign(window, { knight, map, enemies, shrine, renderer, scene, visuals, husk, doSlash, cam, zones: { enterCave, leaveCave, interact, get cave() { return cave; } } });

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { WrenPose } from './wrenpose';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
-import type { ShrineMap } from './map';
+import type { Ground } from './map';
 
 const std = (color: number, extra: THREE.MeshStandardMaterialParameters = {}) => new THREE.MeshStandardMaterial({ color, flatShading: true, ...extra });
 
@@ -204,7 +204,7 @@ export class Knight {
     return 'hit';
   }
 
-  move(dx: number, dz: number, dt: number, map: ShrineMap) {
+  move(dx: number, dz: number, dt: number, map: Ground) {
     if (this.falling > 0) return;
     const len = Math.hypot(dx, dz);
     this.moving = len > 0.01 && this.dashTime <= 0;
@@ -231,7 +231,7 @@ export class Knight {
   }
 
   /** Returns 'fell' on the frame the knight lands back after falling into the void. */
-  update(dt: number, map: ShrineMap): 'fell' | null {
+  update(dt: number, map: Ground): 'fell' | null {
     this.t += dt;
     this.landed = false;
     this.parryT = Math.max(0, this.parryT - dt);

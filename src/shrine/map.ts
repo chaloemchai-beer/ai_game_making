@@ -183,7 +183,13 @@ class Sprouts {
 interface Wave { x: number; z: number; r: number; max: number; speed: number }
 
 /** Shrine island: blighted tiles (health 0) that turn green (health 1) when purified. */
-export class ShrineMap {
+/** What actors need from the floor they walk on: the shrine map, or a zone such as the cave. */
+export interface Ground {
+  walkable(x: number, z: number): boolean;
+  polluteCircle(x: number, z: number, r: number, amount: number): void;
+}
+
+export class ShrineMap implements Ground {
   tiles: Tile[] = [];
   restored = 0;
   bridgeOpen = false;

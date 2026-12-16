@@ -36,3 +36,8 @@
 #howto h2 { margin: 0 0 8px; font-weight: 400; font-variant: small-caps; letter-spacing: .06em; color: #c8ff9e; }
 #howto ul { margin: 0; padding-left: 18px; line-height: 1.55; font-family: system-ui, sans-serif; font-size: 14px; }
 #howto .back { margin: 10px 0 0; font-size: 12px; opacity: .6; }
+
+/* zone transitions */
+#fade { position: fixed; inset: 0; background: #000; opacity: 0; pointer-events: none; transition: opacity .35s; z-index: 50; }
+#fade.on { opacity: 1; }
+#hud.zone #beacons, #hud.zone .restore > :not(#timer) { visibility: hidden; }

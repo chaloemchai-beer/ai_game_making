@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { ShrineMap } from './map';
+import type { Ground } from './map';
 import type { Knight } from './knight';
 
 export type Kind = 'slime' | 'wisp' | 'core';
@@ -74,7 +74,7 @@ export class Enemies {
   }
 
   /** Moves everything; calls hit(x, z) when something touches the knight. */
-  update(dt: number, knight: Knight, map: ShrineMap, hit: (x: number, z: number, e?: Enemy) => void) {
+  update(dt: number, knight: Knight, map: Ground, hit: (x: number, z: number, e?: Enemy) => void) {
     const kp = knight.pos;
     for (const e of this.list) {
       e.t += dt; e.age += dt; e.timer -= dt;
