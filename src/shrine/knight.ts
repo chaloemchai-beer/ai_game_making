@@ -7,6 +7,8 @@ const std = (color: number, extra: THREE.MeshStandardMaterialParameters = {}) =>
 
 export const SLASH_RANGE = 3.2;
 export const SLASH_HALF = 1.0; // radians, ~115 degree fan
+const JUMP_V = 7.5, GRAVITY = 24; // ~1.2 m apex, ~0.62 s airtime
+const JUMP_T = 0.62;
 const ROLL_T = 0.5;        // roll duration (s); 'dash' fields below now mean the roll
 const ROLL_CD = 0.75;
 const ROLL_SPEED = 10;
@@ -35,6 +37,10 @@ export class Knight {
   running = false; blocking = false; private blockAt = -9; private t = 0; parryT = 0;
   slashCd = 0; slashT = 0; combo = 0; private comboT = 0; private queued = false;
   falling = 0;
+  /** Height above ground while jumping, and vertical speed. */
+  airY = 0; vy = 0;
+  /** Set for one frame on touchdown (read by main for the landing puff). */
+  landed = false;
   kbx = 0; kbz = 0;
   lastSafe = new THREE.Vector3();
 
@@ -90,7 +96,7 @@ export class Knight {
         const a = this.acts[n]; if (!a) return;
         a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; a.timeScale = a.getClip().duration / seconds;
       };
-      once('Slash', 0.36); once('Slash2', 0.36); once('Slash3', 0.6); once('Roll', ROLL_T); once('RollBack', ROLL_T); once('Parry', 0.35);
+      once('Slash', 0.36); once('Slash2', 0.36); once('Slash3', 0.6); once('Jump', JUMP_T); once('Roll', ROLL_T); once('RollBack', ROLL_T); once('Parry', 0.35);
       this.play('Idle');
     });
   }
@@ -105,7 +111,7 @@ export class Knight {
   }
 
   reset(x: number, z: number) {
-    Object.assign(this, { facing: Math.PI, hearts: 5, maxHearts: 5, invuln: 0, hurtTime: 0, dashTime: 0, dashCd: 0, slashCd: 0, slashT: 0, combo: 0, comboT: 0, queued: false, falling: 0, kbx: 0, kbz: 0, blocking: false, running: false, parryT: 0 });
+    Object.assign(this, { facing: Math.PI, hearts: 5, maxHearts: 5, invuln: 0, hurtTime: 0, dashTime: 0, dashCd: 0, slashCd: 0, slashT: 0, combo: 0, comboT: 0, queued: false, falling: 0, airY: 0, vy: 0, kbx: 0, kbz: 0, blocking: false, running: false, parryT: 0 });
     this.obj.position.set(x, 0, z);
     this.lastSafe.set(x, 0, z);
   }
@@ -133,9 +139,20 @@ export class Knight {
     return true;
   }
 
+  /** Space: jump. Clears pits and low hazards while airborne. */
+  jump() {
+    if (this.airY > 0 || this.falling > 0 || this.dashTime > 0 || this.blocking) return false;
+    this.vy = JUMP_V;
+    this.airY = 0.001;
+    this.play('Jump', 0.05);
+    return true;
+  }
+
+  get airborne() { return this.airY > 0; }
+
   /** C: roll toward (dx, dz). back = roll away from the facing while still facing forward. */
   dash(dx: number, dz: number, back: boolean) {
-    if (this.dashCd > 0 || this.falling > 0) return false;
+    if (this.dashCd > 0 || this.falling > 0 || this.airY > 0) return false;
     this.rollBack = back;
     if (back) { this.rollX = -this.dirX; this.rollZ = -this.dirZ; }
     else {
@@ -209,6 +226,7 @@ export class Knight {
   /** Returns 'fell' on the frame the knight lands back after falling into the void. */
   update(dt: number, map: ShrineMap): 'fell' | null {
     this.t += dt;
+    this.landed = false;
     this.parryT = Math.max(0, this.parryT - dt);
     this.dashCd = Math.max(0, this.dashCd - dt);
     this.dashTime = Math.max(0, this.dashTime - dt);
@@ -233,6 +251,10 @@ export class Knight {
         this.hurtTime = 1.5;
         event = 'fell';
       }
+    } else if (this.airY > 0) {
+      this.vy -= GRAVITY * dt;
+      this.airY += this.vy * dt;
+      if (this.airY <= 0) { this.airY = 0; this.vy = 0; this.landed = true; }
     } else if (this.dashTime <= 0) {
       if (map.walkable(p.x, p.z)) this.lastSafe.set(p.x, 0, p.z);
       else this.falling = 0.7;
@@ -240,9 +262,10 @@ export class Knight {
 
     this.obj.rotation.y = this.facing;
     this.bob += dt * (this.moving ? 14 : 3);
-    if (this.falling <= 0) p.y = this.moving && !this.model ? Math.abs(Math.sin(this.bob)) * 0.12 : 0;
+    if (this.falling <= 0) p.y = this.airY > 0 ? this.airY : this.moving && !this.model ? Math.abs(Math.sin(this.bob)) * 0.12 : 0;
     if (this.mixer) {
       const busy = ['Slash', 'Slash2', 'Slash3', 'Parry', 'Roll', 'RollBack'].includes(this.cur) && this.acts[this.cur].isRunning();
+      if (!busy && this.airY > 0) { if (this.cur !== 'Jump') this.play('Jump', 0.1); } else
       if (!busy) this.play(this.blocking ? 'Block' : !this.moving ? 'Idle' : this.running ? 'Run' : 'Walk');
       this.mixer.update(dt);
     }

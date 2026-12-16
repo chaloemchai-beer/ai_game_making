@@ -62,7 +62,7 @@ addEventListener('keydown', (e) => {
   if (state === 'menu' && e.code === 'Enter') startGame();
   else if (state === 'end' && (e.code === 'KeyR' || e.code === 'Enter')) startGame();
   else if (state === 'play') {
-    if (e.code === 'Space') doSlash();
+    if (e.code === 'Space' && knight.jump()) sfx.jump();
     if (e.code === 'KeyC') doDash();
     if (e.code === 'KeyE') tryAwaken(true);
   }
@@ -279,6 +279,7 @@ function update(dt: number) {
     shake = 0.4;
   }
   if (knight.takeQueued()) doSlash();
+  if (knight.landed) { const lp = knight.pos; puffs.emit(lp.x, lp.z, 6, 0.5, 1.5); }
   if (knight.update(dt, map) === 'fell') { sfx.hurt(); shake = 0.4; }
   if (knight.dashTime > 0) sparkles.emit(knight.pos.x, knight.pos.z, 2, 0.6, 1.2);
 
