@@ -3587,3 +3587,100 @@ function updateCamera(dt: number) {
 [2026-12-16 07:00:10]   result: Plan updated: step 4 of 4 is in progress.
 
 [2026-12-16 07:00:14] CLAUDE -> tool Bash: {"command": "cd \"D:/Side_Project/ai-game-making/.claude/worktrees/practical-lovelace-fcf7c6\"; npm run build 2>&1 | grep -E \"error|built in\"; git add src/shrine/forest.ts src/shrine/visuals.ts && git commit -qm \"Procedural surface detail: terrain patches, ragged trails, pebbles, rock strata, meadow and bark variation\n\nFragment-shader noise only: no new draw calls, textures or geometry.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\" && python -I \"C:/Users/chale/AppData/Local/Temp/claude/s/936849843591/scratchpad/jsonl2txt.py\" \"C:/Users/chale/.claude/projects/D--Side-Proje ...[759 more chars]
+
+[2026-12-16 07:00:27]   result: [32m✓ built in 624ms[39m
+clean
+
+[2026-12-16 07:00:29] CLAUDE -> tool Bash: {"command": "cd \"D:/Side_Project/ai-game-making/.claude/worktrees/practical-lovelace-fcf7c6\"; git push -q origin HEAD:main && git log --oneline -3 origin/main; git status --short", "description": "Push to main"}
+
+[2026-12-16 07:00:36]   result: 4521a00 Update AI session log
+82b95e6 Procedural surface detail: terrain patches, ragged trails, pebbles, rock strata, meadow and bark variation
+81f85cd Merge origin/main (battle HUD) with Blight Heart
+
+[2026-12-16 07:00:40] CLAUDE -> tool SendMessage: {"to": "uds:\\\\.\\pipe\\LOCAL\\cc-msg-e797eb9bd5f1eee37e2892c7bfd44eef", "summary": "Scenery pushed; one-line main.ts request", "message": "Pushed 82b95e6 (surface-detail shaders in forest.ts and visuals.ts) and the log, 4521a00, to main. I didn't touch main.ts. One small request, since you own main.ts right now: in the menu state Wren is never updated, so she's frozen on the first frame of the raw Idle clip, and the new idle pose never shows on the title screen. Please add `knight.update(dt, map);` for `state === 'menu'` in the setAnimationLoop, the same way the finale branch does. It's safe ...[243 more chars]
+
+[2026-12-16 07:00:41]   result: {"success":true,"message":"“Scenery pushed; one-line main.ts request” → uds:\\\\.\\pipe\\LOCAL\\cc-msg-e797eb9bd5f1eee37e2892c7bfd44eef; in that session's inbox, not yet read by its Claude — a [Cross-session delivery notice] follows if that session holds it (usually a different permission mode) or refuses it","msg_id":"19e8ad38-cea4-458c-b1ef-1ad7614967eb"}
+
+[2026-12-16 07:00:52] CLAUDE:
+ฉันปรับฉากให้สมจริงขึ้นแล้ว push ขึ้น main ที่ 82b95e6 พร้อม log (4521a00) สแกน `ai-logs/` แล้วไม่พบ token หรืออีเมลหลุด
+
+เพิ่มรายละเอียดผิวด้วย noise ในเชเดอร์ทั้งหมด ไม่เพิ่ม draw call, เท็กซ์เจอร์ หรือโพลิกอน:
+- **พื้นดิน:** หญ้ามีหย่อมเข้มอ่อน มีหย่อมหญ้าแห้ง และดินโผล่เป็นจุด ๆ
+- **ทางเดิน:** ขอบไม่เรียบเป็นธรรมชาติ มีก้อนกรวด
+- **หน้าผา:** มีชั้นหิน และมีไลเคนสีเขียวขึ้นหลังฟื้นฟูพื้นที่
+- **หญ้า:** สีต่างกันไปตามบริเวณ มีหย่อมหญ้าแห้งสีฟาง แต่ละกอสีต่างกันเล็กน้อย และปลายใบซีดเหมือนโดนแดด
+- **ก้อนหินและเปลือกไม้:** มีลายด่างและลายเส้นตามเปลือก มีมอสที่โคนต้นไม้ และมีแสงเงานูนต่ำ ๆ
+
+**ประสิทธิภาพ:** draw call กับจำนวนสามเหลี่ยมเท่าเดิม (91 กับ 635k) เวลา GPU วัดแล้วแกว่ง 8 ถึง 16 ms ทั้งเวอร์ชันเก่าและใหม่ ส่วนต่างอยู่ในระดับ noise ของการวัด จึงไม่เห็นว่าหนักขึ้น
+
+รอบแรก bump แรงเกินไป พื้นดูเป็นลายซ้ำและหน้าผามีลายระลอก ฉันลดความแรงลงแล้ว ตรวจด้วยภาพทั้งตอนพื้นที่ยังเน่าและตอนฟื้นฟูแล้ว ไม่มี error ใน console
+
+**ยังค้างหนึ่งเรื่อง:** ที่หน้าเมนูหลัก Wren ยังยืนท่าเดิมที่แข็ง ๆ เพราะเกมไม่เรียก `knight.update` ระหว่างอยู่หน้าเมนู อนิเมชันเลยค้างที่เฟรมแรกของท่ายืนดิบ แก้ได้ด้วยบรรทัดเดียวใน main.ts แต่อีก session กำลังแก้ไฟล์นี้อยู่สำหรับหมู่บ้าน ฉันเลยขอให้เขาเพิ่มให้แทน ตอนนี้ยังไม่ได้รับคำตอบ
+
+อย่าลืม `/export` ก่อน `/clear` หรือปิด session
+
+[2026-12-16 07:01:22] USER:
+merge เข้า main แล้ว push เลย
+
+[2026-12-16 07:01:25] CLAUDE -> tool Bash: {"command": "cd \"D:/Side_Project/ai-game-making/.claude/worktrees/practical-lovelace-fcf7c6\"; git fetch -q; git status --short; echo \"ahead/behind:\"; git rev-list --left-right --count HEAD...origin/main; git log --oneline -3 origin/main; cd D:/Side_Project/ai-game-making && git status --short | head; git log --oneline -1", "description": "Check worktree vs origin/main and main checkout"}
+
+[2026-12-16 07:01:29]   result: ahead/behind:
+0	0
+4521a00 Update AI session log
+82b95e6 Procedural surface detail: terrain patches, ragged trails, pebbles, rock strata, meadow and bark variation
+81f85cd Merge origin/main (battle HUD) with Blight Heart
+ M index.html
+ M src/shrine/hud.ts
+ M src/shrine/main.ts
+ M src/shrine/shrine.css
+ M src/shrine/zones/cave.ts
+?? ai-logs/claude-personal-1216-02.txt.txt
+?? src/shrine/zones/village ...[221 more chars]
+
+[2026-12-16 07:01:33] CLAUDE -> tool Bash: {"command": "cd D:/Side_Project/ai-game-making && git merge --ff-only origin/main 2>&1 | tail -3; git log --oneline -1; git status --short | head -12", "description": "Fast-forward main checkout safely"}
+
+[2026-12-16 07:01:34]   result:  src/shrine/forest.ts                |  82 ++++++-
+ src/shrine/visuals.ts               |  15 +-
+ 3 files changed, 536 insertions(+), 16 deletions(-)
+4521a00 Update AI session log
+ M index.html
+ M src/shrine/hud.ts
+ M src/shrine/main.ts
+ M src/shrine/shrine.css
+ M src/shrine/zones/cave.ts
+?? ai-logs/claude-personal-1216-02.txt.txt
+?? src/shrine/zones/village.ts
+?? src/shrine/zones/villagegate.ts
+? ...[124 more chars]
+
+[2026-12-16 07:01:37] CLAUDE:
+งานทั้งหมดอยู่ใน main และ push ขึ้น GitHub ครบแล้ว ล่าสุดคือ 4521a00 ทั้ง worktree นี้และ GitHub ตรงกัน ไม่มีอะไรค้าง
+
+ในเครื่องฉันอัปเดตโฟลเดอร์หลัก `D:\Side_Project\ai-game-making` ให้ตรงกับ main แล้ว ไฟล์ที่อีก session กำลังแก้อยู่ (ระบบหมู่บ้าน, HUD, main.ts) ยังอยู่ครบ ไม่ถูกแตะ
+
+อย่าลืม `/export` ก่อน `/clear` หรือปิด session
+
+[2026-12-16 07:02:31] CLAUDE -> tool SendMessage: {"to": "uds:\\\\.\\pipe\\LOCAL\\cc-msg-e797eb9bd5f1eee37e2892c7bfd44eef", "summary": "Not doing Glimmerbud; go ahead", "message": "Thanks for the menu fix. I'm not working on Glimmerbud or anything like it, so it's all yours. I have no edits in progress anywhere. If you want bud attacks to hit the Blight Heart, `heart.slash(x, z, angle, range, half)` works for any attacker position. It returns 'armor', 'hit' or 'kill'. Handle 'kill' the same way doSlash does: restore the area, drop hearts, show the banner. The husk has the same signature. Also use instanced or pooled meshes for the buds, and n ...[260 more chars]
+
+[2026-12-16 07:02:32]   result: {"success":true,"message":"“Not doing Glimmerbud; go ahead” → uds:\\\\.\\pipe\\LOCAL\\cc-msg-e797eb9bd5f1eee37e2892c7bfd44eef; in that session's inbox, not yet read by its Claude — a [Cross-session delivery notice] follows if that session holds it (usually a different permission mode) or refuses it","msg_id":"b93c85e9-8a7f-4a96-bcf7-6df4a9db73d1"}
+
+[2026-12-16 07:02:38] CLAUDE -> tool Bash: {"command": "cd \"D:/Side_Project/ai-game-making/.claude/worktrees/practical-lovelace-fcf7c6\"; git fetch -q && git merge -q --ff-only origin/main && git log --oneline -1 && grep -n \"state === 'menu'\" src/shrine/main.ts | head -5", "description": "Pull teammate push and confirm menu fix"}
+
+[2026-12-16 07:02:42]   result: 465f580 Add Mossbrook village zone behind a gate on the hub rim
+91:  if (state === 'menu') menuKey(e.code);
+573:  if (state === 'menu') {
+627:  if (state === 'end' || state === 'menu') life.update(dt, knight.pos, map);
+628:  if (state === 'menu') knight.update(dt, map); // idle pose on the title screen
+638:  menuRays.update(dt, state === 'menu');
+
+[2026-12-16 07:02:46] CLAUDE:
+อีก session แก้ปัญหา Wren ยืนแข็งที่หน้าเมนูหลักให้แล้ว ฉันดึงโค้ดมาดูแล้วว่าบรรทัดนั้นเข้าไปจริง (main.ts บรรทัด 628) แต่ยังไม่ได้เปิดเกมดูหน้าเมนูจริงหลังแก้ ในการ push เดียวกันเขาเพิ่มหมู่บ้าน Mossbrook มาด้วย
+
+เขาถามว่าฉันกำลังทำ Glimmerbud อยู่หรือเปล่า ฉันตอบว่าไม่ได้ทำ ให้เขาทำต่อได้เลย และบอกวิธีให้ Glimmerbud โจมตีบอส Blight Heart ได้
+
+ตอนนี้ฉันไม่มีงานค้าง
+
+[2026-12-16 07:03:56] USER:
+อัปเดต log แล้ว commit push ให้ด้วย
+
+[2026-12-16 07:04:01] CLAUDE -> tool Bash: {"command": "cd \"D:/Side_Project/ai-game-making/.claude/worktrees/practical-lovelace-fcf7c6\"; git fetch -q && git merge -q --ff-only origin/main; python -I \"C:/Users/chale/AppData/Local/Temp/claude/s/936849843591/scratchpad/jsonl2txt.py\" \"C:/Users/chale/.claude/projects/D--Side-Project-ai-game-making--claude-worktrees-practical-lovelace-fcf7c6/7cd168a1-bebf-4041-a416-c9912a5a3742.jsonl\" ai-logs/claude-personal-1216-03.txt && python -I - <<'EOF'\nimport re,glob\npat=re.compile(r\"[REDACTED-EMAIL](?!-beer)|ABSK[A-Za-z0-9+/=]{20,}|sk-ant-[A-Za-z0-9_-]{10,}|ghp_[A-Za-z0-9]{20,}|AKIA[A-Z0-9]{16}\" ...[466 more chars]
