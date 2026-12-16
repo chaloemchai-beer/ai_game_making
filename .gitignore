@@ -2,3 +2,8 @@
 node_modules/
 dist/
 .claude/worktrees/
+
+# Blender working files (too large for git; the game uses public/models/*.glb)
+art/*.blend
+art/*.blend1
+art/*_raw.glb
