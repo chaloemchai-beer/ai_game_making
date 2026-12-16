@@ -1,0 +1,20 @@
+{
+  "name": "bloomwave-3d",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "BloomWave 3D: restore a polluted floating island. Browser game, TypeScript + three.js.",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.187.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.4"
+  }
+}

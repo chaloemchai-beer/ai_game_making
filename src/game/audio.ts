@@ -1,0 +1,86 @@
+/** All sound is synthesized with Web Audio, so there are no audio files to load. */
+export class Sfx {
+  private ctx: AudioContext | null = null;
+  private master!: GainNode;
+  private music!: GainNode;
+  private musicTimer = 0;
+  private nextNote = 0;
+  private step = 0;
+  private lastPickup = 0;
+  muted = false;
+
+  init() {
+    if (this.ctx) { void this.ctx.resume(); return; }
+    this.ctx = new AudioContext();
+    this.master = this.ctx.createGain();
+    this.master.gain.value = 0.5;
+    this.master.connect(this.ctx.destination);
+    this.music = this.ctx.createGain();
+    this.music.gain.value = 0.16;
+    this.music.connect(this.master);
+  }
+
+  private tone(freq: number, dur: number, type: OscillatorType = 'sine', vol = 0.3, slide?: number, when = 0, dest?: AudioNode) {
+    const c = this.ctx;
+    if (!c) return;
+    const t = Math.max(c.currentTime, when || c.currentTime);
+    const osc = c.createOscillator(), g = c.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, t);
+    if (slide) osc.frequency.exponentialRampToValueAtTime(slide, t + dur);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(vol, t + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    osc.connect(g).connect(dest ?? this.master);
+    osc.start(t);
+    osc.stop(t + dur + 0.05);
+  }
+
+  private seq(freqs: number[], gap: number, dur: number, type: OscillatorType, vol: number) {
+    const now = this.ctx?.currentTime ?? 0;
+    freqs.forEach((f, i) => this.tone(f, dur, type, vol, undefined, now + i * gap));
+  }
+
+  pulse() { this.tone(220, 0.35, 'sine', 0.22, 440); this.tone(660, 0.25, 'triangle', 0.06, 990); }
+  pickup() {
+    const now = performance.now();
+    if (now - this.lastPickup < 45) return;
+    this.lastPickup = now;
+    this.tone(900 + Math.random() * 400, 0.1, 'triangle', 0.1, 1600);
+  }
+  kill() { this.tone(320, 0.14, 'square', 0.05, 90); }
+  hurt() { this.tone(170, 0.3, 'sawtooth', 0.18, 60); }
+  rain() { this.tone(1400, 0.4, 'sine', 0.06, 500); }
+  levelUp() { this.seq([523, 659, 784, 1047], 0.07, 0.25, 'triangle', 0.16); }
+  boss() { this.tone(75, 1.4, 'sawtooth', 0.28, 38); }
+  win() { this.seq([523, 659, 784, 1047, 1319], 0.12, 0.4, 'triangle', 0.2); }
+  lose() { this.seq([392, 330, 262, 196], 0.18, 0.45, 'sine', 0.2); }
+
+  startMusic() {
+    if (!this.ctx) return;
+    this.stopMusic();
+    this.step = 0;
+    this.nextNote = this.ctx.currentTime + 0.1;
+    this.musicTimer = window.setInterval(() => this.schedule(), 50);
+  }
+
+  stopMusic() { clearInterval(this.musicTimer); }
+
+  private schedule() {
+    const c = this.ctx!;
+    const melody = [0, 4, 7, 12, 9, 7, 4, 2, 0, 4, 7, 9, 12, 14, 12, 7];
+    const roots = [0, -3, -7, -5];
+    while (this.nextNote < c.currentTime + 0.2) {
+      const s = this.step;
+      if (s % 16 !== 15) this.tone(523.25 * 2 ** (melody[s % 16] / 12), 0.22, 'triangle', 0.35, undefined, this.nextNote, this.music);
+      if (s % 4 === 0) this.tone(130.81 * 2 ** (roots[Math.floor(s / 16) % 4] / 12), 0.6, 'sine', 0.7, undefined, this.nextNote, this.music);
+      this.nextNote += 0.25;
+      this.step++;
+    }
+  }
+
+  toggleMute() {
+    this.muted = !this.muted;
+    if (this.ctx) this.master.gain.value = this.muted ? 0 : 0.5;
+  }
+}
