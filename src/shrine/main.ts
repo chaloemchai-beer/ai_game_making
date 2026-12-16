@@ -13,6 +13,7 @@ import { ThornHusk } from './thornhusk';
 import { BlightHeart } from './blightheart';
 import { MenuRays } from './menurays';
 import { Hud, HP_PER_HEART, type MapMarker } from './hud';
+import { Glimmerbuds, type BudTarget } from './glimmerbud';
 import { CaveZone } from './zones/cave';
 import { VillageZone } from './zones/village';
 import type { Zone } from './zones/zone';
@@ -48,6 +49,8 @@ const puffs = new Sparkles(scene, 0x8a5aa8, 300, 0.45);
 const sfx = new Sfx();
 buildCaveMouth(scene);
 buildVillageGate(scene);
+const buds = new Glimmerbuds(scene, groundHeight);
+let budBase = 0, budHint = false;
 const ui = new Hud();
 let bossOverride: { name: string; frac: number } | null = null;
 /** Show a boss bar (e.g. from another boss's update); null hides it unless the husk or core is active. */
@@ -94,6 +97,7 @@ addEventListener('keydown', (e) => {
     if (e.code === 'Space' && knight.jump()) sfx.jump();
     if (e.code === 'KeyC') doDash();
     if (e.code === 'KeyE') interact();
+    if (e.code === 'KeyQ') commandBuds();
   }
   if (e.code === 'Space') e.preventDefault();
 });
@@ -175,6 +179,7 @@ function startGame() {
   heart.spawn(SPOTS.west.x - 5, SPOTS.west.z);
   heartSeen = false;
   time = 0; kills = 0; roamTimer = 10; shake = 0;
+  buds.reset(); budBase = -1; budHint = false;
   cam.yaw = 0; cam.pitch = 0.32;
   camera.position.set(SPOTS.start.x, 6, SPOTS.start.z + 8);
   lockMouse();
@@ -225,15 +230,24 @@ function doSlash() {
     return;
   }
   map.restoreFan(p.x, p.z, f, range, half);
-  const hh = husk.slash(p.x, p.z, f, range, half);
+  if (strike(p.x, p.z, f, range, half, fin, false)) buds.charge(fin ? 0.22 : 0.12);
+  const cut = shrine.slashVines(p.x, p.z, f, range, half);
+  if (cut) { sfx.hit(); puffs.emit(p.x + knight.dirX * 2, p.z + knight.dirZ * 2, 12, 1, 2); if (!shrine.vines.length) banner('The vines are gone!'); }
+}
+
+/** One blade (or bud) strike from x, z toward f against the overworld bosses and enemies. True if it hurt anything. */
+function strike(x: number, z: number, f: number, range: number, half: number, fin: boolean, bud: boolean): boolean {
+  let any = false;
+  const hh = husk.slash(x, z, f, range, half);
   if (hh) {
-    sfx.hit();
+    any = true;
+    if (!bud) sfx.hit();
     const hp = husk.pos;
     if (hh === 'armor') ui.number(hp.x, 2.6, hp.z, 'Deflected', 'note');
-    else ui.number(hp.x, 2.8, hp.z, `${dmgRoll(fin)}`, fin ? 'crit' : '');
+    else ui.number(hp.x, 2.8, hp.z, dmgText(fin, bud), fin ? 'crit' : '');
     if (hh === 'armor') {
       fx.ring(hp.x, hp.z, 1.4, 0xffb070, 0.25);
-      if (!armorHint) { armorHint = true; banner('Thorns deflect your blade! Strike its back.'); }
+      if (!armorHint && !bud) { armorHint = true; banner('Thorns deflect your blade! Strike its back.'); }
     } else puffs.emit(hp.x, hp.z, 6, 0.8, 2);
     if (hh === 'kill') {
       kills++;
@@ -246,11 +260,12 @@ function doSlash() {
       banner('The Thorn Husk crumbles!');
     }
   }
-  const bh = heart.slash(p.x, p.z, f, range, half);
+  const bh = heart.slash(x, z, f, range, half);
   if (bh) {
-    sfx.hit();
+    any = true;
+    if (!bud) sfx.hit();
     const hp = heart.pos;
-    ui.number(hp.x, 3.6, hp.z, bh === 'armor' ? 'Shrugged off' : `${dmgRoll(fin)}`, bh === 'armor' ? 'note' : fin ? 'crit' : '');
+    ui.number(hp.x, 3.6, hp.z, bh === 'armor' ? 'Shrugged off' : dmgText(fin, bud), bh === 'armor' ? 'note' : fin ? 'crit' : '');
     if (bh === 'armor') fx.ring(hp.x, hp.z, 1.8, 0xc060ff, 0.25);
     else puffs.emit(hp.x, hp.z, 8, 1, 2.5);
     if (bh === 'kill') {
@@ -264,24 +279,63 @@ function doSlash() {
       banner('The Blight Heart withers away!');
     }
   }
-  const killed = slashNumbers(enemies, fin, () => enemies.slash(p.x, p.z, f, range, half, fin ? 2 : 1));
+  const killed = slashNumbers(enemies, fin, () => enemies.slash(x, z, f, range, half, fin ? 2 : 1), bud);
   if (killed.length) sfx.hit();
   killed.forEach(onKill);
-  const cut = shrine.slashVines(p.x, p.z, f, range, half);
-  if (cut) { sfx.hit(); puffs.emit(p.x + knight.dirX * 2, p.z + knight.dirZ * 2, 12, 1, 2); if (!shrine.vines.length) banner('The vines are gone!'); }
+  return any || hitAny;
 }
+const dmgText = (fin: boolean, bud: boolean) => `${bud ? Math.round(dmgRoll(false) * 0.35) : dmgRoll(fin)}`;
 
 /** Runs a slash against `list` and floats a damage number over every enemy it hurt. */
-function slashNumbers(list: Enemies, fin: boolean, run: () => Enemy[]) {
+let hitAny = false;
+function slashNumbers(list: Enemies, fin: boolean, run: () => Enemy[], bud = false) {
   const before = new Map(list.list.map((e) => [e, e.hp] as const));
   const killed = run();
+  hitAny = false;
   for (const [e, hp0] of before) {
     const lost = hp0 - (killed.includes(e) ? 0 : e.hp);
-    if (lost > 0) ui.number(e.obj.position.x, 1.4 + e.radius, e.obj.position.z, `${dmgRoll(fin) * Math.min(lost, 2)}`, fin ? 'crit' : '');
+    if (lost > 0) { hitAny = true; ui.number(e.obj.position.x, 1.4 + e.radius, e.obj.position.z, bud ? dmgText(false, true) : `${dmgRoll(fin) * Math.min(lost, 2)}`, fin ? 'crit' : bud ? 'bud' : ''); }
   }
   return killed;
 }
 const dmgRoll = (fin: boolean) => Math.round((fin ? 260 : 120) + Math.random() * (fin ? 90 : 50));
+
+function commandBuds() {
+  if (state !== 'play' || cave || fading) return;
+  if (!buds.ready) { if (buds.count) ui.number(knight.pos.x, 2.4, knight.pos.z, 'Bloom not full', 'note'); return; }
+  buds.command();
+  sfx.beacon();
+  fx.ring(knight.pos.x, knight.pos.z, 4, 0xffd36a, 0.5);
+  sparkles.emit(knight.pos.x, knight.pos.z, 30, 2, 3);
+  banner('Glimmerbuds, go!');
+}
+const budT: BudTarget = { x: 0, z: 0, r: 0 };
+/** Nearest Blight within 14 m of a bud (reused object: no per-frame allocation). */
+function budTarget(x: number, z: number): BudTarget | null {
+  let best = 14 * 14, found = false;
+  const consider = (tx: number, tz: number, r: number) => {
+    const d = (tx - x) ** 2 + (tz - z) ** 2;
+    if (d < best) { best = d; budT.x = tx; budT.z = tz; budT.r = r; found = true; }
+  };
+  for (const e of enemies.list) if (e.hp > 0) consider(e.obj.position.x, e.obj.position.z, e.radius);
+  if (husk.engaged) consider(husk.pos.x, husk.pos.z, 1.1);
+  if (heart.engaged) consider(heart.pos.x, heart.pos.z, 1.8);
+  return found ? budT : null;
+}
+const budHit = (x: number, z: number, a: number) => { strike(x, z, a, 1.6, 0.7, false, true); };
+
+/** More of the forest restored, more Glimmerbuds: one to start, one per 1.5% healed, up to 12. */
+function growBuds() {
+  if (time < 3) budBase = Math.max(budBase, map.percent); // the start clearing blooms in first
+  const want = Math.min(12, 1 + Math.floor((map.percent - budBase) * 66));
+  while (buds.count < want) {
+    const a = knight.facing + Math.PI + (Math.random() - 0.5) * 2, x = knight.pos.x + Math.sin(a) * 2, z = knight.pos.z + Math.cos(a) * 2;
+    if (!buds.add(x, z)) break;
+    sparkles.emit(x, z, 14, 0.5, 2.2);
+    sfx.heart();
+    if (!budHint && buds.count === 2) { budHint = true; banner('Glimmerbuds follow you! Hits fill Bloom: press Q'); }
+  }
+}
 
 function doDash() {
   const [dx, dz] = readMove();
@@ -471,6 +525,10 @@ function hud(promptText: string, dt = 0.016) {
   ui.combo(knight.combo);
   ui.skill('skGuard', 0, 0, knight.blocking);
   ui.skill('skJump', 0, 0, knight.airborne);
+  ui.skill('skBloom', 1 - buds.bloom, 0, buds.frenzyT > 0);
+  $('skBloom').classList.toggle('ready', buds.ready);
+  $('skBloom').classList.toggle('none', !buds.count || !!cave);
+  $('budCount').textContent = buds.count ? `${buds.count}` : '';
   // Boss bar: another boss's call wins, then the Blight Core, then the Thorn Husk.
   const core = enemies.core;
   if (cave) ui.boss(null);
@@ -541,6 +599,8 @@ function update(dt: number) {
   }
   if (husk.engaged && !huskSeen) { huskSeen = true; sfx.boss(); banner('A Thorn Husk guards the north beacon!'); }
   heart.update(dt, knight, map, (x, z) => onHurt(x, z, undefined, heart));
+  growBuds();
+  buds.update(dt, performance.now() / 1000, knight.pos.x, knight.pos.z, knight.facing, budTarget, budHit);
   if (heart.engaged && !heartSeen) { heartSeen = true; sfx.boss(); banner('The Blight Heart awakens in the dead grove!'); }
   bossBar(heart.engaged ? heart.name : null, heart.hpFrac);
   tryAwaken(false);
@@ -642,4 +702,4 @@ renderer.setAnimationLoop(() => {
 });
 
 // Dev-only handles for play-testing from the console.
-if (import.meta.env.DEV) Object.assign(window, { knight, map, enemies, shrine, renderer, scene, visuals, husk, heart, doSlash, cam, ui, bossBar, zones: { enterCave, enterVillage, leaveZone, interact, get cave() { return cave; } } });
+if (import.meta.env.DEV) Object.assign(window, { knight, map, enemies, shrine, renderer, scene, visuals, husk, heart, buds, doSlash, cam, ui, bossBar, zones: { enterCave, enterVillage, leaveZone, interact, get cave() { return cave; } } });
