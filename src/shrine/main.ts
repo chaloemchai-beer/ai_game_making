@@ -24,6 +24,7 @@ import { buildCaveMouth, CAVE_MOUTH } from './zones/cavemouth';
 import { SwordTrail } from './swordtrail';
 import { Ruins } from './ruins';
 import { SlimeMerge } from './slimemerge';
+import { Mirrormere } from './mirrormere';
 import { Ultimate, ULT_RANGE } from './ultimate';
 import { ULT } from './wrenmoves';
 import { World, WORLD, type Region, type Viewpoint, type Seedstone } from './world';
@@ -68,6 +69,7 @@ buildCaveMouth(scene);
 buildVillageGate(scene);
 const ruins = new Ruins(scene);
 const merge = new SlimeMerge(scene);
+const mere = new Mirrormere(scene);
 const ult = new Ultimate(scene);
 let hitStop = 0; // seconds the action hangs after a heavy blow
 const buds = new Glimmerbuds(scene, groundHeight);
@@ -267,6 +269,9 @@ function startGame() {
   armorHint = false;
   // Old town: slimes nest among the wrecks, a wisp guards the relic.
   ruins.reset();
+  mere.reset();
+  for (const [x, z] of [[26, 36], [27.5, 39.6], [49.5, 29.4], [50, 32.8], [39.6, 47.6], [42.6, 48.4]]) enemies.spawn('slime', x, z, 'mere');
+  enemies.spawn('wisp', 44.5, 36, 'mere');
   for (const [x, z] of [[-30, 24], [-21, 22.6], [-26, 31], [-34, 26.5], [-24, 45], [-15, 48], [-30, 51.5]]) enemies.spawn('slime', x, z, 'roam');
   enemies.spawn('wisp', -26, 52, 'roam');
   enemies.spawn('wisp', OLD_TOWN.relic.x + 1.5, OLD_TOWN.relic.z + 2.5, 'roam');
@@ -720,6 +725,7 @@ function prompt(): string {
   if (ruins.nearRelic(p.x, p.z)) return ruins.sealed ? `Black thorns seal the Sunstone. Destroy the Blight Nests (${3 - ruins.nestsLeft}/3)` : 'Press E to take the Sunstone';
   const mem = ruins.nearMemory(p.x, p.z);
   if (mem) return `Press E to pick up the ${mem.name}`;
+  { const b = mere.near(p.x, p.z); if (b) return bellGuards(b) ? 'The Blight has silenced this bell. Clear its guards first' : 'Press E to ring the Tide Bell'; }
   if (nearMouth()) return 'Press E to enter Rootbound Hollow';
   if (nearGate()) return 'Press E to enter the ruins of Mossbrook';
   { const v = world.nearView(p.x, p.z); if (v) return `Press E to take in the view from ${v.name}`; }
@@ -792,10 +798,32 @@ function interact() {
     banner('Sunstone found! Max HP up');
     talk({ who: 'Sunstone', text: 'A warm stone from the old world. The people here built towers of grey stone and iron carts... and the Blight grew from what they left behind.' });
   }
+  else if (ringBell()) return;
   else if (nearMouth()) fadeTo(enterCave);
   else if (nearGate()) fadeTo(enterVillage);
   else if (world.nearView(knight.pos.x, knight.pos.z)) startVista(world.nearView(knight.pos.x, knight.pos.z)!);
   else tryAwaken(true);
+}
+
+/** Monsters still standing round a Tide Bell. */
+function bellGuards(b: { x: number; z: number }) { return enemies.list.filter((e) => Math.hypot(e.obj.position.x - b.x, e.obj.position.z - b.z) < 8).length; }
+function ringBell() {
+  const b = mere.near(knight.pos.x, knight.pos.z);
+  if (!b || bellGuards(b)) return false;
+  mere.ring(b);
+  const n = mere.rung;
+  sfx.bell(n); shake = 0.2;
+  fx.ring(b.x, b.z, 3.6, 0x3a9cb0, 0.9); sparkles.emit(b.x, b.z, 16, 2.4, 4);
+  map.restoreCircle(b.x, b.z, 6); gain(0.4);
+  if (n < mere.bells.length) { banner(`Tide Bell rung (${n}/3)`); return true; }
+  // The Heart wakes: the water clears, the column rises, and the mere gives up its pearl.
+  knight.maxHearts++; knight.hearts = knight.maxHearts; loot(knight.pos.x, knight.pos.z, 10);
+  window.setTimeout(() => { sfx.beacon(); sfx.rumble(); shake = 0.6; }, 500);
+  map.wave(39.5, 35, 20, 11);
+  fx.ring(39.5, 35, 12, 0x3a9cb0, 1.4);
+  banner('The Heart of the Mere awakens! Max HP up');
+  talk({ who: 'Voice in the water', text: 'You woke us gently. Take our pearl, and go with the tide. The water will remember your name long after the Blight forgets its own.' });
+  return true;
 }
 
 let talkT = 0;
@@ -922,6 +950,7 @@ function overworldMarks(marks: MapMarker[]) {
     for (const b of shrine.beacons) marks.push({ x: b.x, z: b.z, kind: b.awake ? 'beaconOn' : 'beacon' });
     marks.push({ x: CAVE_MOUTH.x, z: CAVE_MOUTH.z, kind: 'cave' }, { x: VILLAGE_GATE.x, z: VILLAGE_GATE.z, kind: 'village' });
     if (!ruins.relicTaken) marks.push({ x: OLD_TOWN.relic.x, z: OLD_TOWN.relic.z, kind: 'relic' });
+    for (const b of mere.bells) if (!b.rung) marks.push({ x: b.x, z: b.z, kind: 'bell' });
     for (const n of ruins.nests) if (n.hp > 0) marks.push({ x: n.x, z: n.z, kind: 'nest' });
     for (const m of ruins.memories) if (!m.taken) marks.push({ x: m.x, z: m.z, kind: 'memory' });
     for (const e of enemies.list) marks.push({ x: e.obj.position.x, z: e.obj.position.z, kind: e.kind === 'core' ? 'boss' : 'enemy' });
@@ -987,6 +1016,7 @@ function update(dt: number) {
 
   ruins.update(time, dt);
   ruins.blockCage(knight.pos);
+  mere.update(dt, time, knight.pos.x, knight.pos.z);
   const nest = ruins.tickNests(dt, knight.pos.x, knight.pos.z);
   if (nest && enemies.list.length < 16 && !enemies.core) {
     const a = Math.random() * Math.PI * 2;
@@ -998,7 +1028,9 @@ function update(dt: number) {
 
   $('beacons').innerHTML = `Beacons <b>${shrine.awakeCount}/3</b>`;
   const inTown = (knight.pos.x < -12 && knight.pos.z > 12) || (knight.pos.z > 38 && knight.pos.x < -2);
-  $('objective').textContent = inTown && !ruins.relicTaken
+  const inMere = world.current === 'mere';
+  $('objective').textContent = inMere && mere.rung < 3 ? `Mirrormere: ring the Tide Bells ${mere.rung}/3`
+    : inTown && !ruins.relicTaken
     ? (ruins.sealed ? `Old Town: destroy the Blight Nests ${3 - ruins.nestsLeft}/3 · Memories ${ruins.memoriesFound}/3` : `Old Town: claim the Sunstone · Memories ${ruins.memoriesFound}/3`)
     : inTown && ruins.memoriesFound < 3 ? `Old Town: find the lost memories ${ruins.memoriesFound}/3`
     : shrine.awakeCount < 3 ? 'Follow the purple beams to the beacons' : 'Destroy the Blight Core at the Ancient Tree';
@@ -1126,4 +1158,4 @@ renderer.setAnimationLoop(() => {
 });
 
 // Dev-only handles for play-testing from the console.
-if (import.meta.env.DEV) Object.assign(window, { knight, map, enemies, shrine, renderer, scene, visuals, husk, heart, warden, bosses, bossIntro, startBossIntro, buds, ult, doUlt, purse, shop, openShop, closeShop, doSlash, swordTrail, wave, releaseWave, tickWave, cam, ui, bossBar, ruins, merge, fx, sparkles, puffs, world, worldMap, openMap, closeMap, startVista, startIntro: () => startIntro(), zones: { enterCave, enterVillage, leaveZone, interact, get cave() { return cave; } } });
+if (import.meta.env.DEV) Object.assign(window, { knight, map, enemies, shrine, renderer, scene, visuals, husk, heart, warden, bosses, bossIntro, startBossIntro, buds, ult, doUlt, purse, shop, openShop, closeShop, doSlash, swordTrail, wave, releaseWave, tickWave, cam, ui, bossBar, ruins, merge, mere, fx, sparkles, puffs, world, worldMap, openMap, closeMap, startVista, startIntro: () => startIntro(), zones: { enterCave, enterVillage, leaveZone, interact, get cave() { return cave; } } });

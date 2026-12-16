@@ -6,7 +6,7 @@ export const TILE = 1.25;
 const BLIGHT = new THREE.Color(0x4b4552);
 const GREEN = new THREE.Color(0x62c24a);
 
-type Shape = { k: 'c'; x: number; z: number; r: number } | { k: 'r'; x0: number; z0: number; x1: number; z1: number };
+export type Shape = { k: 'c'; x: number; z: number; r: number } | { k: 'r'; x0: number; z0: number; x1: number; z1: number };
 const circle = (x: number, z: number, r: number): Shape => ({ k: 'c', x, z, r });
 const rect = (x0: number, z0: number, x1: number, z1: number): Shape => ({ k: 'r', x0, z0, x1, z1 });
 const inside = (s: Shape, x: number, z: number) =>
@@ -78,6 +78,9 @@ export const PROPS: { x: number; z: number; r: number }[] = [
   { x: 0, z: 0, r: ROOT_R },
   ...Array.from({ length: 8 }, (_, i) => { const a = Math.PI / 8 + (i * Math.PI) / 4; return { x: Math.cos(a) * 11, z: Math.sin(a) * 11, r: 0.75 }; }),
   { x: -2.7, z: 15, r: 0.8 }, { x: 2.7, z: 15, r: 0.8 }, // the vine gate's pillars
+  // Mirrormere: the Heart's basin, the rotunda's columns, the gate and the bells' posts.
+  { x: 39.5, z: 35, r: 2.7 }, ...Array.from({ length: 8 }, (_, i) => { const a = (i / 8) * Math.PI * 2 + Math.PI / 8; return { x: 39.5 + Math.cos(a) * 5.2, z: 35 + Math.sin(a) * 5.2, r: 0.75 }; }),
+  { x: 32.3, z: 16.2, r: 0.8 }, { x: 37.3, z: 16.2, r: 0.8 }, { x: 23.7, z: 38, r: 0.9 }, { x: 52.9, z: 31, r: 0.9 }, { x: 41, z: 51, r: 0.9 },
   { x: SPOTS.west.x, z: SPOTS.west.z, r: 1 }, { x: SPOTS.north.x, z: SPOTS.north.z, r: 1 }, { x: SPOTS.east.x, z: SPOTS.east.z, r: 1 },
 ];
 /** Body radius already counted into the box colliders below. */
@@ -98,7 +101,18 @@ function solidDist(x: number, z: number) {
   for (const [cx, cz, w, dp] of OLD_TOWN.buildings) d = Math.min(d, boxDist(x - cx, z - cz, w / 2, dp / 2) - BODY);
   return d;
 }
+/** Mirrormere, the water realm southeast of Riverbend: a lake crossed by causeways. */
+export const LAKE = { x: 39.5, z: 35, r: 19.5 };
+export const MERE: Shape[] = [
+  rect(33, 6, 36.6, 19), // the forest path down from Riverbend
+  circle(34.8, 19.5, 3.9), rect(33, 19.5, 36.6, 31), circle(LAKE.x, LAKE.z, 8.4),
+  rect(28, 36.3, 33, 39.7), circle(26, 38, 4.4), rect(46, 29.3, 49, 32.7), circle(50.6, 31, 4.2), rect(39.3, 42, 42.7, 47), circle(41, 48.8, 4.4),
+];
+/** The three Tide Bells: [x, z, facing]. */
+export const MERE_BELLS: [number, number, number][] = [[23.7, 38, Math.PI / 2], [52.9, 31, -Math.PI / 2], [41, 51, Math.PI]];
+const lakeDist = (x: number, z: number) => Math.hypot(x - LAKE.x, z - LAKE.z) - LAKE.r;
 const SHAPES: Shape[] = [
+  ...MERE,
   ...ARENAS.map((a) => circle(a.x, a.z, a.r)),
   circle(0, 25, 6.5), rect(-2.2, 10, 2.2, 19.5),
   circle(-25, 0, 7.5), rect(-19, -2.2, -10, 2.2),
@@ -149,8 +163,9 @@ function softDist(x: number, z: number) {
 export function walkDist(x: number, z: number, bridge: boolean) {
   const dx = Math.abs(x - RAVINE.cx);
   // No shoulder under the waterfall cliff.
-  const k = Math.min(1, Math.max(0, (z - FALL.z - 1.5) / 3, dx - 7.5));
-  let d = Math.min(shapeDist(x, z), Math.max(softDist(x, z) - SHOULDER * k, RAVINE.half - dx));
+  const k = Math.min(1, Math.max(0, (z - FALL.z - 1.5) / 3, dx - 7.5), Math.max(0, lakeDist(x, z) / 2));
+  let d = shapeDist(x, z);
+  if (k > 0) d = Math.min(d, Math.max(softDist(x, z) - SHOULDER * k, RAVINE.half - dx));
   if (bridge) d = Math.min(d, boxDist(x - (GAP.x0 + GAP.x1) / 2, z - (GAP.z0 + GAP.z1) / 2, (GAP.x1 - GAP.x0) / 2 + 0.5, (GAP.z1 - GAP.z0) / 2));
   return Math.max(d, -solidDist(x, z));
 }
@@ -158,6 +173,8 @@ export function walkDist(x: number, z: number, bridge: boolean) {
 /** River ravine between the hub and the east beacon (crossed by the bridge). */
 export const RAVINE = { cx: 15.1, half: 2.6 };
 export const inRavine = (x: number, z: number) => Math.abs(x - RAVINE.cx) < RAVINE.half && shapeDist(x, z) > 0;
+export const inLake = (x: number, z: number) => lakeDist(x, z) < 0 && shapeDist(x, z) > 0;
+export { lakeDist };
 
 const hash = (x: number, y: number) => { const h = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return h - Math.floor(h); };
 export function noise2(x: number, y: number) {
@@ -191,6 +208,9 @@ export function groundHeight(x: number, z: number) {
   // The old town sits on a flat terrace (its blocks stay level; hills rise again past its edge).
   const tx = Math.max(-42 - x, 0, x + (z > 30 ? 1 : 10)), tz = Math.max(11 - z, 0, z - 58.5);
   h *= 1 - sstep(5, 0.5, Math.hypot(tx, tz)) * 0.94;
+  // Mirrormere's bed drops away from the causeways; its shore is level.
+  const ld = lakeDist(x, z);
+  if (ld < 5) h += (-0.12 - 2.6 * sstep(0.05, 0.9, raw) * sstep(0.6, -1.2, ld) - h) * sstep(5, 1, ld);
   const rv = sstep(RAVINE.half + 0.2, RAVINE.half - 1.2, dx);
   const bed = -4.5 + (FALL.top - 1.2 + 4.5) * sstep(FALL.z + 0.3, FALL.z - 0.6, z);
   return h + (bed - h) * rv;
@@ -198,6 +218,7 @@ export function groundHeight(x: number, z: number) {
 
 /** 0..1 dirt amount: worn trails along the paths, dirt patches in clearings. */
 export function pathAmount(x: number, z: number) {
+  if (lakeDist(x, z) < 0.5) return 1; // paved
   let p = 0;
   for (const s of SHAPES) {
     if (s.k !== 'r') continue;
@@ -378,7 +399,7 @@ export class ShrineMap implements Ground {
 
   dist(x: number, z: number) { return walkDist(x, z, this.bridgeOpen); }
   walkable(x: number, z: number) { return this.dist(x, z) < 0; }
-  canFall(x: number, z: number) { return inRavine(x, z) && !this.walkable(x, z); }
+  canFall(x: number, z: number) { return (inRavine(x, z) || inLake(x, z)) && !this.walkable(x, z); }
 
   openBridge() { this.bridgeOpen = true; this.bridge.visible = true; }
 

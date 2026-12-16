@@ -1,4 +1,4 @@
-import { noise2, inRavine, groundHeight, pathAmount, shapeDist, walkDist, OLD_TOWN, LANDMARK_CLEAR, DEAD_GROVE } from './map';
+import { noise2, inRavine, inLake, lakeDist, LAKE, groundHeight, pathAmount, shapeDist, walkDist, OLD_TOWN, LANDMARK_CLEAR, DEAD_GROVE } from './map';
 import type { MapMarker } from './hud';
 import { REGIONS, type Region, type RegionId, type Seedstone, type Viewpoint } from './world';
 
@@ -23,7 +23,7 @@ export interface MapView {
   travel: (s: Seedstone) => void;
 }
 
-type Icon = 'stone' | 'stoneOn' | 'beacon' | 'beaconOn' | 'cave' | 'village' | 'view' | 'relic' | 'nest' | 'memory' | 'boss';
+type Icon = 'stone' | 'stoneOn' | 'beacon' | 'beaconOn' | 'cave' | 'village' | 'view' | 'relic' | 'nest' | 'memory' | 'boss' | 'bell';
 interface Pin { x: number; z: number; icon: Icon; title: string; text: string; stone?: Seedstone }
 /** Name, description and the zoom from which the icon shows (small finds stay hidden on the overview). */
 const INFO: Record<Icon, [string, string, number]> = {
@@ -37,15 +37,16 @@ const INFO: Record<Icon, [string, string, number]> = {
   relic: ['Sunstone', 'Sealed behind black thorns until every Blight Nest is gone.', 1.5],
   nest: ['Blight Nest', 'Breeds slimes. Destroy it.', 1.5],
   memory: ['Lost Memory', 'A keepsake of the world before.', 1.5],
+  bell: ['Tide Bell', 'Ring all three to wake the Heart of the Mere.', 0],
   boss: ['Blight Core', 'The heart of the Blight.', 0],
 };
 /** Painted ground per region: open land, then forest. */
 const PAINT: Record<RegionId, [number, number, number, number, number, number]> = {
   hollow: [214, 205, 178, 98, 112, 104], dawn: [232, 214, 160, 132, 146, 88], ashen: [196, 188, 186, 118, 112, 118],
-  thorn: [206, 214, 214, 92, 118, 122], river: [204, 220, 188, 92, 136, 112], rusted: [222, 190, 152, 136, 126, 90], moss: [190, 208, 160, 84, 120, 84],
+  thorn: [206, 214, 214, 92, 118, 122], river: [204, 220, 188, 92, 136, 112], rusted: [222, 190, 152, 136, 126, 90], moss: [190, 208, 160, 84, 120, 84], mere: [226, 226, 212, 84, 130, 134],
 };
 const LABEL: Record<RegionId, [number, number]> = {
-  hollow: [-2.5, -9], dawn: [4, 37], ashen: [-30, 6.5], thorn: [0, -41], river: [29, 12.5], rusted: [-25, 38], moss: [-27, -29],
+  hollow: [-2.5, -9], dawn: [4, 37], ashen: [-30, 6.5], thorn: [0, -41], river: [29, 12.5], rusted: [-25, 38], moss: [-27, -29], mere: [39.5, 43.5],
 };
 
 export class WorldMap {
@@ -216,7 +217,10 @@ export class WorldMap {
       const up = j ? this.h0[i] : h, relief = Math.max(-0.28, Math.min(0.28, ((h - (i ? left : h)) + (h - up)) * -0.55));
       left = h; this.h0[i] = h;
       let r: number, g: number, b: number;
-      if (inRavine(x, z) && wd > 0) {
+      if (inLake(x, z)) {
+        const w = 0.94 + 0.1 * noise2(x * 0.7, z * 0.7), bank = Math.min(1, Math.min(-lakeDist(x, z), shapeDist(x, z)) / 1.4);
+        r = (200 - 110 * bank) * w; g = (232 - 40 * bank) * w; b = (236 - 14 * bank) * w;
+      } else if (inRavine(x, z) && wd > 0) {
         const bank = Math.min(1, Math.max(0, 2.6 - Math.abs(x - 15.1)) / 0.9), w = 0.94 + 0.1 * noise2(x * 1.2, z * 0.4);
         r = (206 - 108 * bank) * w; g = (226 - 46 * bank) * w; b = (222 - 18 * bank) * w;
       } else if (wd < 0 || shapeDist(x, z) < 0) {
@@ -246,7 +250,7 @@ export class WorldMap {
     for (let z = Z0; z < Z0 + SIZE; z += 2.5)
       for (let x = X0; x < X0 + SIZE; x += 2.5) {
         const tx = x + rnd() * 2, tz = z + rnd() * 2, r = 0.8 + rnd() * 0.5;
-        if (shapeDist(tx, tz) < 2.6 || Math.abs(tx - 15.1) < 4 || rnd() < 0.25) continue;
+        if (shapeDist(tx, tz) < 2.6 || Math.abs(tx - 15.1) < 4 || lakeDist(tx, tz) < 1.5 || rnd() < 0.25) continue;
         if (OLD_TOWN.buildings.some(([cx, cz, w, d]) => Math.abs(tx - cx) < w / 2 + 1.5 && Math.abs(tz - cz) < d / 2 + 1.5) || LANDMARK_CLEAR.some(([lx, lz, lr]) => Math.hypot(tx - lx, tz - lz) < lr)) continue;
         const P = PAINT[REGIONS.find((q) => q.inside(tx, tz))!.id], dead = Math.hypot(tx - DEAD_GROVE.x, tz - DEAD_GROVE.z) < DEAD_GROVE.r;
         const dot = (ox: number, oz: number, rr: number, k: number) => { g.fillStyle = `rgba(${P[3] * k | 0},${P[4] * k | 0},${P[5] * k | 0},.9)`; g.beginPath(); g.arc(tx + ox, tz + oz, rr, 0, 7); g.fill(); };
@@ -267,6 +271,10 @@ export class WorldMap {
       for (let i = 0; i <= 40; i++) { const a = (i / 40) * Math.PI * 2, r = 6.6 * k * (1 + 0.1 * Math.sin(a * 7) + 0.05 * Math.sin(a * 13)), q = k === 1 ? 0.7 : 0; g.lineTo(Math.cos(a) * r + q, Math.sin(a) * r + q); }
       g.fill();
     }
+    // Mirrormere: falls along the far shore, the rotunda, and drowned roofs.
+    g.strokeStyle = 'rgba(255,255,255,.85)'; g.lineWidth = 1.3; g.setLineDash([1.1, 0.7]); g.beginPath(); g.arc(LAKE.x, LAKE.z, LAKE.r + 0.3, -0.95, 2.2); g.stroke(); g.setLineDash([]);
+    g.strokeStyle = '#8a8470'; g.lineWidth = 0.7; g.beginPath(); g.arc(LAKE.x, LAKE.z, 5.2, 0, 7); g.stroke(); g.fillStyle = '#4fc3d8'; g.beginPath(); g.arc(LAKE.x, LAKE.z, 2.2, 0, 7); g.fill();
+    for (const [x, z, r, c] of [[29.5, 28, 1.7, 0], [41.5, 23, 1.9, 0], [45, 25.5, 1.3, 1], [50.5, 24.5, 1.5, 0], [52, 38.5, 2, 0], [47, 47.5, 1.7, 0], [34, 46.5, 1.9, 1], [27.5, 45, 1.5, 1]]) { g.fillStyle = c ? '#d9785f' : '#3f9c9a'; g.strokeStyle = '#4b5a58'; g.lineWidth = 0.25; g.beginPath(); g.arc(x, z, r, 0, 7); g.fill(); g.stroke(); }
     // Riverbend's stone ring and Thornspire's horns.
     g.strokeStyle = '#6d7670'; g.lineWidth = 1.1; g.beginPath(); g.moveTo(41, -8); g.lineTo(41, 8); g.stroke();
     g.fillStyle = '#3b3550';
@@ -362,7 +370,7 @@ export class WorldMap {
   }
 }
 
-const RING: Partial<Record<Icon, string>> = { stoneOn: '#63e6da', stone: '#9aa3b2', beacon: '#d3a2ff', beaconOn: '#8dffc8', view: '#ffd77a', nest: '#e0526e', relic: '#ffd36a', memory: '#e9dcc0' };
+const RING: Partial<Record<Icon, string>> = { stoneOn: '#63e6da', stone: '#9aa3b2', beacon: '#d3a2ff', beaconOn: '#8dffc8', view: '#ffd77a', bell: '#7fe6ff', nest: '#e0526e', relic: '#ffd36a', memory: '#e9dcc0' };
 /** Round map badge, centred on the origin: dark disc, coloured rim, white glyph. */
 function badge(g: CanvasRenderingContext2D, icon: Icon, r: number) {
   g.save();
@@ -377,6 +385,7 @@ function badge(g: CanvasRenderingContext2D, icon: Icon, r: number) {
   switch (icon) {
     case 'stone': case 'stoneOn': for (let i = 0; i < 8; i++) { const a = (i / 8) * Math.PI * 2 - Math.PI / 2, q = i % 2 ? 2.3 : i % 4 ? 5 : 8; g.lineTo(Math.cos(a) * q, Math.sin(a) * q); } g.closePath(); g.fill(); break;
     case 'beacon': case 'beaconOn': g.moveTo(0, -7); g.bezierCurveTo(6, -1, 5, 5.5, 0, 6); g.bezierCurveTo(-5, 5.5, -5, 1, -2.4, -1.6); g.bezierCurveTo(-1.6, 0, -0.6, -2.5, 0, -7); g.fill(); break;
+    case 'bell': g.moveTo(-6, 4); g.quadraticCurveTo(-4.2, -6.5, 0, -7); g.quadraticCurveTo(4.2, -6.5, 6, 4); g.closePath(); g.fill(); g.beginPath(); g.arc(0, 5.6, 1.7, 0, 7); g.fill(); break;
     case 'cave': g.moveTo(-6, 5); g.bezierCurveTo(-6, -8, 6, -8, 6, 5); g.lineTo(2.6, 5); g.bezierCurveTo(2.6, -1.5, -2.6, -1.5, -2.6, 5); g.closePath(); g.fill(); break;
     case 'village': g.moveTo(0, -6.5); g.lineTo(6.5, -0.5); g.lineTo(4.6, -0.5); g.lineTo(4.6, 5.5); g.lineTo(-4.6, 5.5); g.lineTo(-4.6, -0.5); g.lineTo(-6.5, -0.5); g.closePath(); g.fill(); break;
     case 'view': g.moveTo(-7, 0); g.quadraticCurveTo(0, -7.5, 7, 0); g.quadraticCurveTo(0, 7.5, -7, 0); g.stroke(); g.beginPath(); g.arc(0, 0, 2.2, 0, 7); g.fill(); break;

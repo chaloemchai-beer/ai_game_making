@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { type ShrineMap, shapeDist, arenaDist, groundHeight, pathAmount, fbm, noise2, RAVINE, DEAD_GROVE, FALL, inVista, inRuins , LANDMARK_CLEAR, inBuilding, ROOT_R } from './map';
+import { type ShrineMap, shapeDist, arenaDist, groundHeight, pathAmount, fbm, noise2, RAVINE, DEAD_GROVE, FALL, inVista, inRuins , LANDMARK_CLEAR, inBuilding, ROOT_R, lakeDist } from './map';
 
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
 const WORLD = 128, SEGS = 200;
@@ -523,6 +523,7 @@ export class Forest {
     const trees: THREE.Matrix4[] = [], bushes: THREE.Matrix4[] = [], ferns: THREE.Matrix4[] = [], rocks: THREE.Matrix4[] = [];
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), pos = new THREE.Vector3(), scl = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
     const put = (list: THREE.Matrix4[], x: number, z: number, s: number, sy = s, sink = 0) => {
+      if (lakeDist(x, z) < (list === trees || list === deadA || list === deadB ? 3.4 : 0.4)) return;
       if (inRuins(x, z, list === trees || list === deadA || list === deadB ? 2.6 : 0.2)) return; // no trees through the old town
       if (list === trees || list === deadA || list === deadB) for (const [lx, lz, lr] of LANDMARK_CLEAR) if (Math.hypot(x - lx, z - lz) < lr) return;
       q.setFromAxisAngle(up, Math.random() * Math.PI * 2);

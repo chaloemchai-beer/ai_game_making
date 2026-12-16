@@ -10,7 +10,7 @@ import { IDLE, READY, RUN, HURT, LUNGE, claws, leap, CRAWL_OUT, FALL_BACK, burst
 import { Hazards } from './hazards';
 
 export type Kind = 'slime' | 'wisp' | 'core';
-export type Zone = 'west' | 'north' | 'east' | 'hub' | 'roam' | 'boss';
+export type Zone = 'west' | 'north' | 'east' | 'hub' | 'roam' | 'boss' | 'mere';
 
 /** Slime attacks: seconds of wind-up (aim locked), of danger, and until it can act again. */
 interface SlimeMove { track: Track; wind: number; strike: number; end: number }

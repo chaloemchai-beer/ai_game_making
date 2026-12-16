@@ -4,7 +4,7 @@ import { fbm, noise2, RAVINE, FALL, DEAD_GROVE } from './map';
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
 
 /** Soft round puff, used for clouds, mist and spray. */
-function puffTexture() {
+export function puffTexture() {
   const c = document.createElement('canvas');
   c.width = c.height = 128;
   const g = c.getContext('2d')!;
@@ -25,7 +25,7 @@ function puffTexture() {
  * Camera-facing cards drawn in one call. Each instance matrix gives center and size;
  * cards drift sideways over time and fade with distance and the uAlpha uniform.
  */
-function cards(count: number, place: (i: number) => [number, number, number, number, number], tex: THREE.Texture, color: THREE.Color, additive = false) {
+export function cards(count: number, place: (i: number) => [number, number, number, number, number], tex: THREE.Texture, color: THREE.Color, additive = false) {
   const mat = new THREE.ShaderMaterial({
     uniforms: { uMap: { value: tex }, uColor: { value: color }, uAlpha: { value: 0 }, uTime: { value: 0 }, uDrift: { value: 1 } },
     vertexShader: /* glsl */ `

@@ -10,6 +10,7 @@ const MOODS: Record<RegionId, Mood> = {
   thorn: { dead: 0x546f98, live: 0x9fd0ff, near: 18, far: 105, sun: 0xdce8ff, power: 2.6, sky: 0xd2e4ff, air: 0xe6f2ff, drift: [-0.7, -0.3, 0.3], size: 0.04 },
   river: { dead: 0x558a92, live: 0xa8ecec, near: 18, far: 95, sun: 0xfff0d0, power: 2.8, sky: 0xd8fbf6, air: 0x9ffcf0, drift: [0, 0.22, 0.2], size: 0.045 },
   rusted: { dead: 0x9c7257, live: 0xf0d4a8, near: 14, far: 85, sun: 0xffbe80, power: 3, sky: 0xffe2c4, air: 0xe8bc8a, drift: [0.9, 0.02, 0.25], size: 0.035 },
+  mere: { dead: 0x7dbbd6, live: 0xb4e8ff, near: 26, far: 125, sun: 0xfff0d2, power: 2.7, sky: 0xc8e8fb, air: 0xcdf8ff, drift: [0.15, 0.3, 0.1], size: 0.05 },
   moss: { dead: 0x50705a, live: 0xa8d8a8, near: 8, far: 58, sun: 0xcdeabb, power: 1.9, sky: 0xd2eacb, air: 0xc8ff70, drift: [0.12, 0.08, 0.12], size: 0.07 },
 };
 
