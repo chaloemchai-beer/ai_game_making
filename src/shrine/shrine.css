@@ -30,7 +30,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
 #settings nav { display: flex; gap: 26px; border-bottom: 1px solid var(--rule); margin-bottom: 12px; overflow-x: auto; }
 #settings nav button { padding: 8px 0 10px; border: 0; border-bottom: 2px solid transparent; color: var(--ash); white-space: nowrap; } #settings nav button:hover { background: none; color: #fff; }
 #settings nav button.on { color: #fff; border-color: var(--bone); }
-.rows { overflow: auto; }
+.rows { overflow: hidden auto; padding: 0 12px; margin: 0 -12px; }
 .row { display: grid; grid-template-columns: 1fr minmax(230px, 46%); align-items: center; min-height: 52px; padding: 0 12px; margin: 0 -12px; }
 .row.on { background: rgba(236,230,216,.07); } .row label { font-size: 17px; }
 .val { display: flex; align-items: center; }
@@ -50,7 +50,7 @@ input[type=range]::-moz-range-track { height: 2px; background: linear-gradient(9
 #story::after { content: ''; position: absolute; inset: 0; background: linear-gradient(0deg, rgba(7,9,9,.94) 6%, rgba(7,9,9,.55) 26%, transparent 48%); pointer-events: none; }
 #story p { position: absolute; z-index: 1; left: 50%; bottom: 9vh; transform: translateX(-50%); width: min(820px, 84vw); min-height: 3.2em; margin: 0; text-align: center; font: 400 clamp(20px, 2vw, 30px)/1.6 var(--serif); color: var(--bone); text-wrap: balance; text-shadow: 0 1px 12px #000; opacity: 0; transition: opacity .9s; }
 #story p.on { opacity: 1; }
-#story .go { position: absolute; z-index: 1; right: 34px; bottom: 26px; font-size: 14px; color: var(--ash); }
+#story .go { position: absolute; z-index: 1; right: 34px; bottom: 26px; font-size: 14px; color: var(--ash); white-space: pre; }
 
 /* ---- in play ---- */
 #hud { padding: 0; font-family: var(--sans); }

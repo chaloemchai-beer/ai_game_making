@@ -559,7 +559,7 @@ export class Forest {
     };
     const riverClear = (x: number, pad: number) => Math.abs(x - RAVINE.cx) > RAVINE.half + pad;
     const half = OPEN + 12, IN = WORLD / 2 - 4;
-    const keepClear = (x: number, z: number) => CAMPS.some(([a, b]) => Math.hypot(x - a, z - b) < 12) || CHESTS.some(([a, b]) => Math.hypot(x - a, z - b) < 3.5) || [[-78, -14, 14], [-34, 82, 11], [66, -52, 10], [-34, -78, 11], [-22, -58, 4], [-62, 2, 4], [-16, 67, 4], [44, -20, 4]].some(([a, b, r]) => Math.hypot(x - a, z - b) < r);
+    const keepClear = (x: number, z: number) => CAMPS.some(([a, b]) => Math.hypot(x - a, z - b) < 12) || CHESTS.some(([a, b]) => Math.hypot(x - a, z - b) < 3.5) || [[-78, -14, 14], [-34, 82, 11], [66, -52, 10], [-34, -78, 11], [-30, -56, 5], [-62, 2, 4], [-16, 67, 4], [44, -20, 4]].some(([a, b, r]) => Math.hypot(x - a, z - b) < r);
     for (let x = -half; x < half; x += 3.4)
       for (let z = -half; z < half; z += 3.4) {
         const tx = x + rand(-1.3, 1.3), tz = z + rand(-1.3, 1.3), d = shapeDist(tx, tz);

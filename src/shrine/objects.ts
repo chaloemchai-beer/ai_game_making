@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { DarkTree } from './blighted';
+import { beamTime, softBeam } from './beam';
 import { SPOTS, type ShrineMap, groundHeight } from './map';
 import { stoneMaterial, stoneGeometry, NOISE_GLSL, useNoise } from './forest';
 
@@ -61,9 +62,9 @@ export class Shrine {
       crystal.scale.y = 1.6;
       crystal.position.set(x, 3.6, z);
       crystal.castShadow = true;
-      const beamMat = new THREE.MeshBasicMaterial({ color: 0xb070ff, transparent: true, opacity: 0.15, depthWrite: false, side: THREE.DoubleSide });
-      const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.5, 30, 10, 1, true), beamMat);
-      beam.position.set(x, 15, z);
+      const beamMat = softBeam(new THREE.MeshBasicMaterial({ color: 0xb070ff, transparent: true, opacity: 0.42, depthWrite: false, blending: THREE.AdditiveBlending }));
+      const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.95, 46, 20, 1, true), beamMat);
+      beam.position.set(x, 24, z);
       scene.add(pillar, crystal, beam);
       this.beacons.push({ zone, x, z, awake: false, crystal, mat, beam: beamMat });
     }
@@ -92,7 +93,7 @@ export class Shrine {
     for (const b of this.beacons) {
       b.awake = false;
       b.mat.color.setHex(0x6a6a8a); b.mat.emissive.setHex(0x302040);
-      b.beam.color.setHex(0xb070ff); b.beam.opacity = 0.15;
+      b.beam.color.setHex(0xb070ff); b.beam.opacity = 0.42;
     }
     for (const v of this.vines) this.scene.remove(v.obj);
     this.vines = [];
@@ -123,7 +124,7 @@ export class Shrine {
   awaken(b: Beacon) {
     b.awake = true;
     b.mat.color.setHex(0xbff8ff); b.mat.emissive.setHex(0x40e0ff);
-    b.beam.color.setHex(0x9ff0ff); b.beam.opacity = 0.35;
+    b.beam.color.setHex(0x9ff0ff); b.beam.opacity = 0.7;
   }
 
   /** Hits vines inside the slash fan. Returns how many were destroyed. */
@@ -194,6 +195,7 @@ export class Shrine {
       this.tree.group.scale.setScalar(1 + Math.sin(this.treeBloom * Math.PI) * 0.08 + this.treeBloom * 0.06);
     }
     this.tree.update(dt, time);
+    beamTime.value = time;
   }
 }
 

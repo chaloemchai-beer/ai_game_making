@@ -12,9 +12,18 @@ const DEFAULTS: Settings = {
   lang: navigator.language.startsWith('th') ? 'th' : 'en', quality: 1, scale: 1, auto: true, grass: 0.7, shadows: true, bloom: true,
   master: 0.8, music: 0.6, effects: 0.9, sens: 1, invert: false, shake: 1, assist: true, tutorial: true, fps: false, numbers: true, fullscreen: false,
 };
+/** A fair first guess from the graphics card: integrated chips start low, discrete ones higher. */
+export function guessQuality(gl: WebGLRenderingContext | WebGL2RenderingContext) {
+  if (stored) return;
+  const ext = gl.getExtension('WEBGL_debug_renderer_info'), name = String(ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : '');
+  const q = /Intel|UHD|Iris|Mali|Adreno|PowerVR|SwiftShader|Basic Render|Vega \d\b/i.test(name) ? 0 : /RTX|RX \d{4}|Apple M\d/i.test(name) ? 2 : 1;
+  settings.quality = q as 0 | 1 | 2;
+  Object.assign(settings, PRESET[q]);
+}
 /** What each quality step sets along with itself. */
 const PRESET: Partial<Settings>[] = [{ scale: 0.85, grass: 0.3, bloom: false }, { scale: 1, grass: 0.7, bloom: true }, { scale: 1, grass: 1, bloom: true }];
 
+const stored = (() => { try { return localStorage.getItem(KEY) !== null; } catch { return false; } })();
 export const settings: Settings = { ...DEFAULTS, ...(() => { try { return JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<Settings>; } catch { return {}; } })(), fullscreen: false };
 
 type K = keyof Settings;

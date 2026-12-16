@@ -10,7 +10,7 @@ import '@fontsource/sarabun/latin-600.css';
 import '@fontsource/sarabun/thai-600.css';
 import './shrine.css';
 import { onLang, tr } from './i18n';
-import { settings, SettingsScreen } from './settings';
+import { guessQuality, settings, SettingsScreen } from './settings';
 import { Story, OPENING, ENDING } from './story';
 import { Tutorial } from './tutorial';
 import * as THREE from 'three';
@@ -1263,6 +1263,7 @@ function updateCamera(dt: number) {
   if (Math.abs(camera.fov - fov) > 0.05) { camera.fov += (fov - camera.fov) * Math.min(1, dt * 5); camera.updateProjectionMatrix(); }
 }
 
+guessQuality(renderer.getContext());
 setScreen.init();
 requestAnimationFrame(() => requestAnimationFrame(() => { $('boot').classList.add('gone'); window.setTimeout(() => $('boot').remove(), 1000); }));
 let last = performance.now();

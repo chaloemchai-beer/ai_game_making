@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { stoneGeometry } from './forest';
+import { softBeam } from './beam';
 import { groundHeight, PROPS } from './map';
 
 /** Verdant Reach, the first continent: named regions, Seedstone waypoints, viewpoints and far landmarks.
@@ -40,8 +41,8 @@ export interface Viewpoint { name: string; x: number; z: number; yaw0: number; y
 
 /** [region, x, z, facing of the arrival spot]. Each sits at the edge of open ground, off the main paths. */
 const STONES: [RegionId, number, number, number][] = [
-  ['hollow', -6, 9.5, 0.4], ['dawn', -3, 28, 1.2], ['ashen', -20.5, -5, -2.2], ['thorn', 5, -20.5, -2.4],
-  ['river', 22.5, 5, 2.4], ['rusted', -21, 44.5, -2.2], ['moss', -28.2, -21.2, 1.6], ['mere', 32.2, 21.4, 1.1], ['frost', -22, -58, 2.6], ['weald', -62, 2, -1.6], ['downs', -16, 67, 0.3], ['march', 44, -20, 2.4],
+  ['hollow', -6, 9.5, 0.4], ['dawn', -4.6, 21.6, 1.1], ['ashen', -20.5, -5, -2.2], ['thorn', 5, -20.5, -2.4],
+  ['river', 22.5, 5, 2.4], ['rusted', -21, 44.5, -2.2], ['moss', -28.2, -21.2, 1.6], ['mere', 32.2, 21.4, 1.1], ['frost', -30, -56, 2.9], ['weald', -62, 2, -1.6], ['downs', -16, 67, 0.3], ['march', 44, -20, 2.4],
 ];
 /** [name, x, z, yaw at start, yaw at end, regions revealed]. Yaw 0 looks south (+z), PI looks north. */
 const VIEWS: [string, number, number, number, number, RegionId[]][] = [
@@ -76,8 +77,8 @@ export class World {
     g.fillStyle = grad; g.fillRect(0, 0, 4, 128);
     const fade = new THREE.CanvasTexture(c);
     const beamOpts = { transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, side: THREE.DoubleSide, alphaMap: fade } as const;
-    this.beam = new THREE.MeshBasicMaterial({ ...beamOpts, color: 0x58d8d0, opacity: 0.32 });
-    this.beamCore = new THREE.MeshBasicMaterial({ ...beamOpts, color: 0xdfffff, opacity: 0.4 });
+    this.beam = softBeam(new THREE.MeshBasicMaterial({ ...beamOpts, color: 0x58d8d0, opacity: 0.32 }));
+    this.beamCore = softBeam(new THREE.MeshBasicMaterial({ ...beamOpts, color: 0xdfffff, opacity: 0.4 }));
     this.runeMat = new THREE.MeshBasicMaterial({ color: 0x7ff6e6, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false });
 
     const stoneMat = new THREE.MeshLambertMaterial({ vertexColors: true, color: 0x9a948a });

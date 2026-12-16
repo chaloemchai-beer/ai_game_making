@@ -298,6 +298,24 @@ interface Sprout { x: number; y: number; z: number; rot: number; size: number; a
 
 const easeOutBack = (t: number) => 1 + 2.7 * Math.pow(t - 1, 3) + 1.7 * Math.pow(t - 1, 2);
 
+/** A small stand of wildflowers: three stems with five-petalled heads. Petals take the instance colour. */
+function flowerGeometry() {
+  const pos: number[] = [], col: number[] = [], nor: number[] = [], v = new THREE.Vector3(), q = new THREE.Quaternion(), e = new THREE.Euler();
+  const tri = (a: number[], c: [number, number, number]) => { pos.push(...a); for (let i = 0; i < 3; i++) { col.push(...c); nor.push(0, 1, 0); } };
+  for (const [sx, sz, h, s, lean] of [[0, 0, 0.42, 1, 0.2], [0.16, 0.09, 0.31, 0.8, -0.35], [-0.12, 0.14, 0.26, 0.7, 0.4]]) {
+    const tx = sx + lean * 0.12, tz = sz + 0.03, w = 0.008;
+    tri([sx - w, 0, sz, sx + w, 0, sz, tx, h, tz], [0.1, 0.22, 0.06]); tri([sx, 0, sz - w, sx, 0, sz + w, tx, h, tz], [0.1, 0.22, 0.06]);
+    tri([sx, h * 0.3, sz, sx + 0.09, h * 0.55, sz + 0.03, sx + 0.02, h * 0.42, sz + 0.02], [0.14, 0.3, 0.07]);
+    q.setFromEuler(e.set(lean, 0, lean * 0.6));
+    const P = (x: number, y: number, z: number) => { v.set(x * s, y * s, z * s).applyQuaternion(q); return [tx + v.x, h + v.y, tz + v.z]; };
+    for (let i = 0; i < 5; i++) { const a = (i / 5) * Math.PI * 2, c = Math.cos(a), n = Math.sin(a), c1 = Math.cos(a - 0.45), n1 = Math.sin(a - 0.45), c2 = Math.cos(a + 0.45), n2 = Math.sin(a + 0.45), base = P(0, 0, 0), l = P(c1 * 0.055, 0.022, n1 * 0.055), r = P(c2 * 0.055, 0.022, n2 * 0.055), t = P(c * 0.1, 0.018, n * 0.1); tri([...base, ...r, ...l], [0.75, 0.7, 0.7]); tri([...l, ...r, ...t], [1, 1, 1]); }
+    for (let i = 0; i < 4; i++) { const a = i * 1.571; tri([...P(Math.cos(a) * 0.018, 0.03, Math.sin(a) * 0.018), ...P(Math.cos(a + 1.571) * 0.018, 0.03, Math.sin(a + 1.571) * 0.018), ...P(0, 0.042, 0)], [0.9, 0.62, 0.12]); }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  return g;
+}
+
 /** Instanced vegetation: kind 0 = pine, 1 = round tree, 2 = flower. */
 class Sprouts {
   list: Sprout[] = [];
@@ -310,7 +328,7 @@ class Sprouts {
   private v = new THREE.Vector3();
   private s = new THREE.Vector3();
   private up = new THREE.Vector3(0, 1, 0);
-  private flowerColors = [0xff8fc8, 0xfff07a, 0xffffff, 0xb59cff].map((c) => new THREE.Color(c));
+  private flowerColors = [0xd9798f, 0xe8c65a, 0xf0ece0, 0x8f86c9].map((c) => new THREE.Color(c));
 
   constructor(scene: THREE.Scene, private cap = 500) {
     const mk = (geo: THREE.BufferGeometry, mat: THREE.Material) => {
@@ -329,7 +347,7 @@ class Sprouts {
     this.pine = mk(shrubGeometry([[0.95, 0.72, 12], [1.45, 0.52, 9], [1.9, 0.32, 6]]), leaves.mat);
     this.round = mk(shrubGeometry([[1.2, 0.8, 18], [1.55, 0.5, 8]]), leaves.mat);
     this.pine.customDepthMaterial = this.round.customDepthMaterial = leaves.depth;
-    this.flower = mk(new THREE.IcosahedronGeometry(0.15, 1).scale(1, 0.6, 1).translate(0, 0.25, 0), new THREE.MeshStandardMaterial({ roughness: 0.55, emissive: 0x332222 }));
+    this.flower = mk(flowerGeometry(), new THREE.MeshLambertMaterial({ side: THREE.DoubleSide, vertexColors: true }));
     this.flower.castShadow = false;
   }
 
@@ -337,7 +355,7 @@ class Sprouts {
     if (this.list.length >= this.cap) return;
     const sp: Sprout = {
       x: t.x + (Math.random() - 0.5) * 0.7, y: 0, z: t.z + (Math.random() - 0.5) * 0.7, rot: Math.random() * 6.28,
-      size: kind === 2 ? 0.8 + Math.random() * 0.6 : 0.7 + Math.random() * 0.6, age: 0, dying: false, kind, tile: t,
+      size: kind === 2 ? 1 + Math.random() * 0.7 : 0.7 + Math.random() * 0.6, age: 0, dying: false, kind, tile: t,
     };
     sp.y = groundHeight(sp.x, sp.z) - 0.05;
     t.sprout = sp;

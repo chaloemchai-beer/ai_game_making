@@ -300,10 +300,10 @@ export class Visuals {
     this.composer = new EffectComposer(renderer, this.target);
     this.renderPass = new RenderPass(scene, camera);
     this.composer.addPass(this.renderPass);
-    // Bloom is a soft glow, so it runs at half the render size (about a quarter of the cost).
+    // Bloom is a soft glow, so it runs at a third of the render size.
     const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth / 2, innerHeight / 2), 0.34, 0.62, 0.98);
     const bloomSize = bloom.setSize.bind(bloom);
-    bloom.setSize = (w: number, h: number) => bloomSize(Math.max(1, Math.round(w / 2)), Math.max(1, Math.round(h / 2)));
+    bloom.setSize = (w: number, h: number) => bloomSize(Math.max(1, Math.round(w / 3)), Math.max(1, Math.round(h / 3)));
     this.composer.addPass(bloom); this.bloom = bloom;
     this.composer.addPass(new OutputPass());
     this.grade = new ShaderPass(GradeShader);

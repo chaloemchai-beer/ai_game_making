@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { Knight } from './knight';
+import { surface } from './forest';
 
 /** Every monster attack that lands on the ground: a red decal that fills while it is coming, then one instant of
  *  danger. Also shockwaves (jump them), thorn eruptions and thrown boulders. All pooled. */
@@ -26,6 +27,18 @@ interface Rock { mesh: THREE.Mesh; from: THREE.Vector3; to: THREE.Vector3; t: nu
 const SHAPE = { circle: 0, sector: 1, line: 2 };
 const N_DECAL = 16, N_SPIKE = 70;
 
+/** A curved, ridged thorn, dark at the tip and caked with soil at the foot. */
+function thornGeometry() {
+  const g = new THREE.CylinderGeometry(0.012, 0.21, 2, 7, 9).translate(0, 0.95, 0), p = g.attributes.position, c = new Float32Array(p.count * 3);
+  for (let i = 0; i < p.count; i++) {
+    const y = p.getY(i), t = Math.max(0, y / 1.95), a = Math.atan2(p.getZ(i), p.getX(i)), k = 1 + 0.2 * Math.sin(a * 3 + y * 2.4) + 0.1 * Math.sin(y * 13);
+    p.setXYZ(i, p.getX(i) * k + t * t * 0.34, y, p.getZ(i) * k + Math.sin(t * 3) * 0.05);
+    const v = 0.1 + 0.07 * (1 - t);
+    c.set([v * 1.12, v * 0.9, v * 1.02], i * 3);
+  }
+  g.computeVertexNormals(); g.setAttribute('color', new THREE.BufferAttribute(c, 3)); g.deleteAttribute('uv');
+  return g;
+}
 const decalMat = () => new THREE.ShaderMaterial({
   transparent: true, depthWrite: false, side: THREE.DoubleSide,
   uniforms: { uS: { value: 0 }, uK: { value: 0 }, uHalf: { value: 1 }, uA: { value: 1 } },
@@ -70,7 +83,7 @@ export class Hazards {
       const mesh = new THREE.Mesh(ring, mat); mesh.visible = false; scene.add(mesh);
       this.waves.push({ x: 0, z: 0, r: -1, max: 1, done: true, hit: () => {}, mesh });
     }
-    this.spikes = new THREE.InstancedMesh(new THREE.ConeGeometry(0.2, 1.9, 5).translate(0, 0.95, 0), new THREE.MeshStandardMaterial({ color: 0x2a2030, roughness: 0.5, emissive: 0x4a1060, emissiveIntensity: 0.6, flatShading: true }), N_SPIKE);
+    this.spikes = new THREE.InstancedMesh(thornGeometry(), surface('bark'), N_SPIKE);
     this.spikes.castShadow = true; this.spikes.frustumCulled = false; this.spikes.visible = false;
     scene.add(this.spikes);
     const rg = new THREE.IcosahedronGeometry(0.75, 1), p = rg.attributes.position;

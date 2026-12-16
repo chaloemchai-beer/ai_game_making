@@ -37,10 +37,9 @@ const SPARK_FRAG = /* glsl */ `
     float d2 = dot(p, p);
     float core = exp(-d2 * 18.0);
     float halo = exp(-d2 * 4.0) * 0.45;
-    float star = (max(0.0, 1.0 - abs(p.y) * 9.0) + max(0.0, 1.0 - abs(p.x) * 9.0)) * max(0.0, 1.0 - sqrt(d2));
     float tw = 0.65 + 0.35 * sin(uTime * 18.0 + vSeed * 40.0);
     float fade = smoothstep(0.0, 0.25, vLife) * smoothstep(1.0, 0.85, vLife);
-    float i = (core + halo + star * 0.9 * tw) * fade;
+    float i = (core * (0.6 + 0.4 * tw) + halo * 0.5) * fade;
     if (i < 0.01) discard;
     gl_FragColor = vec4(mix(uColor, vec3(1.0), clamp(core * 1.2, 0.0, 1.0)) * i, 1.0);
   }`;
@@ -147,26 +146,26 @@ export class Sparkles {
 const RING_FRAG = /* glsl */ `
   uniform vec3 uColor; uniform float uK, uOp;
   varying vec2 vUv;
+  float h(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+  float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
   void main() {
+    // A pressure front: one ragged bright lip, air and grit dragged in behind it.
     vec2 p = vUv * 2.0 - 1.0;
-    float r = length(p), ang = atan(p.y, p.x);
-    float w = mix(0.22, 0.05, uK);
-    float band = exp(-pow((r - 0.92) / w, 2.0));
-    float rune = exp(-pow((r - 0.62) / 0.025, 2.0)) * (0.55 + 0.45 * step(0.5, fract(ang * 3.82 + uK * 2.0))) * (1.0 - uK);
-    float spokes = pow(abs(sin(ang * 9.0 + uK * 4.0)), 24.0) * smoothstep(0.45, 0.9, r) * smoothstep(1.0, 0.9, r);
-    float fill = smoothstep(1.0, 0.2, r) * 0.16 * (1.0 - uK);
-    float i = (band + rune * 0.7 + spokes * 0.6 + fill) * uOp;
+    float r = length(p), a = atan(p.y, p.x), q = n(vec2(a * 5.0, uK * 2.0)) * 0.6 + n(vec2(a * 17.0, r * 6.0 - uK * 4.0)) * 0.4;
+    float lip = 0.95 - 0.06 * q, front = smoothstep(0.035 + 0.03 * (1.0 - uK), 0.0, abs(r - lip));
+    float wake = smoothstep(lip - 0.5, lip, r) * step(r, lip) * smoothstep(0.35, 0.8, n(vec2(a * 22.0, r * 3.0 + uK * 2.0)) * 0.6 + q * 0.5);
+    float i = (front * 0.8 + wake * 0.34) * uOp * (1.0 - uK * 0.5);
     if (i < 0.01) discard;
-    gl_FragColor = vec4(mix(uColor, vec3(1.0), band * band * 0.6) * i, 1.0);
+    gl_FragColor = vec4(mix(uColor, vec3(1.0), front * 0.35) * i, 1.0);
   }`;
 const PILLAR_FRAG = /* glsl */ `
   uniform vec3 uColor; uniform float uK, uOp;
   varying vec2 vUv;
   void main() {
     float h = vUv.y;
-    float streak = 0.6 + 0.4 * pow(abs(sin(vUv.x * 40.0 + h * 3.0 - uK * 8.0)), 6.0);
-    float i = (1.0 - h) * (1.0 - h) * smoothstep(0.0, 0.08, h) * streak * uOp;
-    gl_FragColor = vec4(mix(uColor, vec3(1.0), 0.35) * i, 1.0);
+    float streak = 0.35 + 0.5 * pow(abs(sin(vUv.x * 18.0 + h * 2.0)), 3.0) * smoothstep(0.0, 0.4, h + uK);
+    float i = (1.0 - h) * (1.0 - h) * smoothstep(0.0, 0.08, h) * streak * uOp * 0.55;
+    gl_FragColor = vec4(mix(uColor, vec3(1.0), 0.2) * i, 1.0);
   }`;
 const UV_VERT = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }';
 
@@ -178,12 +177,12 @@ function flareTexture() {
   c.width = c.height = 128;
   const g = c.getContext('2d')!;
   const grad = g.createRadialGradient(64, 64, 0, 64, 64, 64);
-  grad.addColorStop(0, 'rgba(255,255,255,1)'); grad.addColorStop(0.15, 'rgba(255,255,255,0.8)'); grad.addColorStop(0.45, 'rgba(255,255,255,0.12)'); grad.addColorStop(1, 'rgba(255,255,255,0)');
+  grad.addColorStop(0, 'rgba(255,255,255,1)'); grad.addColorStop(0.15, 'rgba(255,255,255,0.8)'); grad.addColorStop(0.45, 'rgba(255,255,255,0.1)'); grad.addColorStop(1, 'rgba(255,255,255,0)');
   g.fillStyle = grad; g.fillRect(0, 0, 128, 128);
   g.translate(64, 64);
   for (let i = 0; i < 4; i++) { // long and short star rays
     g.rotate(Math.PI / 4);
-    const len = i % 2 ? 34 : 62, ray = g.createLinearGradient(0, 0, len, 0);
+    const len = i % 2 ? 0.01 : 40, ray = g.createLinearGradient(0, 0, len, 0);
     ray.addColorStop(0, 'rgba(255,255,255,0.95)'); ray.addColorStop(1, 'rgba(255,255,255,0)');
     g.fillStyle = ray;
     g.beginPath(); g.moveTo(-len, 0); g.lineTo(0, -3); g.lineTo(len, 0); g.lineTo(0, 3); g.closePath(); g.fill();
@@ -263,7 +262,7 @@ export class Effects {
     y += this.impact.ground(x, z);
     f.s.position.set(x, y, z);
     f.m.color.setHex(color);
-    f.t = 0; f.size = big ? 2.6 : 1.6; f.rot = Math.random() * Math.PI; f.s.visible = true;
+    f.t = 0; f.size = big ? 1.9 : 1.15; f.rot = Math.random() * Math.PI; f.s.visible = true;
     this.sparks.burst(x, y, z, big ? 8 : 4, big ? 6 : 4);
   }
 
