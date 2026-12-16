@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { type ShrineMap, shapeDist, arenaDist, groundHeight, pathAmount, fbm, noise2, RAVINE, DEAD_GROVE, FALL, inVista, inRuins , LANDMARK_CLEAR, inBuilding, ROOT_R, lakeDist } from './map';
+import { type ShrineMap, shapeDist, arenaDist, groundHeight, pathAmount, fbm, noise2, RAVINE, DEAD_GROVE, FALL, inVista, inRuins , LANDMARK_CLEAR, inBuilding, ROOT_R, lakeDist, PROPS } from './map';
 
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
 const WORLD = 128, SEGS = 200;
@@ -575,7 +575,8 @@ export class Forest {
     };
     const trunkH = 9;
     const allTrunks = [...trees, ...deadA, ...deadB];
-    this.trunks = new Float32Array(allTrunks.length * 3 + 3);
+    this.trunks = new Float32Array(allTrunks.length * 3 + 9);
+    this.trunks.set([3.5, 31.7, 2.9, 5, 34, 4], allTrunks.length * 3 + 3); // the cave mouth's hillside
     this.trunks.set([0, 0, ROOT_R - 0.6], allTrunks.length * 3); // the Ancient Tree
     allTrunks.forEach((mm, i) => this.trunks.set([mm.elements[12], mm.elements[14], (i < trees.length ? 1.1 : 0.8) * Math.hypot(mm.elements[0], mm.elements[2])], i * 3));
     const trunkGeo = trunkGeometry(trunkH);
@@ -645,6 +646,10 @@ export class Forest {
       if (along <= 0 || along > dist + tr[i + 2]) continue;
       const side = Math.abs(ox * dz - oz * dx);
       if (side < tr[i + 2] + 0.35) dist = Math.min(dist, along - tr[i + 2] - 0.35);
+    }
+    for (const p of PROPS) { // pillars, Seedstones, columns
+      const ox = p.x - fx, oz = p.z - fz, along = ox * dx + oz * dz;
+      if (along > 0.6 && along < dist + p.r && Math.abs(ox * dz - oz * dx) < p.r + 0.1) dist = Math.min(dist, along - p.r - 0.2);
     }
     for (let s = 1.4; s < dist; s += 0.4) if (inBuilding(fx + dx * s, fz + dz * s, 0.3)) { dist = s - 0.4; break; }
     return Math.max(1.4, dist);

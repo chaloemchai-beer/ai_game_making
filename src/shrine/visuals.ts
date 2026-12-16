@@ -195,11 +195,16 @@ class Ambience {
 
 /** Grade + vignette: desaturated violet while blighted, warm and rich once restored. */
 const GradeShader = {
-  uniforms: { tDiffuse: { value: null }, uRestore: { value: 0 } },
+  uniforms: { tDiffuse: { value: null }, uRestore: { value: 0 }, uKick: { value: 0 } },
   vertexShader: `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-  fragmentShader: `uniform sampler2D tDiffuse; uniform float uRestore; varying vec2 vUv;
+  fragmentShader: `uniform sampler2D tDiffuse; uniform float uRestore, uKick; varying vec2 vUv;
     void main() {
-      vec3 c = texture2D(tDiffuse, vUv).rgb;
+      vec3 c;
+      if (uKick > 0.004) { // radial smear and colour split, strongest at the rim
+        vec2 o = (vUv - 0.5) * uKick * 0.07; c = vec3(0.0);
+        for (int i = 0; i < 6; i++) { float k = float(i) / 5.0; c.r += texture2D(tDiffuse, vUv - o * (k + 0.16)).r; c.g += texture2D(tDiffuse, vUv - o * k).g; c.b += texture2D(tDiffuse, vUv - o * (k - 0.16)).b; }
+        c /= 6.0;
+      } else c = texture2D(tDiffuse, vUv).rgb;
       float l = dot(c, vec3(0.299, 0.587, 0.114));
       vec3 blight = mix(vec3(l), c, 0.92) * vec3(1.02, 0.97, 1.04);
       vec3 warm = mix(vec3(l), c, 1.15) * vec3(1.04, 1.01, 0.94);
@@ -286,6 +291,9 @@ export class Visuals {
     this.applyRatio(this.ratio);
   }
 
+  /** Punches the lens (0..1); it settles in about a quarter second. */
+  kick(k: number) { const u = this.grade.uniforms.uKick; u.value = Math.max(u.value, k); }
+
   /** Render another scene (a zone such as the cave), or null for the shrine world. */
   setScene(s: THREE.Scene | null) { this.renderPass.scene = s ?? this.scene; }
 
@@ -316,6 +324,7 @@ export class Visuals {
 
   /** Drops the render resolution quickly when frames run slow, and raises it again slowly when there is headroom. */
   private adaptResolution(dt: number) {
+    const k = this.grade.uniforms.uKick; k.value = k.value < 0.004 ? 0 : k.value * Math.exp(-dt * 9);
     if ((this.warmup -= dt) > 0 || dt > 0.25) return; // ignore tab switches and load hitches
     this.slow = dt > 1 / 50 ? this.slow + dt : Math.max(0, this.slow - dt);
     this.fast = dt < 1 / 70 ? this.fast + dt : 0;

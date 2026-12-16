@@ -17,6 +17,18 @@ interface Key { arm: V3; fore: V3; sword: V3; twist: number; lean: number }
 /** Charging the sword wave: blade drawn low behind her right side, shield thrust forward. */
 const CHARGE: Key = { arm: [0.85, -0.35, -0.4], fore: [0.75, -0.5, -0.45], sword: [0.45, -0.5, -0.8], twist: 0.7, lean: 0.12 };
 const EASE = { in: (x: number) => x * x * x, out: (x: number) => 1 - (1 - x) ** 3, io: (x: number) => x * x * (3 - 2 * x) };
+/** Human gait, one cycle from mid-stance (thigh and knee flexion in radians, 8 samples, periodic). */
+const GAIT = {
+  walkT: [0.08, -0.16, -0.36, -0.26, 0.2, 0.5, 0.48, 0.34], walkK: [0.16, 0.12, 0.2, 0.75, 1.05, 0.72, 0.18, 0.12],
+  runT: [0.12, -0.28, -0.6, -0.42, 0.3, 0.92, 0.98, 0.6], runK: [0.68, 0.46, 0.36, 1.15, 2.0, 1.75, 0.95, 0.48],
+};
+/** Smooth periodic lookup; `p` in cycles. */
+const curve = (a: number[], p: number) => {
+  const x = (p - Math.floor(p)) * 8, i = Math.floor(x), f = x - i, g = (k: number) => a[(i + k + 8) % 8], p0 = g(-1), p1 = g(0), p2 = g(1), p3 = g(2);
+  return p1 + 0.5 * f * (p2 - p0 + f * (2 * p0 - 5 * p1 + 4 * p2 - p3 + f * (3 * (p1 - p2) + p3 - p0)));
+};
+/** Follow-through: natural frequency (Hz) and damping of each limb's spring. Hands trail the body, legs are tight. */
+const SPRING: Record<string, [number, number]> = { Spine: [7, 0.75], Spine2: [6, 0.7], Neck: [5, 0.75], LeftArm: [5.5, 0.6], LeftForeArm: [4.6, 0.55], RightArm: [6.5, 0.7], RightForeArm: [6, 0.65], sword: [7, 0.6] };
 const HIP = 0.92; // m, pivot for leaning and somersaults
 /** Fraction of an attack where the blade crosses the middle of its swing (when the hit lands). */
 export const attackPhases = (attack: number): [number, number] => { const a = MOVES[attack]; return a ? [a.wind, a.hit] : [0, 0]; };
@@ -38,6 +50,10 @@ export class WrenPose {
   /** Feet: ankle and toe bones with their standing heights, for pinning the lower foot to the ground. */
   private feet: { bone: THREE.Object3D; y: number }[] = [];
   private ground = 0; private plant = 1; private bank = 0; private squat = 0; private flinch = 0;
+  private vel: Record<string, THREE.Vector3> = {}; private sm: Record<string, THREE.Vector3> = {};
+  private accel = 0; private lastSpeed = 0; private alertW = 0; private headYaw = 0; private fidget = 4; private fidT = -1;
+  /** Enemies near: she stands ready. `gaze` is the bearing of the nearest one relative to her facing, or null. */
+  alert = false; gaze: number | null = null;
   /** True on the frame a running or walking foot lands. */
   footfall = false; private lastHalf = 0;
   private pv = new THREE.Vector3();
@@ -104,23 +120,27 @@ export class WrenPose {
     this.phase += dt * Math.PI * Math.max(0.6, this.speed / (STEP + (RUN_STEP - STEP) * R));
     this.squat *= Math.exp(-dt * 7); this.flinch *= Math.exp(-dt * 6);
     this.bank += (Math.max(-0.3, Math.min(0.3, -turn * 0.045 * Math.min(1, this.speed / 6))) - this.bank) * Math.min(1, dt * 7);
+    this.accel += ((this.speed - this.lastSpeed) / Math.max(dt, 0.004) - this.accel) * Math.min(1, dt * 9); this.lastSpeed = this.speed;
+    this.alertW += ((this.alert ? 1 : 0) - this.alertW) * Math.min(1, dt * 5);
     const half = Math.floor(this.phase / Math.PI + 0.5);
     this.footfall = half !== this.lastHalf && this.walkW > 0.5 && !attack;
     this.lastHalf = half;
     if (this.weight < 0.01) { this.model.position.set(0, this.baseY, 0); this.model.rotation.set(0, 0, 0); this.ground = 0; return; }
 
     const s = this.side, P = this.P, w = this.walkW, br = Math.sin(t * 2.1);
-    const A = (Math.min(0.55, 0.22 + this.speed * 0.08) * (1 - R) + 0.78 * R) * w; // hip swing, wider when running
+    const A = (Math.min(0.55, 0.22 + this.speed * 0.08) * (1 - R) + 0.78 * R) * w; // arm swing, wider when running
+    const gk = Math.min(1.1, 0.55 + this.speed * 0.13) * (1 - R) + R, push = Math.max(-0.16, Math.min(0.16, this.accel * 0.012)) * (1 - this.atkW); // leans into a start, back into a stop
     const set = (n: string, x: number, y: number, z: number) => P[n].set(x, y, z);
     const calm = 1 - w, shift = Math.sin(t * 0.55) * calm, look = Math.sin(t * 0.37) * Math.sin(t * 0.83) * calm; // idle: weight rolls from hip to hip, eyes wander
     const hip = Math.sin(this.phase) * w, fl = this.flinch, sq = this.squat;
-    set('Spine', -0.05 * shift - 0.05 * hip * (1 - R), 1, 0.05 + 0.014 * br + 0.08 * w + 0.14 * R - 0.35 * fl + 0.45 * sq); // lean into the run
+    set('Spine', -0.05 * shift - 0.05 * hip * (1 - R), 1, 0.05 + 0.014 * br + 0.08 * w + 0.16 * R - 0.35 * fl + 0.45 * sq + push + 0.1 * this.alertW * calm); // lean into the run
     set('Spine2', 0.05 * shift, 1, 0.03 + 0.022 * br + 0.04 * w + 0.06 * R - 0.2 * fl);
     set('Neck', 0.16 * look, 1, -0.02 - 0.08 * w - 0.2 * R + 0.35 * fl - 0.3 * sq); // eyes stay level
     for (const [n, sg, ph] of [['Left', 1, 0], ['Right', -1, Math.PI]] as const) {
       const sp = Math.sin(this.phase + ph), cp = Math.cos(this.phase + ph);
-      const th = A * sp;                                         // thigh forward angle
-      const knee = 0.06 + w * (0.12 + (1.05 + 0.9 * R) * Math.pow(Math.max(0, cp), 1.5) * (A + 0.15)) + 0.18 * R; // bends while the leg swings forward; runners stay flexed
+      const cyc = (this.phase + ph) / (Math.PI * 2) + 0.5;      // 0 = mid-stance
+      const th = w * gk * (curve(GAIT.walkT, cyc) * (1 - R) + curve(GAIT.runT, cyc) * R);
+      const knee = 0.06 + w * gk * (curve(GAIT.walkK, cyc) * (1 - R) + curve(GAIT.runK, cyc) * R);
       const stand = n === 'Right' ? 0.03 : -0.01;                // idle: weight slightly on one leg
       const bend = 0.85 * sq; // landing: both knees fold
       set(`${n}UpLeg`, s * (sg * (0.09 + 0.06 * calm) - 0.05 * shift), -Math.cos(th + bend), Math.sin(th + bend) + stand * (1 - w));
@@ -141,7 +161,30 @@ export class WrenPose {
         this.swordAim.set(-s * (0.25 + 0.15 * R), -0.55 - 0.15 * R, (0.8 + sw * 0.5) * (1 - R) - 0.75 * R).normalize();
       }
     }
-    let twist = 0;
+    // Shoulders turn against the hips; ready stance when something hunts her.
+    let twist = -Math.sin(this.phase) * w * (0.15 + 0.2 * R) * s;
+    const rw = this.alertW * (1 - this.atkW) * (1 - 0.65 * w) * (1 - R);
+    if (rw > 0.01) {
+      const b2 = Math.sin(t * 3.1) * 0.03, rdy = (n: string, x: number, y: number, z: number, k = rw) => P[n].lerp(this.ka.set(x * s, y, z).normalize(), k);
+      rdy('RightArm', -0.5, -0.75, 0.3 + b2); rdy('RightForeArm', -0.25, 0.1 + b2, 1); this.swordAim.lerp(this.ka.set(0.15 * s, 0.75 + b2, 0.75).normalize(), rw).normalize();
+      rdy('LeftArm', 0.35, -0.55, 0.75 + b2); rdy('LeftForeArm', -0.35, 0.3, 0.95);
+      const lw = rw * (1 - w);
+      rdy('LeftUpLeg', 0.2, -0.85, 0.5, lw); rdy('LeftLeg', 0.08, -1, -0.12, lw); rdy('RightUpLeg', -0.26, -0.92, -0.06, lw); rdy('RightLeg', -0.1, -0.85, -0.5, lw);
+      twist -= 0.25 * s * rw;
+    }
+    // Left alone a while, she rolls her wrist and twirls the blade.
+    if (this.alert || w > 0.05 || attack || charge > 0) { this.fidget = 5; this.fidT = -1; }
+    else if (this.fidT < 0 && (this.fidget -= dt) < 0) this.fidT = 0;
+    if (this.fidT >= 0) {
+      this.fidT += dt;
+      const f = this.fidT / 1.7, k = Math.sin(Math.min(1, f) * Math.PI) ** 0.6, a = Math.min(1, Math.max(0, (f - 0.18) / 0.6)) * Math.PI * 4;
+      if (f >= 1) { this.fidT = -1; this.fidget = 7 + Math.random() * 6; }
+      else {
+        P.RightArm.lerp(this.ka.set(-0.55 * s, -0.7, 0.55).normalize(), k); P.RightForeArm.lerp(this.ka.set(-0.35 * s, 0.05, 1).normalize(), k);
+        this.swordAim.lerp(this.ka.set(-0.25 * s, Math.cos(a + 2.4), Math.sin(a + 2.4)).normalize(), k).normalize();
+        P.Neck.lerp(this.ka.set(-0.22 * s, 1, 0.16).normalize(), k);
+      }
+    }
     const cw = this.chW * (1 - this.atkW);
     if (cw > 0.001) {
       // Sword-wave charge: wound up to the right, shield forward, a faint tremble as power builds.
@@ -191,9 +234,21 @@ export class WrenPose {
       const wrap = (x: number) => Math.atan2(Math.sin(x), Math.cos(x)); // a finished turn is no turn, so fading out never unwinds it
       spin = wrap(num('spin')) * R * aw; pitch = wrap(num('pitch')) * aw; hop = num('hop') * aw;
     }
+    // Overlapping action: every upper-body limb chases its pose on a spring, so it drags, overshoots and settles.
+    const ds = Math.min(dt, 1 / 30);
+    for (const n in SPRING) {
+      const want = n === 'sword' ? this.swordAim : P[n].normalize(), x = (this.sm[n] ??= want.clone()), v = (this.vel[n] ??= new THREE.Vector3());
+      const [hz, z] = SPRING[n], o = hz * Math.PI * 2 * (attack ? 1.75 : 1);
+      for (let i = 0; i < 2; i++) { v.addScaledVector(this.ka.copy(want).sub(x).multiplyScalar(o * o), ds / 2).multiplyScalar(1 / (1 + 2 * z * o * ds / 2)); x.addScaledVector(v, ds / 2); }
+      if (!(x.lengthSq() > 0.05)) { x.copy(want); v.set(0, 0, 0); }
+      want.copy(x).normalize();
+    }
+    // Eyes on the nearest threat.
+    const gz = this.gaze !== null && !attack ? Math.max(-0.95, Math.min(0.95, this.gaze)) : 0;
+    this.headYaw += (gz - this.headYaw) * Math.min(1, dt * 6);
     // Whole body: spins, somersaults, banking into turns, all about the hips.
     const m = this.model, we = this.weight;
-    m.rotation.set((pitch + 0.1 * R * (1 - aw)) * we, (spin + 0.07 * hip * (1 - aw)) * we, (this.bank + 0.02 * hip * (1 - aw)) * we, 'YXZ');
+    m.rotation.set((pitch + (0.1 * R + push * 0.6) * (1 - aw)) * we, (spin + (0.07 + 0.09 * R) * hip * s * (1 - aw)) * we, (this.bank + 0.02 * hip * (1 - aw)) * we, 'YXZ');
     this.pv.set(0, HIP, 0).applyEuler(m.rotation);
     const float = R * 0.07 * Math.abs(Math.sin(this.phase)) * (1 - aw); // brief float between strides
     this.plant = attack === 4 ? 0 : plant;
@@ -213,6 +268,11 @@ export class WrenPose {
         // Turn the chest about the vertical, split over two spine bones.
         const pq = this.qc.copy(L.bone.parent!.getWorldQuaternion(this.qd)).premultiply(modelInv);
         const mq = this.qd.copy(pq).multiply(L.bone.quaternion).premultiply(this.qb.setFromAxisAngle(this.up, twist * (n === 'Spine' ? 0.4 : 0.6)));
+        L.bone.quaternion.copy(pq.invert().multiply(mq));
+      }
+      if (n === 'Neck' && Math.abs(this.headYaw) > 0.01) {
+        const pq = this.qc.copy(L.bone.parent!.getWorldQuaternion(this.qd)).premultiply(modelInv);
+        const mq = this.qd.copy(pq).multiply(L.bone.quaternion).premultiply(this.qb.setFromAxisAngle(this.up, this.headYaw * this.weight));
         L.bone.quaternion.copy(pq.invert().multiply(mq));
       }
       L.bone.updateMatrixWorld(true);

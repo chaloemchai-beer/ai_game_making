@@ -6,6 +6,7 @@ import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.j
 import type { Ground } from './map';
 import { slide } from './collide';
 import { ULT } from './wrenmoves';
+import { COMBAT } from './combatconfig';
 
 const std = (color: number, extra: THREE.MeshStandardMaterialParameters = {}) => new THREE.MeshStandardMaterial({ color, flatShading: true, ...extra });
 
@@ -169,7 +170,8 @@ export class Knight {
     this.slashT = this.strikeT + 0.08; // facing locks and steps slow until the blade connects
     this.comboT = this.slashCd + 0.5;
     this.queued = false;
-    if (step === 3) { this.kbx += this.dirX * 4; this.kbz += this.dirZ * 4; } // finisher step-in
+    const drive = step === 3 ? COMBAT.finisherDrive : COMBAT.stepDrive; // every cut steps in behind the blade
+    this.kbx += this.dirX * drive; this.kbz += this.dirZ * drive;
     this.play(['Slash', 'Slash2', 'Slash3'][step - 1], 0.06);
     return step;
   }

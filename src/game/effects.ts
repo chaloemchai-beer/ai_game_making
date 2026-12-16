@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { Impact } from './impact';
 
 /*
  * Anime-fantasy effects, all pooled and built once (no per-frame allocation):
@@ -45,15 +46,18 @@ const SPARK_FRAG = /* glsl */ `
   }`;
 
 const SMOKE_FRAG = /* glsl */ `
+  float sh(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+  float sn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(sh(i), sh(i + vec2(1, 0)), f.x), mix(sh(i + vec2(0, 1)), sh(i + vec2(1, 1)), f.x), f.y); }
+  float sfb(vec2 p){ return sn(p) * 0.6 + sn(p * 2.3 + 5.1) * 0.4; }
   uniform vec3 uColor; uniform float uTime;
   varying float vLife; varying float vSeed;
   void main() {
     vec2 p = gl_PointCoord * 2.0 - 1.0;
-    float ang = atan(p.y, p.x);
-    float r = length(p) * (1.0 + 0.12 * sin(ang * 5.0 + vSeed * 20.0 + uTime * 2.0));
-    float a = pow(max(0.0, 1.0 - r), 1.6) * smoothstep(0.0, 0.5, vLife) * smoothstep(1.0, 0.8, vLife) * 0.55;
+    float n = sfb(p * 2.0 + vSeed * 37.0 + vec2(0.0, uTime * 0.35));
+    float r = length(p) + (n - 0.5) * 0.85;
+    float a = smoothstep(1.0, 0.2, r) * smoothstep(0.0, 0.3, n + vLife * 0.9 - 0.45) * smoothstep(0.0, 0.35, vLife) * smoothstep(1.0, 0.85, vLife) * 0.5;
     if (a < 0.01) discard;
-    vec3 c = uColor * (0.75 + 0.5 * (1.0 - r)) + vec3(0.22, 0.08, 0.3) * pow(max(0.0, 1.0 - r * 1.6), 2.0) * vLife;
+    vec3 c = uColor * (0.5 + 0.9 * n - 0.25 * p.y) + vec3(0.22, 0.08, 0.3) * pow(max(0.0, 1.0 - r * 1.6), 2.0) * vLife;
     gl_FragColor = vec4(c, a);
   }`;
 
@@ -188,6 +192,8 @@ function flareTexture() {
 /** Shockwave rings, light pillars and hit flares, all pooled. */
 export class Effects {
   private root = new THREE.Group();
+  /** Sparks, stone, dust, cracks and cut lines. */
+  readonly impact = new Impact();
   private rings: Fx[] = [];
   private pillars: Fx[] = [];
   private flares: { s: THREE.Sprite; m: THREE.SpriteMaterial; t: number; size: number; rot: number }[] = [];
@@ -196,6 +202,7 @@ export class Effects {
 
   constructor(scene: THREE.Scene) {
     scene.add(this.root);
+    this.root.add(this.impact.root);
     const ringGeo = new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2);
     const pillarGeo = new THREE.CylinderGeometry(1, 1, 1, 32, 1, true).translate(0, 0.5, 0);
     const mk = (geo: THREE.BufferGeometry, frag: string, list: Fx[], count: number, side: THREE.Side) => {
@@ -242,13 +249,16 @@ export class Effects {
   }
 
   /** Impact flare and sparks where a blade connects. `big` for finishers and kills. */
-  hit(x: number, y: number, z: number, color = 0xfff1b0, big = false) {
+  hit(x: number, y: number, z: number, color = 0xfff1b0, big = false, dx = 0, dz = 0) {
+    this.impact.spray(x, y, z, dx, dz, big ? 34 : 16, big ? 13 : 9, 0xff9a3a);
+    this.impact.cut(x, y, z, big ? 5.2 : 3.4, (Math.random() - 0.5) * 1.6 + (big ? 1.2 : 0.4), color);
+    if (big) this.impact.billow(x, z, 5, 0.8, 0x9a8c7c, 0.8, 0.35);
     const f = this.flares[this.flareNext];
     this.flareNext = (this.flareNext + 1) % this.flares.length;
     f.s.position.set(x, y, z);
     f.m.color.setHex(color);
-    f.t = 0; f.size = big ? 3.4 : 2.2; f.rot = Math.random() * Math.PI; f.s.visible = true;
-    this.sparks.burst(x, y, z, big ? 16 : 8, big ? 7 : 5);
+    f.t = 0; f.size = big ? 2.6 : 1.6; f.rot = Math.random() * Math.PI; f.s.visible = true;
+    this.sparks.burst(x, y, z, big ? 8 : 4, big ? 6 : 4);
   }
 
   update(dt: number) {
@@ -278,9 +288,11 @@ export class Effects {
       f.m.opacity = 1 - k * k;
     }
     this.sparks.update(dt);
+    this.impact.update(dt);
   }
 
   clear() {
+    this.impact.clear();
     for (const g of [...this.rings, ...this.pillars]) g.mesh.visible = false;
     for (const f of this.flares) f.s.visible = false;
     this.sparks.clear();

@@ -28,6 +28,7 @@ import { Mirrormere } from './mirrormere';
 import { Ultimate, ULT_RANGE } from './ultimate';
 import { ULT } from './wrenmoves';
 import { World, WORLD, type Region, type Viewpoint, type Seedstone } from './world';
+import { COMBAT } from './combatconfig';
 import { WorldMap, MAP_AREA } from './worldmap';
 
 type State = 'menu' | 'play' | 'intro' | 'finale' | 'end' | 'map' | 'vista' | 'ult' | 'boss' | 'shop';
@@ -39,8 +40,8 @@ const knight = new Knight(scene);
 const menuRays = new MenuRays(scene, SPOTS.start.x, SPOTS.start.z);
 const enemies = new Enemies(scene);
 const thud = (x: number, z: number, big: boolean) => {
-  if (big) { sfx.rumble(); shake = Math.max(shake, 0.5); fx.ring(x, z, 2.4, 0x8a40c0, 0.35); puffs.emit(x, z, 24, 2.4, 2.5); }
-  else { shake = Math.max(shake, 0.08); puffs.emit(x, z, 4, 0.8, 1.2); }
+  if (big) { sfx.rumble(); shake = Math.max(shake, 0.5); fx.impact.shatter(x, z, 2.9, 0xa040ff); visuals.kick(0.45); puffs.emit(x, z, 10, 2.4, 2.5); }
+  else { shake = Math.max(shake, 0.08); fx.impact.billow(x, z, 3, 0.7, 0x857a72, 0.4, 0.35); }
 };
 enemies.onThud = thud;
 enemies.haz.onBurst = (x, z) => thud(x, z, true);
@@ -110,7 +111,7 @@ function updateTrail(dt: number) {
     if (trail.t > trail.to) trail.t = -1;
   }
   if (ult.active) emit = (ult.t > ULT.vow && ult.t < ULT.whirl) || (ult.t > ULT.apex && ult.t < ULT.hit + 0.08);
-  if (emit) { knight.wpose?.bladePoint(trailBase, 0.35); knight.wpose?.bladePoint(trailTip, 1.08); }
+  if (emit) { knight.wpose?.bladePoint(trailBase, 0.16); knight.wpose?.bladePoint(trailTip, 1.16); }
   swordTrail.update(dt, emit && !!knight.wpose, trailBase, trailTip);
 }
 
@@ -313,7 +314,27 @@ function onKill(e: Enemy) {
 /** Landed hits fill both the Glimmerbuds' Bloom and the ultimate. */
 function gain(a: number) { buds.charge(a); ult.gain(a * 0.55); }
 
+/** Nearest foe within `r`: fills `foe` with its position. */
+const foe = { x: 0, z: 0, d: 0 };
+function nearestFoe(r: number) {
+  foe.d = r;
+  const see = (x: number, z: number) => { const d = Math.hypot(x - knight.pos.x, z - knight.pos.z); if (d < foe.d) { foe.d = d; foe.x = x; foe.z = z; } };
+  for (const e of (cave ? cave.enemies : enemies).list) see(e.obj.position.x, e.obj.position.z);
+  if (!cave) for (const b of bosses) if (b.engaged) see(b.pos.x, b.pos.z);
+  return foe.d < r;
+}
+/** Wren squares up to whatever threatens her. */
+function watchFoes() {
+  const p = knight.wpose;
+  if (!p) return;
+  p.alert = nearestFoe(COMBAT.alertRange);
+  const a = Math.atan2(foe.x - knight.pos.x, foe.z - knight.pos.z) - knight.facing, off = Math.atan2(Math.sin(a), Math.cos(a));
+  p.gaze = p.alert && Math.abs(off) < 2 ? off : null;
+}
+
 function doSlash() {
+  // A cut aimed roughly at something nearby turns to meet it.
+  if (nearestFoe(COMBAT.assistRange)) { const a = Math.atan2(foe.x - knight.pos.x, foe.z - knight.pos.z), off = Math.atan2(Math.sin(a - knight.facing), Math.cos(a - knight.facing)); if (Math.abs(off) < COMBAT.assistArc && knight.slashCd <= 0) knight.facing += off * COMBAT.assistTurn; }
   const step = knight.slash();
   if (step) startTrail(step);
 }
@@ -324,17 +345,17 @@ function doStrike(step: number) {
   const air = step === 4; // jump attack: wide downward cleave
   const range = SLASH_RANGE * (fin ? 1.3 : air ? 1.15 : 1), half = SLASH_HALF * (fin ? 1.4 : air ? 1.5 : 1);
   sfx.slash();
-  if (fin || air) { sfx.heavy(); shake = Math.max(shake, 0.2); }
+  if (fin || air) { sfx.heavy(); shake = Math.max(shake, 0.25); visuals.kick(0.35); fx.impact.shatter(knight.pos.x + knight.dirX * 1.9, knight.pos.z + knight.dirZ * 1.9, 1.5, 0xb6ff6a); }
   const p = knight.pos, f = knight.facing;
   if (cave) {
     const killed = slashNumbers(cave.enemies, fin, () => cave!.enemies.slash(p.x, p.z, f, range, half, (fin ? 2 : 1) * purse.power));
     if (killed.length) sfx.hit();
-    if (hitAny) { gain(fin ? 0.22 : 0.12); hitStop = fin || air ? 0.09 : 0.045; }
+    if (hitAny) { gain(fin ? 0.22 : 0.12); hitStop = fin || air ? COMBAT.heavyStop : COMBAT.hitStop; }
     for (const e of killed) { sfx.kill(); loot(e.obj.position.x, e.obj.position.z, 1); cave!.puffs.emit(e.obj.position.x, e.obj.position.z, 12, e.radius * 1.5, 3); }
     return;
   }
   map.restoreFan(p.x, p.z, f, range, half);
-  if (strike(p.x, p.z, f, range, half, fin, false)) { gain(fin ? 0.22 : 0.12); hitStop = fin || air ? 0.09 : 0.045; }
+  if (strike(p.x, p.z, f, range, half, fin, false)) { gain(fin ? 0.22 : 0.12); hitStop = fin || air ? COMBAT.heavyStop : COMBAT.hitStop; }
   const cut = shrine.slashVines(p.x, p.z, f, range, half);
   if (cut) { sfx.hit(); fx.hit(p.x + knight.dirX * 2, 0.8, p.z + knight.dirZ * 2, 0xd8b0ff, fin); puffs.emit(p.x + knight.dirX * 2, p.z + knight.dirZ * 2, 12, 1, 2); if (!shrine.vines.length) banner('The vines are gone!'); }
 }
@@ -354,11 +375,12 @@ function strike(x: number, z: number, f: number, range: number, half: number, fi
       if (b === husk && !armorHint && !bud) { armorHint = true; banner('Thorns deflect your blade! Strike its back, or wait for it to miss.'); }
       continue;
     }
-    fx.hit(bp.x, y, bp.z, fin ? 0xffd36a : 0xfff1b0, fin);
+    fx.hit(bp.x - knight.dirX * 0.7, y, bp.z - knight.dirZ * 0.7, fin ? 0xffd36a : 0xfff1b0, fin, -knight.dirX, -knight.dirZ);
     puffs.emit(bp.x, bp.z, 7, 0.9, 2.2);
     if (h === 'kill') {
       kills++;
       loot(bp.x, bp.z, 8);
+      visuals.kick(0.9); fx.impact.shatter(bp.x, bp.z, 4, 0xb040ff);
       sfx.chain(3); sfx.roar(); shake = 0.8; hitStop = 0.25;
       puffs.emit(bp.x, bp.z, 70, 3, 5);
       map.restoreCircle(bp.x, bp.z, 9);
@@ -398,7 +420,7 @@ function slashNumbers(list: Enemies, fin: boolean, run: () => Enemy[], bud = fal
   hitAny = false;
   for (const [e, hp0] of before) {
     const lost = hp0 - (killed.includes(e) ? 0 : e.hp);
-    if (lost > 0) { hitAny = true; fx.hit(e.obj.position.x, 0.6 + e.radius * 0.8, e.obj.position.z, bud ? 0xb6ff8a : fin ? 0xffd36a : 0xfff1b0, fin || killed.includes(e)); ui.number(e.obj.position.x, 1.4 + e.radius, e.obj.position.z, bud ? dmgText(false, true) : `${dmgRoll(fin) * Math.min(lost, 2)}`, fin ? 'crit' : bud ? 'bud' : ''); }
+    if (lost > 0) { hitAny = true; fx.hit(e.obj.position.x, 0.6 + e.radius * 0.8, e.obj.position.z, bud ? 0xb6ff8a : fin ? 0xffd36a : 0xfff1b0, fin || killed.includes(e), knight.dirX, knight.dirZ); ui.number(e.obj.position.x, 1.4 + e.radius, e.obj.position.z, bud ? dmgText(false, true) : `${dmgRoll(fin) * Math.min(lost, 2)}`, fin ? 'crit' : bud ? 'bud' : ''); }
   }
   return killed;
 }
@@ -408,6 +430,7 @@ const dmgRoll = (fin: boolean) => Math.round((fin ? 260 : 120) + Math.random() *
 function doSlam() {
   const p = knight.pos;
   sfx.heavy(); shake = Math.max(shake, 0.35);
+  visuals.kick(0.4); fx.impact.shatter(p.x, p.z, 2.3, 0xb6ff6a);
   if (cave) {
     const killed = slashNumbers(cave.enemies, true, () => cave!.enemies.slash(p.x, p.z, knight.facing, 2.4, Math.PI, purse.power));
     for (const e of killed) { sfx.kill(); loot(e.obj.position.x, e.obj.position.z, 1); cave.puffs.emit(e.obj.position.x, e.obj.position.z, 12, e.radius * 1.5, 3); }
@@ -526,7 +549,8 @@ function doUlt() {
       else if (c === 'leap') { sfx.ultLeap(); smoke.emit(p.x, p.z, 14, 1.5, 2); }
       else if (c === 'dive') sfx.ultDive();
       else {
-        sfx.ultImpact(); shake = 1.1; hitStop = 0.12;
+        sfx.ultImpact(); shake = 1.1; hitStop = 0.12; visuals.kick(1);
+        for (let i = 0; i < 4; i++) fx.impact.shatter(p.x + knight.dirX * (1.2 + i * 1.9), p.z + knight.dirZ * (1.2 + i * 1.9), 2 + i * 0.5, 0x9aff5a);
         const fl = $('ultFlash'); fl.classList.remove('go'); void fl.offsetWidth; fl.classList.add('go');
         bits.emit(p.x, p.z, 40, 9, 6); smoke.emit(p.x + knight.dirX * 3, p.z + knight.dirZ * 3, 40, 5, 3);
         if (!cave) { fx.ring(p.x, p.z, ULT_RANGE + 3, 0x6fc85a, 0.9); map.wave(p.x, p.z, ULT_RANGE + 2, 22); }
@@ -964,7 +988,8 @@ function hurtBy(list: Enemies, sp: Sparkles, x: number, z: number, e?: Enemy, bo
   if (r === 'hit') { sfx.hurt(); shake = 0.35; ui.number(knight.pos.x, 2.2, knight.pos.z, `-${HP_PER_HEART}`, 'hurt'); }
   else if (r === 'block') { ui.number(knight.pos.x, 2.2, knight.pos.z, 'Block', 'note'); sfx.block(); shake = 0.12; sp.emit(knight.pos.x + knight.dirX * 0.8, knight.pos.z + knight.dirZ * 0.8, 6, 0.6, 1.5); }
   else if (r === 'parry') {
-    sfx.parry(); shake = 0.25;
+    sfx.parry(); shake = 0.25; hitStop = COMBAT.parryStop; visuals.kick(0.5);
+    fx.hit(knight.pos.x + knight.dirX * 0.8, 1.2, knight.pos.z + knight.dirZ * 0.8, 0xbfe8ff, true, knight.dirX, knight.dirZ);
     ui.number(knight.pos.x, 2.4, knight.pos.z, 'Parry!', 'crit');
     sp.emit(knight.pos.x + knight.dirX * 0.9, knight.pos.z + knight.dirZ * 0.9, 18, 1.2, 2.5);
     if (e && list.parried(e, knight.pos.x, knight.pos.z)) { sfx.kill(); if (list === enemies) onKill(e); else sp.emit(e.obj.position.x, e.obj.position.z, 20, 1, 3); }
@@ -990,7 +1015,7 @@ function update(dt: number) {
   if (time > 2) tickWorld();
   if (knight.takeQueued()) doSlash();
   { const st = knight.takeStrike(dt); if (st) doStrike(st); }
-  if (knight.landed) { const lp = knight.pos; puffs.emit(lp.x, lp.z, 6, 0.5, 1.5); }
+  if (knight.landed) { const lp = knight.pos; fx.impact.billow(lp.x, lp.z, 7, 0.6, 0x9b8d7a, 0.4, 0.4); }
   if (knight.slam) doSlam();
   if (knight.update(dt, map) === 'fell') { sfx.hurt(); shake = 0.4; }
   tickWave(dt);
@@ -1117,12 +1142,12 @@ renderer.setAnimationLoop(() => {
   last = now;
   if (hitStop > 0) { hitStop -= dt; dt *= 0.06; }
 
-  if (state === 'play') update(dt);
+  if (state === 'play') { update(dt); watchFoes(); }
   if (state === 'intro') { time += dt; merge.update(dt); if (enemies.core) enemies.poseCore(dt); knight.update(dt, map); }
   if (state === 'boss') { time += dt; bossIntro.update(dt); enemies.haz.update(dt, null); knight.update(dt, map); }
   if (state === 'vista') { time += dt; vistaT += dt; knight.update(dt, map); if (vistaT >= WORLD.sweep + 0.4) endVista(); }
   if (state === 'ult') { time += dt; knight.invuln = 1; knight.update(dt, cave ?? map); ult.update(dt, knight, camera); }
-  if (knight.wpose?.footfall && knight.running && !cave && state === 'play') puffs.emit(knight.pos.x, knight.pos.z, 1, 0.3, 0.6);
+  if (knight.wpose?.footfall && knight.running && !cave && state === 'play') fx.impact.billow(knight.pos.x - knight.dirX * 0.3, knight.pos.z - knight.dirZ * 0.3, 1, 0.28, 0x9b8d7a, 0.35, 0.3);
   if (state === 'finale') {
     finaleT -= dt;
     knight.update(dt, map);
@@ -1132,6 +1157,8 @@ renderer.setAnimationLoop(() => {
   }
   if (cave) {
     cave.update(dt, now / 1000, knight.pos);
+    fx.impact.face(camera);
+    fx.update(dt);
     updateTrail(dt);
     visuals.tick(dt, cave.grade);
     updateCamera(dt);
@@ -1149,6 +1176,7 @@ renderer.setAnimationLoop(() => {
   puffs.update(dt);
   updateTrail(dt);
 
+  fx.impact.face(camera);
   visuals.update(dt, now / 1000, map.percent, knight.pos.x, knight.pos.z);
 
   menuRays.update(dt, state === 'menu');
