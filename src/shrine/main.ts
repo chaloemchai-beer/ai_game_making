@@ -8,13 +8,13 @@ import { ShrineMap, SPOTS, GAP } from './map';
 import { Knight, SLASH_RANGE, SLASH_HALF } from './knight';
 import { Enemies, type Enemy } from './enemies';
 import { Shrine, Life, type Beacon } from './objects';
+import { Visuals } from './visuals';
 
 type State = 'menu' | 'play' | 'finale' | 'end';
-const BLIGHT_SKY = new THREE.Color(0x5e5468);
-const CLEAR_SKY = new THREE.Color(0x9fd8f0);
 
 const { renderer, scene, camera } = createScene(document.getElementById('app')!);
 const map = new ShrineMap(scene);
+const visuals = new Visuals(renderer, scene, camera, map);
 const knight = new Knight(scene);
 const enemies = new Enemies(scene);
 const shrine = new Shrine(scene);
@@ -326,12 +326,10 @@ renderer.setAnimationLoop(() => {
   puffs.update(dt);
   arcMat.opacity = Math.max(0, arcMat.opacity - dt * 5);
 
-  (scene.background as THREE.Color).copy(BLIGHT_SKY).lerp(CLEAR_SKY, map.percent);
-  (scene.fog as THREE.Fog).color.copy(scene.background as THREE.Color);
-  (scene.fog as THREE.Fog).far = 130;
+  visuals.update(dt, now / 1000, map.percent);
 
   updateCamera(dt);
-  renderer.render(scene, camera);
+  visuals.render();
 });
 
 // Dev-only handles for play-testing from the console.

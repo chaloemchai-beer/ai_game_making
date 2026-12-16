@@ -1,0 +1,234 @@
+import * as THREE from 'three';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
+import { TILE, type ShrineMap } from './map';
+
+const BLIGHT_SKY = new THREE.Color(0x5e5468);
+const CLEAR_SKY = new THREE.Color(0x9fd8f0);
+const CLUMPS_PER_TILE = 3;
+const BLADES = 6;
+
+/** One grass clump: a few tapered blades. aH = 0 at the root, 1 at the tip. */
+function clumpGeometry() {
+  const pos: number[] = [], h: number[] = [], nrm: number[] = [];
+  for (let i = 0; i < BLADES; i++) {
+    const a = (i / BLADES) * Math.PI + Math.random() * 0.5;
+    const r = Math.random() * 0.22, ox = Math.cos(a * 2.3) * r, oz = Math.sin(a * 2.3) * r;
+    const w = 0.05 + Math.random() * 0.03, ht = 0.35 + Math.random() * 0.3;
+    const cx = Math.cos(a) * w, cz = Math.sin(a) * w, lean = (Math.random() - 0.5) * 0.15;
+    pos.push(ox - cx, 0, oz - cz, ox + cx, 0, oz + cz, ox + lean, ht, oz + lean);
+    h.push(0, 0, 1);
+    nrm.push(0, 1, 0, 0, 1, 0, 0, 1, 0);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
+  g.setAttribute('aH', new THREE.Float32BufferAttribute(h, 1));
+  return g;
+}
+
+/** Wind-swept grass: grey and stunted on blighted tiles, tall and green once restored. */
+class Grass {
+  mesh: THREE.InstancedMesh;
+  private restore: THREE.InstancedBufferAttribute;
+  private owner: number[] = [];
+  readonly time = { value: 0 };
+
+  constructor(scene: THREE.Scene, private map: ShrineMap) {
+    const n = map.tiles.length * CLUMPS_PER_TILE;
+    const geo = clumpGeometry();
+    this.restore = new THREE.InstancedBufferAttribute(new Float32Array(n), 1).setUsage(THREE.DynamicDrawUsage);
+    const seed = new Float32Array(n);
+    geo.setAttribute('aRestore', this.restore);
+    geo.setAttribute('aSeed', new THREE.InstancedBufferAttribute(seed, 1));
+
+    const mat = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide });
+    mat.onBeforeCompile = (sh) => {
+      sh.uniforms.uTime = this.time;
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', `#include <common>
+          attribute float aH; attribute float aRestore; attribute float aSeed;
+          uniform float uTime; varying float vH; varying float vR;`)
+        .replace('#include <begin_vertex>', `#include <begin_vertex>
+          vH = aH; vR = aRestore;
+          transformed.y *= mix(0.4, 1.0, aRestore);
+          vec3 ip = instanceMatrix[3].xyz;
+          float w = sin(uTime * 1.7 + ip.x * 0.33 + ip.z * 0.21 + aSeed * 6.28) * 0.6
+                  + sin(uTime * 3.3 + ip.x * 0.8 - ip.z * 0.5) * 0.25;
+          float bend = aH * aH * mix(0.06, 0.22, aRestore);
+          transformed.x += w * bend;
+          transformed.z += w * bend * 0.6;`);
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', `#include <common>
+          varying float vH; varying float vR;`)
+        // Blades are thin cards: light both faces as if facing up, so backfaces are not black.
+        .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n normal = normalize(vNormal);')
+        .replace('vec4 diffuseColor = vec4( diffuse, opacity );', `
+          vec3 dead = mix(vec3(0.07, 0.055, 0.08), vec3(0.22, 0.17, 0.24), vH);
+          vec3 live = mix(vec3(0.05, 0.2, 0.03), vec3(0.28, 0.62, 0.1), vH);
+          vec4 diffuseColor = vec4(mix(dead, live, vR), opacity);`);
+    };
+
+    this.mesh = new THREE.InstancedMesh(geo, mat, n);
+    this.mesh.receiveShadow = true;
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), s = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
+    let i = 0;
+    map.tiles.forEach((t, ti) => {
+      for (let k = 0; k < CLUMPS_PER_TILE; k++, i++) {
+        p.set(t.x + (Math.random() - 0.5) * TILE, t.jitter * 0.07, t.z + (Math.random() - 0.5) * TILE);
+        q.setFromAxisAngle(up, Math.random() * 6.28);
+        m.compose(p, q, s.setScalar(0.8 + Math.random() * 0.5));
+        this.mesh.setMatrixAt(i, m);
+        seed[i] = Math.random();
+        this.owner.push(ti);
+      }
+    });
+    this.mesh.computeBoundingSphere();
+    scene.add(this.mesh);
+  }
+
+  update(t: number) {
+    this.time.value = t;
+    const a = this.restore.array as Float32Array, tiles = this.map.tiles;
+    let dirty = false;
+    for (let i = 0; i < a.length; i++) {
+      const v = tiles[this.owner[i]].shown;
+      if (a[i] !== v) { a[i] = v; dirty = true; }
+    }
+    if (dirty) this.restore.needsUpdate = true;
+  }
+}
+
+/** Soft light shafts and drifting motes over the hub; they fade in as the world heals. */
+class Ambience {
+  private rays: THREE.Mesh[] = [];
+  private rayMat: THREE.MeshBasicMaterial;
+  private motes: THREE.Points;
+  private moteMat: THREE.ShaderMaterial;
+
+  constructor(scene: THREE.Scene) {
+    const c = document.createElement('canvas');
+    c.width = 4; c.height = 64;
+    const g = c.getContext('2d')!;
+    const grad = g.createLinearGradient(0, 0, 0, 64);
+    grad.addColorStop(0, 'rgba(255,240,190,1)');
+    grad.addColorStop(1, 'rgba(255,240,190,0)');
+    g.fillStyle = grad;
+    g.fillRect(0, 0, 4, 64);
+    this.rayMat = new THREE.MeshBasicMaterial({
+      map: new THREE.CanvasTexture(c), transparent: true, opacity: 0, depthWrite: false,
+      blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false,
+    });
+    const rayGeo = new THREE.PlaneGeometry(1, 1).translate(0, -0.5, 0);
+    for (let i = 0; i < 7; i++) {
+      const r = new THREE.Mesh(rayGeo, this.rayMat);
+      const a = i * 0.9 + Math.random() * 0.4, d = 3 + Math.random() * 7;
+      r.position.set(Math.cos(a) * d, 16, Math.sin(a) * d);
+      r.scale.set(1.2 + Math.random() * 1.8, 17, 1);
+      r.rotation.z = 0.35; // slanted like late sun
+      this.rays.push(r);
+      scene.add(r);
+    }
+
+    const N = 260, pos = new Float32Array(N * 3), seed = new Float32Array(N);
+    for (let i = 0; i < N; i++) {
+      const a = Math.random() * 6.28, d = Math.sqrt(Math.random()) * 30;
+      pos.set([Math.cos(a) * d, 0.4 + Math.random() * 4, Math.sin(a) * d], i * 3);
+      seed[i] = Math.random();
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute('aSeed', new THREE.BufferAttribute(seed, 1));
+    this.moteMat = new THREE.ShaderMaterial({
+      uniforms: { uTime: { value: 0 }, uAlpha: { value: 0 }, uScale: { value: innerHeight } },
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+      vertexShader: `attribute float aSeed; uniform float uTime; uniform float uScale; varying float vA;
+        void main() {
+          vec3 p = position;
+          p.y += sin(uTime * 0.6 + aSeed * 30.0) * 0.6;
+          p.x += sin(uTime * 0.3 + aSeed * 17.0) * 0.8;
+          vec4 mv = modelViewMatrix * vec4(p, 1.0);
+          gl_Position = projectionMatrix * mv;
+          gl_PointSize = uScale * 0.045 / -mv.z;
+          vA = 0.5 + 0.5 * sin(uTime * 2.0 + aSeed * 40.0);
+        }`,
+      fragmentShader: `uniform float uAlpha; varying float vA;
+        void main() {
+          float d = length(gl_PointCoord - 0.5);
+          gl_FragColor = vec4(1.0, 0.9, 0.55, smoothstep(0.5, 0.0, d) * vA * uAlpha);
+        }`,
+    });
+    this.motes = new THREE.Points(geo, this.moteMat);
+    this.motes.frustumCulled = false;
+    scene.add(this.motes);
+  }
+
+  update(t: number, restore: number, camera: THREE.Camera) {
+    const k = THREE.MathUtils.smoothstep(restore, 0.15, 0.8);
+    this.rayMat.opacity = k * 0.13;
+    for (const r of this.rays) {
+      r.visible = k > 0.01;
+      r.rotation.y = Math.atan2(camera.position.x - r.position.x, camera.position.z - r.position.z);
+    }
+    this.moteMat.uniforms.uTime.value = t;
+    this.moteMat.uniforms.uAlpha.value = k;
+    this.moteMat.uniforms.uScale.value = innerHeight;
+    this.motes.visible = k > 0.01;
+  }
+}
+
+/** Grade + vignette: desaturated violet while blighted, warm and rich once restored. */
+const GradeShader = {
+  uniforms: { tDiffuse: { value: null }, uRestore: { value: 0 } },
+  vertexShader: `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+  fragmentShader: `uniform sampler2D tDiffuse; uniform float uRestore; varying vec2 vUv;
+    void main() {
+      vec3 c = texture2D(tDiffuse, vUv).rgb;
+      float l = dot(c, vec3(0.299, 0.587, 0.114));
+      vec3 blight = mix(vec3(l), c, 0.6) * vec3(1.0, 0.92, 1.08);
+      vec3 warm = mix(vec3(l), c, 1.15) * vec3(1.04, 1.01, 0.94);
+      c = mix(blight, warm, uRestore);
+      float d = distance(vUv, vec2(0.5));
+      c *= mix(1.0, smoothstep(0.9, 0.3, d), mix(0.5, 0.3, uRestore));
+      gl_FragColor = vec4(c, 1.0);
+    }`,
+};
+
+/** Restore-driven look for the shrine: grass, fog, sky, light shafts and post-processing. */
+export class Visuals {
+  private grass: Grass;
+  private ambience: Ambience;
+  private composer: EffectComposer;
+  private grade: ShaderPass;
+  private shown = 0;
+
+  constructor(renderer: THREE.WebGLRenderer, private scene: THREE.Scene, private camera: THREE.PerspectiveCamera, map: ShrineMap) {
+    this.grass = new Grass(scene, map);
+    this.ambience = new Ambience(scene);
+    this.composer = new EffectComposer(renderer);
+    this.composer.addPass(new RenderPass(scene, camera));
+    this.composer.addPass(new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.55, 0.5, 0.82));
+    this.composer.addPass(new OutputPass());
+    this.grade = new ShaderPass(GradeShader);
+    this.composer.addPass(this.grade);
+    addEventListener('resize', () => this.composer.setSize(innerWidth, innerHeight));
+  }
+
+  update(dt: number, t: number, restore: number) {
+    this.shown += (restore - this.shown) * Math.min(1, dt * 2);
+    const k = this.shown;
+    (this.scene.background as THREE.Color).copy(BLIGHT_SKY).lerp(CLEAR_SKY, k);
+    const fog = this.scene.fog as THREE.Fog;
+    fog.color.copy(this.scene.background as THREE.Color);
+    fog.near = THREE.MathUtils.lerp(14, 45, k);
+    fog.far = THREE.MathUtils.lerp(70, 130, k);
+    this.grade.uniforms.uRestore.value = k;
+    this.grass.update(t);
+    this.ambience.update(t, k, this.camera);
+  }
+
+  render() { this.composer.render(); }
+}
