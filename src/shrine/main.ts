@@ -23,10 +23,12 @@ import { buildCaveMouth, CAVE_MOUTH } from './zones/cavemouth';
 import { SwordTrail } from './swordtrail';
 import { Ruins } from './ruins';
 import { SlimeMerge } from './slimemerge';
+import { Ultimate, ULT_RANGE } from './ultimate';
+import { ULT } from './wrenmoves';
 import { World, WORLD, type Region, type Viewpoint, type Seedstone } from './world';
 import { WorldMap, MAP_AREA } from './worldmap';
 
-type State = 'menu' | 'play' | 'intro' | 'finale' | 'end' | 'map' | 'vista';
+type State = 'menu' | 'play' | 'intro' | 'finale' | 'end' | 'map' | 'vista' | 'ult';
 
 const { renderer, scene, camera } = createScene(document.getElementById('app')!);
 const map = new ShrineMap(scene);
@@ -60,6 +62,8 @@ buildCaveMouth(scene);
 buildVillageGate(scene);
 const ruins = new Ruins(scene);
 const merge = new SlimeMerge(scene);
+const ult = new Ultimate(scene);
+let hitStop = 0; // seconds the action hangs after a heavy blow
 const buds = new Glimmerbuds(scene, groundHeight);
 let budBase = 0, budHint = false;
 const ui = new Hud();
@@ -97,6 +101,7 @@ function updateTrail(dt: number) {
     emit = trail.t >= trail.from && trail.t <= trail.to && knight.dashTime <= 0;
     if (trail.t > trail.to) trail.t = -1;
   }
+  if (ult.active) emit = (ult.t > ULT.vow && ult.t < ULT.whirl) || (ult.t > ULT.apex && ult.t < ULT.hit + 0.08);
   if (emit) { knight.wpose?.bladePoint(trailBase, 0.35); knight.wpose?.bladePoint(trailTip, 1.08); }
   swordTrail.update(dt, emit && !!knight.wpose, trailBase, trailTip);
 }
@@ -127,6 +132,7 @@ addEventListener('keydown', (e) => {
     if (e.code === 'KeyM' || e.code === 'Escape') closeMap();
     if (e.code === 'Enter' || e.code === 'KeyE') worldMap.go();
   }
+  else if (state === 'ult' && (e.code === 'Space' || e.code === 'Escape')) ult.skip();
   else if (state === 'vista' && (e.code === 'Space' || e.code === 'Escape' || e.code === 'KeyE' || e.code === 'Enter')) vistaT = Math.max(vistaT, WORLD.sweep);
   else if (state === 'play') {
     if (e.code === 'Space' && knight.jump()) sfx.jump();
@@ -134,6 +140,7 @@ addEventListener('keydown', (e) => {
     if (e.code === 'KeyE') interact();
     if (e.code === 'KeyM' && !fading) openMap();
     if (e.code === 'KeyQ') commandBuds();
+    if (e.code === 'KeyR') doUlt();
     if (e.code === 'KeyF' && !fading && knight.canCharge && wave.start()) sfx.orb();
   }
   if (e.code === 'Space') e.preventDefault();
@@ -216,6 +223,9 @@ function startIntro() {
 }
 
 function startGame() {
+  if (ult.active) endUlt();
+  ult.energy = 0.6; hitStop = 0;
+  $('hud').style.opacity = '';
   if (merge.active) { merge.clear(); $('hud').style.opacity = ''; }
   leaveZone();
   caveSeed = false;
@@ -286,6 +296,9 @@ function onKill(e: Enemy) {
   if (e.kind === 'core') startFinale();
 }
 
+/** Landed hits fill both the Glimmerbuds' Bloom and the ultimate. */
+function gain(a: number) { buds.charge(a); ult.gain(a * 0.55); }
+
 function doSlash() {
   const step = knight.slash();
   if (step) startTrail(step);
@@ -302,11 +315,12 @@ function doStrike(step: number) {
   if (cave) {
     const killed = slashNumbers(cave.enemies, fin, () => cave!.enemies.slash(p.x, p.z, f, range, half, fin ? 2 : 1));
     if (killed.length) sfx.hit();
+    if (hitAny) { gain(fin ? 0.22 : 0.12); hitStop = fin || air ? 0.09 : 0.045; }
     for (const e of killed) { sfx.kill(); cave!.puffs.emit(e.obj.position.x, e.obj.position.z, 12, e.radius * 1.5, 3); }
     return;
   }
   map.restoreFan(p.x, p.z, f, range, half);
-  if (strike(p.x, p.z, f, range, half, fin, false)) buds.charge(fin ? 0.22 : 0.12);
+  if (strike(p.x, p.z, f, range, half, fin, false)) { gain(fin ? 0.22 : 0.12); hitStop = fin || air ? 0.09 : 0.045; }
   const cut = shrine.slashVines(p.x, p.z, f, range, half);
   if (cut) { sfx.hit(); fx.hit(p.x + knight.dirX * 2, 0.8, p.z + knight.dirZ * 2, 0xd8b0ff, fin); puffs.emit(p.x + knight.dirX * 2, p.z + knight.dirZ * 2, 12, 1, 2); if (!shrine.vines.length) banner('The vines are gone!'); }
 }
@@ -406,7 +420,7 @@ function doSlam() {
   fx.ring(p.x, p.z, 2.6, 0xd8ffb0, 0.35);
   puffs.emit(p.x, p.z, 18, 1.6, 2);
   map.restoreCircle(p.x, p.z, 2.2);
-  if (strike(p.x, p.z, knight.facing, 2.4, Math.PI, true, false)) buds.charge(0.15);
+  if (strike(p.x, p.z, knight.facing, 2.4, Math.PI, true, false)) gain(0.15);
 }
 
 /** F released: a strong enough charge throws a crescent of light that cuts and heals along its path. */
@@ -436,9 +450,52 @@ function tickWave(dt: number) {
     }
     sparkles.emit(x, z, 5, 1, 1.6);
     map.restoreCircle(x, z, 0.9 + 0.6 * power);
-    if (strike(x, z, f, range, half, fin, false)) buds.charge(0.08);
+    if (strike(x, z, f, range, half, fin, false)) gain(0.08);
     if (shrine.slashVines(x, z, f, range, half)) { sfx.hit(); if (!shrine.vines.length) banner('The vines are gone!'); }
   });
+}
+
+/** R: Verdant Judgment. Enemies hang in time while it plays; Wren can't be hurt. */
+function doUlt() {
+  if (state !== 'play' || fading) return;
+  if (!ult.ready) { ui.number(knight.pos.x, 2.4, knight.pos.z, `Judgment ${Math.floor(ult.energy * 100)}%`, 'note'); return; }
+  if (knight.airborne || knight.falling > 0 || knight.dashTime > 0) return;
+  wave.cancel(); knight.charging = 0; knight.block(false); keys.clear();
+  Object.assign(knight, { slashT: 0, slashCd: 0, combo: 0, kbx: 0, kbz: 0, moving: false });
+  state = 'ult';
+  $('hud').style.opacity = '0';
+  const bits = cave ? cave.sparkles : sparkles, smoke = cave ? cave.puffs : puffs, p = knight.pos;
+  ult.start(cave ? cave.scene : scene, knight, camera, [swordTrail.mesh], cave ? cave.ceiling : 99, {
+    cue(c) {
+      if (c === 'draw') sfx.ultDraw();
+      else if (c === 'whirl') { sfx.ultWhirl(); swordTrail.peak = 1; }
+      else if (c === 'leap') { sfx.ultLeap(); smoke.emit(p.x, p.z, 14, 1.5, 2); }
+      else if (c === 'dive') sfx.ultDive();
+      else {
+        sfx.ultImpact(); shake = 1.1; hitStop = 0.12;
+        const fl = $('ultFlash'); fl.classList.remove('go'); void fl.offsetWidth; fl.classList.add('go');
+        bits.emit(p.x, p.z, 40, 9, 6); smoke.emit(p.x + knight.dirX * 3, p.z + knight.dirZ * 3, 40, 5, 3);
+        if (!cave) { fx.ring(p.x, p.z, ULT_RANGE + 3, 0x6fc85a, 0.9); map.wave(p.x, p.z, ULT_RANGE + 2, 22); }
+      }
+    },
+    blow(x, z) {
+      shake = Math.max(shake, 0.4);
+      if (cave) {
+        for (const e of slashNumbers(cave.enemies, true, () => cave!.enemies.slash(x, z, knight.facing, ULT_RANGE, Math.PI, 2))) { sfx.kill(); cave.puffs.emit(e.obj.position.x, e.obj.position.z, 12, e.radius * 1.5, 3); }
+        return;
+      }
+      strike(x, z, knight.facing, ULT_RANGE, Math.PI, true, false);
+      shrine.slashVines(x, z, knight.facing, ULT_RANGE, Math.PI);
+    },
+    done: () => endUlt(),
+  });
+}
+function endUlt() {
+  ult.stop();
+  knight.ultT = -1;
+  knight.invuln = Math.max(knight.invuln, 1);
+  if (state === 'ult') { state = 'play'; $('hud').style.opacity = ''; cam.yaw = knight.facing + Math.PI; cam.pitch = 0.3; }
+  camera.fov = 60; camera.updateProjectionMatrix();
 }
 
 function commandBuds() {
@@ -516,6 +573,7 @@ function tryAwaken(pressed: boolean) {
 }
 
 function startFinale() {
+  if (ult.active) { endUlt(); $('hud').style.opacity = ''; }
   state = 'finale';
   finaleT = 3.8;
   for (const e of [...enemies.list]) puffs.emit(e.obj.position.x, e.obj.position.z, 10, 1, 3);
@@ -784,6 +842,7 @@ function hud(promptText: string, dt = 0.016) {
   ui.skill('skBloom', 1 - buds.bloom, 0, buds.frenzyT > 0);
   $('skBloom').classList.toggle('ready', buds.ready);
   $('skBloom').classList.toggle('none', !buds.count || !!cave);
+  ui.skill('skUlt', 1 - ult.energy); $('skUlt').classList.toggle('ready', ult.ready);
   $('budCount').textContent = buds.count ? `${buds.count}` : '';
   // Boss bar: another boss's call wins, then the Blight Core, then the Thorn Husk.
   const core = enemies.core;
@@ -929,6 +988,16 @@ function updateCamera(dt: number) {
     camera.lookAt(look);
     return;
   }
+  if (state === 'ult') {
+    shake = Math.max(0, shake - dt);
+    if (ult.cut) camera.position.copy(ult.camPos); else camera.position.lerp(ult.camPos, 1 - Math.exp(-dt * 16));
+    if (!cave) camera.position.y = Math.max(camera.position.y, groundHeight(camera.position.x, camera.position.z) + 0.35);
+    const j = shake * 0.3;
+    look.copy(ult.camLook); look.x += (Math.random() - 0.5) * j; look.y += (Math.random() - 0.5) * j;
+    camera.lookAt(look);
+    if (camera.fov !== ult.fov) { camera.fov = ult.fov; camera.updateProjectionMatrix(); }
+    return;
+  }
   if (state === 'vista' && vista) {
     // Rise above the viewpoint and pan across the land it overlooks.
     const k = Math.min(1, vistaT / (WORLD.sweep * 0.68)), e = k * k * (3 - 2 * k), v = vista;
@@ -960,17 +1029,23 @@ function updateCamera(dt: number) {
   const j = shake * 0.25;
   look.set(focus.x - s * 2 + (Math.random() - 0.5) * j, focus.y - 0.2 + (Math.random() - 0.5) * j, focus.z - c * 2);
   camera.lookAt(finale ? focus : look);
+  // Sprinting and rolling open the lens a little.
+  const fov = !finale && (knight.dashTime > 0 || (knight.running && knight.moving)) ? 66 : 60;
+  if (Math.abs(camera.fov - fov) > 0.05) { camera.fov += (fov - camera.fov) * Math.min(1, dt * 5); camera.updateProjectionMatrix(); }
 }
 
 let last = performance.now();
 renderer.setAnimationLoop(() => {
   const now = performance.now();
-  const dt = Math.min(0.05, (now - last) / 1000);
+  let dt = Math.min(0.05, (now - last) / 1000);
   last = now;
+  if (hitStop > 0) { hitStop -= dt; dt *= 0.06; }
 
   if (state === 'play') update(dt);
   if (state === 'intro') { time += dt; merge.update(dt); knight.update(dt, map); }
   if (state === 'vista') { time += dt; vistaT += dt; knight.update(dt, map); if (vistaT >= WORLD.sweep + 0.4) endVista(); }
+  if (state === 'ult') { time += dt; knight.invuln = 1; knight.update(dt, cave ?? map); ult.update(dt, knight, camera); }
+  if (knight.wpose?.footfall && knight.running && !cave && state === 'play') puffs.emit(knight.pos.x, knight.pos.z, 1, 0.3, 0.6);
   if (state === 'finale') {
     finaleT -= dt;
     knight.update(dt, map);
@@ -1006,4 +1081,4 @@ renderer.setAnimationLoop(() => {
 });
 
 // Dev-only handles for play-testing from the console.
-if (import.meta.env.DEV) Object.assign(window, { knight, map, enemies, shrine, renderer, scene, visuals, husk, heart, buds, doSlash, swordTrail, wave, releaseWave, tickWave, cam, ui, bossBar, ruins, merge, fx, sparkles, puffs, world, worldMap, openMap, closeMap, startVista, startIntro: () => startIntro(), zones: { enterCave, enterVillage, leaveZone, interact, get cave() { return cave; } } });
+if (import.meta.env.DEV) Object.assign(window, { knight, map, enemies, shrine, renderer, scene, visuals, husk, heart, buds, ult, doUlt, doSlash, swordTrail, wave, releaseWave, tickWave, cam, ui, bossBar, ruins, merge, fx, sparkles, puffs, world, worldMap, openMap, closeMap, startVista, startIntro: () => startIntro(), zones: { enterCave, enterVillage, leaveZone, interact, get cave() { return cave; } } });

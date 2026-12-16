@@ -55,6 +55,12 @@ export class Sfx {
   levelUp() { this.seq([523, 659, 784, 1047], 0.07, 0.25, 'triangle', 0.16); }
   boss() { this.tone(75, 1.4, 'sawtooth', 0.28, 38); }
   chain(n: number) { this.seq([659, 880, 1175, 1568].map((f) => f * (1 + n * 0.06)), 0.05, 0.5, 'sine', 0.2); this.tone(110, 0.8, 'sine', 0.3, 55); }
+  // Ultimate, beat by beat: a drawn chime, a rising whirl, the leap, the fall and the blow.
+  ultDraw() { this.tone(2093, 1.1, 'sine', 0.12, 2637); this.seq([523, 784, 1047], 0.16, 0.9, 'triangle', 0.12); this.tone(65, 1.2, 'sine', 0.3, 98); }
+  ultWhirl() { this.tone(180, 1, 'sawtooth', 0.1, 900); this.seq([587, 740, 880, 1175, 1480], 0.16, 0.35, 'triangle', 0.14); }
+  ultLeap() { this.tone(260, 0.8, 'sine', 0.22, 1500); this.seq([1175, 1480, 1760, 2349], 0.1, 0.7, 'sine', 0.13); }
+  ultDive() { this.tone(2600, 0.2, 'sawtooth', 0.09, 160); }
+  ultImpact() { this.tone(70, 1.8, 'sine', 0.6, 28); this.tone(120, 0.6, 'sawtooth', 0.3, 40); this.tone(48, 1.2, 'square', 0.16, 30); this.seq([1047, 1319, 1568, 2093], 0.07, 1.2, 'sine', 0.14); }
   private warnAt = 0;
   /** Enemy wind-up cue; overlapping cues are dropped. */
   warn() { const t = performance.now(); if (t - this.warnAt < 140) return; this.warnAt = t; this.tone(620, 0.16, 'triangle', 0.11, 980); this.tone(1240, 0.1, 'sine', 0.05, 1500); }

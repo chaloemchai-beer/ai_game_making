@@ -71,7 +71,7 @@ export class World {
     const fade = new THREE.CanvasTexture(c);
     const beamOpts = { transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, side: THREE.DoubleSide, alphaMap: fade } as const;
     this.beam = new THREE.MeshBasicMaterial({ ...beamOpts, color: 0x58d8d0, opacity: 0.32 });
-    this.beamCore = new THREE.MeshBasicMaterial({ ...beamOpts, color: 0xdfffff, opacity: 0.7 });
+    this.beamCore = new THREE.MeshBasicMaterial({ ...beamOpts, color: 0xdfffff, opacity: 0.4 });
     this.runeMat = new THREE.MeshBasicMaterial({ color: 0x7ff6e6, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false });
 
     const stoneMat = new THREE.MeshLambertMaterial({ vertexColors: true, color: 0x9a948a });
@@ -156,7 +156,7 @@ export class World {
 
   update(t: number) {
     const k = 0.5 + 0.5 * Math.sin(t * 2.2);
-    this.beam.opacity = 0.24 + 0.12 * k;
+    this.beam.opacity = 0.12 + 0.06 * k;
     this.runeMat.opacity = 0.45 + 0.4 * k;
     this.eyeMat.opacity = 0.65 + 0.35 * k;
     for (const s of this.stones) {

@@ -5,6 +5,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import type { Ground } from './map';
 import { slide } from './collide';
+import { ULT } from './wrenmoves';
 
 const std = (color: number, extra: THREE.MeshStandardMaterialParameters = {}) => new THREE.MeshStandardMaterial({ color, flatShading: true, ...extra });
 
@@ -14,7 +15,7 @@ const JUMP_V = 7.5, GRAVITY = 24; // ~1.2 m apex, ~0.62 s airtime
 const JUMP_T = 0.62;
 const AIR_SLASH_T = 0.6;
 /** Swing lengths per combo step (seconds). */
-const SWING = [0.62, 0.6, 0.95];
+const SWING = [0.62, 0.68, 1.0];
 const ROLL_T = 0.5;        // roll duration (s); 'dash' fields below now mean the roll
 const ROLL_CD = 0.75;
 const ROLL_SPEED = 10;
@@ -56,6 +57,9 @@ export class Knight {
   kbx = 0; kbz = 0;
   lastSafe = new THREE.Vector3();
   wpose: WrenPose | null = null;
+  /** Seconds into the ultimate, or -1; main drives it and the pose layer follows. */
+  ultT = -1;
+  private vx = 0; private vz = 0; private prevFace = Math.PI;
   private prevX = 0; private prevZ = 0;
   private head: THREE.Bone | null = null;
   private hq = new THREE.Quaternion(); private hq2 = new THREE.Quaternion(); private hv = new THREE.Vector3(); private hAxis = new THREE.Vector3();
@@ -134,7 +138,8 @@ export class Knight {
   }
 
   reset(x: number, z: number) {
-    Object.assign(this, { facing: Math.PI, hearts: 5, maxHearts: 5, invuln: 0, hurtTime: 0, dashTime: 0, dashCd: 0, slashCd: 0, slashT: 0, combo: 0, comboT: 0, queued: false, falling: 0, airY: 0, vy: 0, airSlashT: 0, airSlashed: false, slam: false, strikeT: 0, strikeStep: 0, kbx: 0, kbz: 0, blocking: false, running: false, parryT: 0 });
+    Object.assign(this, { facing: Math.PI, hearts: 5, maxHearts: 5, invuln: 0, hurtTime: 0, dashTime: 0, dashCd: 0, slashCd: 0, slashT: 0, combo: 0, comboT: 0, queued: false, falling: 0, airY: 0, vy: 0, airSlashT: 0, airSlashed: false, slam: false, strikeT: 0, strikeStep: 0, kbx: 0, kbz: 0, blocking: false, running: false, parryT: 0, ultT: -1 });
+    this.vx = this.vz = 0;
     this.obj.position.set(x, 0, z);
     this.lastSafe.set(x, 0, z);
   }
@@ -259,6 +264,7 @@ export class Knight {
       }
     }
     this.hearts--;
+    this.wpose?.recoil();
     this.invuln = 1.1;
     this.hurtTime = 1.1; this.strikeStep = 0;
     const dx = this.pos.x - fromX, dz = this.pos.z - fromZ, d = Math.hypot(dx, dz) || 1;
@@ -285,7 +291,10 @@ export class Knight {
       const slow = this.slashT > 0 ? 0.4 : this.charging > 0 ? 0.35 : 1;
       vx = (dx / len) * speed * slow; vz = (dz / len) * speed * slow;
     }
-    vx += this.kbx; vz += this.kbz;
+    // Feet push off and brake over a few frames, so starts, stops and turns carry weight.
+    const grip = this.dashTime > 0 ? 1 : 1 - Math.exp(-dt * (this.moving ? 15 : 19));
+    this.vx += (vx - this.vx) * grip; this.vz += (vz - this.vz) * grip;
+    vx = this.vx + this.kbx; vz = this.vz + this.kbz;
     const p = this.pos, nx = p.x + vx * dt, nz = p.z + vz * dt;
     // A roll can carry Wren over the ravine's edge; everything else glides along whatever it meets.
     const over = this.dashTime > 0 && map.canFall;
@@ -327,7 +336,7 @@ export class Knight {
     } else if (this.airY > 0) {
       this.vy -= GRAVITY * dt;
       this.airY += this.vy * dt;
-      if (this.airY <= 0) { this.airY = 0; this.vy = 0; this.landed = true; if (this.airSlashed) this.slam = true; this.airSlashed = false; this.airSlashT = 0; }
+      if (this.airY <= 0) { this.airY = 0; this.vy = 0; this.landed = true; if (this.airSlashed) this.slam = true; this.airSlashed = false; this.airSlashT = 0; this.wpose?.land(this.slam ? 1 : 0.6); }
     } else if (this.dashTime <= 0) {
       if (map.walkable(p.x, p.z)) this.lastSafe.set(p.x, 0, p.z);
       else this.falling = 0.7;
@@ -343,9 +352,11 @@ export class Knight {
       this.mixer.update(dt);
       const gs = dt > 0 ? Math.hypot(this.pos.x - this.prevX, this.pos.z - this.prevZ) / dt : 0;
       const si = ['Slash', 'Slash2', 'Slash3'].indexOf(this.cur), sa = si >= 0 ? this.acts[this.cur] : null;
-      const atk = this.airSlashT > 0 ? 4 : sa && sa.isRunning() ? si + 1 : 0;
-      const ap = atk === 4 ? 1 - this.airSlashT / AIR_SLASH_T : sa ? sa.time / sa.getClip().duration : 0;
-      this.wpose?.update(dt, this.t, this.cur === 'Idle' || this.cur === 'Walk' || this.cur === 'Run', this.cur === 'Walk' || (atk > 0 && atk < 4 && this.moving && gs > 0.4), Math.min(gs, 9), this.cur === 'Run', atk, ap, this.charging);
+      const atk = this.ultT >= 0 ? 5 : this.airSlashT > 0 ? 4 : sa && sa.isRunning() ? si + 1 : 0;
+      const turn = dt > 0 ? Math.atan2(Math.sin(this.facing - this.prevFace), Math.cos(this.facing - this.prevFace)) / dt : 0;
+      this.prevFace = this.facing;
+      const ap = atk === 5 ? Math.min(1, this.ultT / ULT.end) : atk === 4 ? 1 - this.airSlashT / AIR_SLASH_T : sa ? sa.time / sa.getClip().duration : 0;
+      this.wpose?.update(dt, this.t, this.cur === 'Idle' || this.cur === 'Walk' || this.cur === 'Run', this.cur === 'Walk' || (atk > 0 && atk < 4 && this.moving && gs > 0.4), Math.min(gs, 9), this.cur === 'Run', atk, ap, this.charging, turn);
       if (this.head && this.cur.startsWith('Slash')) this.levelHead();
     }
     this.prevX = this.pos.x; this.prevZ = this.pos.z;

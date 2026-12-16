@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
 /** Max samples kept; each sample is a blade base + tip pair. */
-const N = 40;
+const N = 72;
 
 const vert = /* glsl */ `
 attribute float aFade;
@@ -48,6 +48,7 @@ export class SwordTrail {
   private n = 0;
   private mat: THREE.ShaderMaterial;
   private geo = new THREE.BufferGeometry();
+  private d = new THREE.Vector3();
   private lb = new THREE.Vector3(); private lt = new THREE.Vector3();
   /** Seconds a sample stays visible. */
   life = 0.42;
@@ -89,7 +90,7 @@ export class SwordTrail {
     while (this.n > 0 && this.age[this.n - 1] > this.life) this.n--;
     if (emit) {
       const had = this.n > 0 && this.age[0] < 0.1;
-      const steps = had ? Math.min(4, Math.max(1, Math.ceil(this.lt.distanceTo(tip) / 0.25))) : 1;
+      const steps = had ? Math.min(14, Math.max(1, Math.ceil(this.lt.distanceTo(tip) / 0.16))) : 1;
       for (let s = 1; s <= steps; s++) {
         const k = s / steps;
         this.push(base, tip, k, had, dt * (1 - k));
@@ -117,7 +118,13 @@ export class SwordTrail {
     const top = Math.min(this.n, N - 1), lastB = this.base[top], lastT = this.tip[top];
     for (let i = top; i > 0; i--) { this.base[i] = this.base[i - 1]; this.tip[i] = this.tip[i - 1]; this.age[i] = this.age[i - 1]; }
     this.base[0] = lastB; this.tip[0] = lastT;
-    if (blend) { lastB.copy(this.lb).lerp(base, k); lastT.copy(this.lt).lerp(tip, k); }
+    if (blend) {
+      // Turn the blade about the hilt between frames, so gaps fill with an arc and not a straight chord.
+      const la = this.lt.distanceTo(this.lb), lb = tip.distanceTo(base);
+      lastB.copy(this.lb).lerp(base, k);
+      lastT.copy(this.lt).sub(this.lb).divideScalar(la || 1).multiplyScalar(1 - k).addScaledVector(this.d.copy(tip).sub(base).divideScalar(lb || 1), k);
+      lastT.normalize().multiplyScalar(la + (lb - la) * k).add(lastB);
+    }
     else { lastB.copy(base); lastT.copy(tip); }
     this.age[0] = age;
     this.n = Math.min(N, this.n + 1);

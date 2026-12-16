@@ -129,3 +129,19 @@
 #worldmap button:focus-visible { outline: 2px solid #ffd66e; outline-offset: 2px; }
 @media (max-aspect-ratio: 5/4) { #wmLegend { display: none; } }
 @media (max-width: 700px) { #wmPanel { top: auto; bottom: 20px; left: 20px; right: 72px; width: auto; transform: none; } }
+/* Ultimate: skill button, letterbox, move name and impact flash. */
+#skUlt { grid-area: 4 / 1; }
+#skUlt svg { fill: #ffe08a; stroke: none; }
+#skUlt.ready { box-shadow: 0 0 0 2px #fff0b8, 0 0 22px #ffcf5a; animation: bloomPulse .9s ease-in-out infinite; }
+#ultCut { position: fixed; inset: 0; z-index: 30; pointer-events: none; overflow: hidden; visibility: hidden; }
+#ultCut.on { visibility: visible; }
+#ultCut::before, #ultCut::after { content: ''; position: absolute; left: 0; right: 0; height: 10vh; background: #000; transition: transform .25s ease-out; }
+#ultCut::before { top: 0; transform: translateY(-100%); } #ultCut::after { bottom: 0; transform: translateY(100%); }
+#ultCut.on::before, #ultCut.on::after { transform: none; }
+#ultCut p { position: absolute; left: 7vw; bottom: 17vh; margin: 0; color: #fffbe6; font: italic 700 clamp(30px, 6vw, 68px)/1.1 'Palatino Linotype', Palatino, Georgia, serif; text-shadow: 0 0 18px rgba(150,255,140,.75), 0 3px 10px rgba(0,30,20,.9); opacity: 0; transform: translateX(-40px); transition: opacity .18s, transform .5s cubic-bezier(.1,.8,.2,1); }
+#ultCut p small { display: block; font: 600 15px system-ui, sans-serif; color: #ffe08a; margin-bottom: 4px; }
+#ultCut.name p { opacity: 1; transform: none; }
+#ultCut span { position: absolute; right: 24px; bottom: calc(5vh - 9px); z-index: 1; color: #b9c8b4; font: 13px system-ui, sans-serif; }
+#ultFlash { position: fixed; inset: 0; z-index: 29; pointer-events: none; background: #f6ffe4; opacity: 0; }
+#ultFlash.go { animation: ultFlash .55s ease-out; }
+@keyframes ultFlash { 0% { opacity: .95; } 12% { opacity: .6; } 100% { opacity: 0; } }
