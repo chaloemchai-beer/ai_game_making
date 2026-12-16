@@ -248,6 +248,7 @@ export class DarkTree {
       this.smoke.push(s);
       this.group.add(s);
     }
+    this.bloom = 0;
   }
 
   /** 0 = swallowed by darkness, 1 = alive again. */
