@@ -20,6 +20,7 @@ import { VillageZone } from './zones/village';
 import type { Zone } from './zones/zone';
 import { buildVillageGate, VILLAGE_GATE } from './zones/villagegate';
 import { buildCaveMouth, CAVE_MOUTH } from './zones/cavemouth';
+import { SwordTrail } from './swordtrail';
 
 type State = 'menu' | 'play' | 'finale' | 'end';
 
@@ -66,47 +67,29 @@ let state: State = 'menu';
 let time = 0, kills = 0, shake = 0, menuAngle = 0, roamTimer = 0, finaleT = 0;
 map.onRestored = (t) => { if (Math.random() < 0.4) sparkles.emit(t.x, t.z); };
 
-// ---- slash arc visual ----
-const arcMat = new THREE.MeshBasicMaterial({ color: 0xc8ffa0, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending });
-const ARC_SEGS = 32;
-const arc = new THREE.Group();
-const arcMesh = new THREE.Mesh(new THREE.RingGeometry(1.1, SLASH_RANGE, ARC_SEGS, 1, -SLASH_HALF, SLASH_HALF * 2), arcMat);
-arcMesh.geometry.setDrawRange(0, 0);
-arcMesh.rotation.x = -Math.PI / 2;
-arc.add(arcMesh);
-arc.position.y = 0.85;
-scene.add(arc);
-/** Trail sweep state: waits `delay`, reveals over `len` in direction `dir`, then fades. */
-const trail = { delay: 0, len: 0, t: -1, dir: 1 as 1 | -1 | 0, peak: 0.6 };
+// ---- blade trail ----
+const swordTrail = new SwordTrail();
+scene.add(swordTrail.mesh);
+const trailBase = new THREE.Vector3(), trailTip = new THREE.Vector3();
+/** Emission window for the current swing, in seconds from its start. */
+const trail = { t: -1, from: 0, to: 0 };
 
-/** Starts the blade trail for an attack step (1 right-to-left, 2 left-to-right, 3/4 overhead from the centre out). */
+/** Arms the trail for an attack step; it traces the blade from just before the strike to the follow-through. */
 function startTrail(step: number) {
   const [delay, len] = knight.swingWindow(step);
-  const big = step >= 3;
-  Object.assign(trail, { delay, len: Math.max(0.06, len), t: 0, dir: step === 1 ? 1 : step === 2 ? -1 : 0, peak: big ? 0.8 : 0.6 });
-  arc.scale.set(big ? 1.3 : 1, 1, big ? 1.3 : 1);
-  arc.position.y = step === 4 ? 0.4 : step === 3 ? 0.7 : 0.85;
-  arcMesh.geometry.setDrawRange(0, 0);
-  arcMat.opacity = 0;
+  Object.assign(trail, { t: 0, from: delay * 0.8, to: delay + len + 0.1 });
+  swordTrail.peak = step >= 3 ? 1 : 0.85;
 }
 
 function updateTrail(dt: number) {
-  if (trail.t < 0) return;
-  trail.t += dt;
-  // Follow Wren and her facing while the blade is out.
-  const p = knight.pos;
-  arc.position.x = p.x; arc.position.z = p.z;
-  arc.rotation.y = knight.facing - Math.PI / 2;
-  const u = (trail.t - trail.delay) / trail.len;
-  if (u <= 0) return;
-  const n = Math.max(1, Math.round(Math.min(1, u) * ARC_SEGS));
-  const start = trail.dir === 1 ? 0 : trail.dir === -1 ? ARC_SEGS - n : Math.round((ARC_SEGS - n) / 2);
-  arcMesh.geometry.setDrawRange(start * 6, n * 6);
-  const fade = Math.max(0, (u - 1) * trail.len - 0.06) / 0.38; // hold briefly, then fade over ~0.4 s
-  arcMat.opacity = trail.peak * Math.max(0, 1 - fade);
-  const g = 1 + Math.min(0.12, fade * 0.12);
-  arcMesh.scale.set(g, g, 1);
-  if (fade >= 1) { trail.t = -1; arcMat.opacity = 0; }
+  let emit = false;
+  if (trail.t >= 0) {
+    trail.t += dt;
+    emit = trail.t >= trail.from && trail.t <= trail.to && knight.dashTime <= 0;
+    if (trail.t > trail.to) trail.t = -1;
+  }
+  if (emit) { knight.wpose?.bladePoint(trailBase, 0.35); knight.wpose?.bladePoint(trailTip, 1.08); }
+  swordTrail.update(dt, emit && !!knight.wpose, trailBase, trailTip);
 }
 
 // ---- UI ----
@@ -568,7 +551,7 @@ function exitSpot(id: string) {
 
 function enterZone(z: Zone) {
   cave = z;
-  z.scene.add(knight.obj, arc);
+  z.scene.add(knight.obj, swordTrail.mesh);
   placeKnight(z.spawn.x, z.spawn.z, z.spawn.facing);
   visuals.setScene(z.scene);
   $('hud').classList.add('zone');
@@ -581,7 +564,7 @@ function enterVillage() { enterZone(new VillageZone()); }
 function leaveZone() {
   if (!cave) return;
   const id = cave.id;
-  scene.add(knight.obj, arc); // move shared objects home before the zone is freed
+  scene.add(knight.obj, swordTrail.mesh); // move shared objects home before the zone is freed
   cave.dispose();
   cave = null;
   talk(null);
@@ -798,4 +781,4 @@ renderer.setAnimationLoop(() => {
 });
 
 // Dev-only handles for play-testing from the console.
-if (import.meta.env.DEV) Object.assign(window, { knight, map, enemies, shrine, renderer, scene, visuals, husk, heart, buds, doSlash, updateTrail, wave, releaseWave, tickWave, cam, ui, bossBar, zones: { enterCave, enterVillage, leaveZone, interact, get cave() { return cave; } } });
+if (import.meta.env.DEV) Object.assign(window, { knight, map, enemies, shrine, renderer, scene, visuals, husk, heart, buds, doSlash, swordTrail, wave, releaseWave, tickWave, cam, ui, bossBar, zones: { enterCave, enterVillage, leaveZone, interact, get cave() { return cave; } } });

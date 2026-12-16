@@ -53,7 +53,7 @@ export class Knight {
   private strikeT = 0; private strikeStep = 0;
   kbx = 0; kbz = 0;
   lastSafe = new THREE.Vector3();
-  private wpose: WrenPose | null = null;
+  wpose: WrenPose | null = null;
   private prevX = 0; private prevZ = 0;
   private head: THREE.Bone | null = null;
   private hq = new THREE.Quaternion(); private hq2 = new THREE.Quaternion(); private hv = new THREE.Vector3(); private hAxis = new THREE.Vector3();

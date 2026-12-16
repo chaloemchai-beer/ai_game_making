@@ -219,7 +219,14 @@ export class Visuals {
   private shown = 0;
   private slow = 0;
   private warmup = 4;
-  private ratio = Math.min(devicePixelRatio, 2);
+  private fast = 0;
+  /** Highest pixel ratio we allow: device ratio, at most 2, and no more than ~2.4 MP rendered (≈1080p x1.15). */
+  private cap = Visuals.ratioCap();
+  private ratio = this.cap;
+
+  private static ratioCap() {
+    return Math.max(0.6, Math.min(devicePixelRatio, 2, Math.sqrt(2.4e6 / Math.max(1, innerWidth * innerHeight))));
+  }
 
   constructor(private renderer: THREE.WebGLRenderer, private scene: THREE.Scene, private camera: THREE.PerspectiveCamera, map: ShrineMap) {
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -231,11 +238,19 @@ export class Visuals {
     this.composer = new EffectComposer(renderer);
     this.renderPass = new RenderPass(scene, camera);
     this.composer.addPass(this.renderPass);
-    this.composer.addPass(new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.55, 0.5, 0.82));
+    // Bloom is a soft glow, so it runs at half the render size (about a quarter of the cost).
+    const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth / 2, innerHeight / 2), 0.55, 0.5, 0.82);
+    const bloomSize = bloom.setSize.bind(bloom);
+    bloom.setSize = (w: number, h: number) => bloomSize(Math.max(1, Math.round(w / 2)), Math.max(1, Math.round(h / 2)));
+    this.composer.addPass(bloom);
     this.composer.addPass(new OutputPass());
     this.grade = new ShaderPass(GradeShader);
     this.composer.addPass(this.grade);
-    addEventListener('resize', () => this.composer.setSize(innerWidth, innerHeight));
+    addEventListener('resize', () => {
+      this.cap = Visuals.ratioCap();
+      if (this.ratio > this.cap) this.applyRatio(this.cap); else this.composer.setSize(innerWidth, innerHeight);
+    });
+    this.applyRatio(this.ratio);
   }
 
   /** Render another scene (a zone such as the cave), or null for the shrine world. */
@@ -263,15 +278,19 @@ export class Visuals {
     this.ambience.update(t, k, this.camera);
   }
 
-  /** Drops the render resolution in steps when frames stay slow (integrated GPUs, big screens). */
+  /** Drops the render resolution quickly when frames run slow, and raises it again slowly when there is headroom. */
   private adaptResolution(dt: number) {
-    if ((this.warmup -= dt) > 0) return;
-    this.slow = dt > 1 / 45 ? this.slow + dt : Math.max(0, this.slow - dt * 0.5);
-    if (this.slow < 2 || this.ratio <= 0.6) return;
-    this.slow = 0;
-    this.ratio = Math.max(0.6, this.ratio - 0.25);
-    this.renderer.setPixelRatio(this.ratio);
-    this.composer.setPixelRatio(this.ratio);
+    if ((this.warmup -= dt) > 0 || dt > 0.25) return; // ignore tab switches and load hitches
+    this.slow = dt > 1 / 50 ? this.slow + dt : Math.max(0, this.slow - dt);
+    this.fast = dt < 1 / 70 ? this.fast + dt : 0;
+    if (this.slow > 0.8 && this.ratio > 0.6) { this.slow = 0; this.fast = 0; this.applyRatio(Math.max(0.6, this.ratio - 0.15)); }
+    else if (this.fast > 6 && this.ratio < this.cap) { this.fast = 0; this.applyRatio(Math.min(this.cap, this.ratio + 0.1)); }
+  }
+
+  private applyRatio(r: number) {
+    this.ratio = r;
+    this.renderer.setPixelRatio(r);
+    this.composer.setPixelRatio(r);
     this.renderer.setSize(innerWidth, innerHeight);
     this.composer.setSize(innerWidth, innerHeight);
   }

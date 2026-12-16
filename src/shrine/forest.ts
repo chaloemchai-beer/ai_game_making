@@ -156,7 +156,7 @@ function foliage(center: THREE.Vector3, radii: THREE.Vector3, cards: number, siz
 
 /** Tall broadleaf trunk with a flared, rooty base and bark streaks. */
 function trunkGeometry(height: number) {
-  const g = new THREE.CylinderGeometry(0.26, 0.42, height, 10, 14, true).translate(0, height / 2, 0);
+  const g = new THREE.CylinderGeometry(0.26, 0.42, height, 8, 9, true).translate(0, height / 2, 0);
   const p = g.attributes.position as THREE.BufferAttribute;
   const col: number[] = [];
   for (let i = 0; i < p.count; i++) {
