@@ -25,6 +25,57 @@ const SHAPES: Shape[] = [
   rect(10, -2.6, 13, 2.6), circle(25, 0, 7.5),
 ];
 
+/** Signed distance to the walkable area (negative inside). */
+export function shapeDist(x: number, z: number) {
+  let d = Infinity;
+  for (const s of SHAPES) {
+    if (s.k === 'c') d = Math.min(d, Math.hypot(x - s.x, z - s.z) - s.r);
+    else {
+      const dx = Math.max(s.x0 - x, 0, x - s.x1), dz = Math.max(s.z0 - z, 0, z - s.z1);
+      d = Math.min(d, dx || dz ? Math.hypot(dx, dz) : Math.max(s.x0 - x, x - s.x1, s.z0 - z, s.z1 - z));
+    }
+  }
+  return d;
+}
+
+/** River ravine between the hub and the east beacon (crossed by the bridge). */
+export const RAVINE = { cx: 15.1, half: 2.6 };
+export const inRavine = (x: number, z: number) => Math.abs(x - RAVINE.cx) < RAVINE.half && shapeDist(x, z) > 0;
+
+const hash = (x: number, y: number) => { const h = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return h - Math.floor(h); };
+export function noise2(x: number, y: number) {
+  const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi;
+  const u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
+  const a = hash(xi, yi), b = hash(xi + 1, yi), c = hash(xi, yi + 1), d = hash(xi + 1, yi + 1);
+  return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+}
+export const fbm = (x: number, y: number) => noise2(x, y) * 0.5 + noise2(x * 2.1, y * 2.1) * 0.3 + noise2(x * 4.3, y * 4.3) * 0.2;
+const sstep = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+
+/** Ground height: flat trails and clearings, rolling forest hills around them, a ravine to the east. */
+export function groundHeight(x: number, z: number) {
+  const d = shapeDist(x, z);
+  if (d <= 0) return 0;
+  let h = sstep(0, 12, d) * 3.5 + (fbm(x * 0.09, z * 0.09) - 0.5) * 3 * sstep(0, 6, d);
+  const rv = sstep(RAVINE.half + 0.2, RAVINE.half - 1.2, Math.abs(x - RAVINE.cx));
+  return h + (-4.5 - h) * rv;
+}
+
+/** 0..1 dirt amount: worn trails along the paths, dirt patches in clearings. */
+export function pathAmount(x: number, z: number) {
+  let p = 0;
+  for (const s of SHAPES) {
+    if (s.k !== 'r') continue;
+    const along = s.x1 - s.x0 > s.z1 - s.z0;
+    const inLen = along ? x >= s.x0 - 1 && x <= s.x1 + 1 : z >= s.z0 - 1 && z <= s.z1 + 1;
+    if (!inLen) continue;
+    const off = along ? Math.abs(z - (s.z0 + s.z1) / 2) : Math.abs(x - (s.x0 + s.x1) / 2);
+    p = Math.max(p, sstep(1.5, 0.5, off + (noise2(x * 0.7, z * 0.7) - 0.5) * 0.8));
+  }
+  if (shapeDist(x, z) < 0) p = Math.max(p, sstep(0.6, 0.78, fbm(x * 0.18 + 3, z * 0.18)));
+  return p;
+}
+
 export interface Tile { x: number; z: number; health: number; shown: number; jitter: number; sprout: Sprout | null }
 interface Sprout { x: number; z: number; rot: number; size: number; age: number; dying: boolean; kind: number; tile: Tile }
 
@@ -135,22 +186,9 @@ export class ShrineMap {
       this.mesh.setMatrixAt(i, m);
       this.paint(i);
     });
+    this.mesh.visible = false; // the forest terrain (forest.ts) draws the ground now
     scene.add(this.mesh);
     this.sprouts = new Sprouts(scene);
-
-    // Rock underside of each landmass.
-    const rockMat = new THREE.MeshStandardMaterial({ color: 0x6b5a4c, roughness: 1, flatShading: true });
-    for (const s of SHAPES) {
-      if (s.k === 'c') {
-        const base = new THREE.Mesh(new THREE.CylinderGeometry(s.r + 0.3, s.r * 0.3, 9, 22, 2), rockMat);
-        base.position.set(s.x, -4.75, s.z);
-        scene.add(base);
-      } else {
-        const base = new THREE.Mesh(new THREE.BoxGeometry(s.x1 - s.x0 + 0.4, 3, s.z1 - s.z0 + 0.4), rockMat);
-        base.position.set((s.x0 + s.x1) / 2, -1.75, (s.z0 + s.z1) / 2);
-        scene.add(base);
-      }
-    }
 
     // Ruins: pillars around the hub and an arch on the south path.
     const stone = new THREE.MeshStandardMaterial({ color: 0x9a94a0, flatShading: true });
@@ -171,17 +209,6 @@ export class ShrineMap {
     lintel.position.set(0, 4.3, 15);
     lintel.castShadow = true;
     scene.add(lintel);
-    const rockGeo = new THREE.DodecahedronGeometry(0.7, 0);
-    for (let i = 0; i < 26; i++) {
-      const t = this.tiles[(Math.random() * this.tiles.length) | 0];
-      if (Math.hypot(t.x, t.z) < 8 || Math.abs(t.x) < 3 || Math.abs(t.z) < 3) continue;
-      const r = new THREE.Mesh(rockGeo, stone);
-      r.position.set(t.x, 0.15, t.z);
-      r.scale.set(0.6 + Math.random(), 0.4 + Math.random() * 0.5, 0.6 + Math.random());
-      r.castShadow = true;
-      scene.add(r);
-    }
-
     // Bridge planks (hidden below until raised).
     this.bridge = new THREE.Group();
     const plank = new THREE.MeshStandardMaterial({ color: 0xa07a4e, flatShading: true });
@@ -194,6 +221,13 @@ export class ShrineMap {
     this.bridge.position.y = -12;
     this.bridge.visible = false;
     scene.add(this.bridge);
+  }
+
+  tileAt(x: number, z: number): Tile | null {
+    const ix = Math.round(x / TILE + this.N), iz = Math.round(z / TILE + this.N);
+    if (ix < 0 || iz < 0 || ix >= this.side || iz >= this.side) return null;
+    const i = this.grid[ix * this.side + iz];
+    return i < 0 ? null : this.tiles[i];
   }
 
   get percent() { return this.restored / this.tiles.length; }
@@ -229,8 +263,7 @@ export class ShrineMap {
       this.onRestored(t);
       if (!t.sprout) {
         const r = Math.random();
-        if (r < 0.08) this.sprouts.add(t, r < 0.04 ? 0 : 1);
-        else if (r < 0.3) this.sprouts.add(t, 2);
+        if (r < 0.22) this.sprouts.add(t, 2);
       }
     }
     t.health = 1;

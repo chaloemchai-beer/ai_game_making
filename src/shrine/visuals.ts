@@ -4,7 +4,8 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
-import { TILE, type ShrineMap } from './map';
+import { TILE, pathAmount, type ShrineMap } from './map';
+import { Forest } from './forest';
 
 const BLIGHT_SKY = new THREE.Color(0x5e5468);
 const CLEAR_SKY = new THREE.Color(0x9fd8f0);
@@ -78,9 +79,10 @@ class Grass {
     let i = 0;
     map.tiles.forEach((t, ti) => {
       for (let k = 0; k < CLUMPS_PER_TILE; k++, i++) {
-        p.set(t.x + (Math.random() - 0.5) * TILE, t.jitter * 0.07, t.z + (Math.random() - 0.5) * TILE);
+        p.set(t.x + (Math.random() - 0.5) * TILE, 0, t.z + (Math.random() - 0.5) * TILE);
+        const worn = pathAmount(p.x, p.z);
         q.setFromAxisAngle(up, Math.random() * 6.28);
-        m.compose(p, q, s.setScalar(0.8 + Math.random() * 0.5));
+        m.compose(p, q, s.setScalar(worn > 0.5 ? 0 : (0.8 + Math.random() * 0.5) * (1 - worn)));
         this.mesh.setMatrixAt(i, m);
         seed[i] = Math.random();
         this.owner.push(ti);
@@ -200,12 +202,19 @@ const GradeShader = {
 /** Restore-driven look for the shrine: grass, fog, sky, light shafts and post-processing. */
 export class Visuals {
   private grass: Grass;
+  private forest: Forest;
   private ambience: Ambience;
   private composer: EffectComposer;
   private grade: ShaderPass;
   private shown = 0;
+  private slow = 0;
+  private warmup = 4;
+  private ratio = Math.min(devicePixelRatio, 2);
 
-  constructor(renderer: THREE.WebGLRenderer, private scene: THREE.Scene, private camera: THREE.PerspectiveCamera, map: ShrineMap) {
+  constructor(private renderer: THREE.WebGLRenderer, private scene: THREE.Scene, private camera: THREE.PerspectiveCamera, map: ShrineMap) {
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.15;
+    this.forest = new Forest(scene, map);
     this.grass = new Grass(scene, map);
     this.ambience = new Ambience(scene);
     this.composer = new EffectComposer(renderer);
@@ -218,6 +227,7 @@ export class Visuals {
   }
 
   update(dt: number, t: number, restore: number) {
+    this.adaptResolution(dt);
     this.shown += (restore - this.shown) * Math.min(1, dt * 2);
     const k = this.shown;
     (this.scene.background as THREE.Color).copy(BLIGHT_SKY).lerp(CLEAR_SKY, k);
@@ -227,7 +237,21 @@ export class Visuals {
     fog.far = THREE.MathUtils.lerp(70, 130, k);
     this.grade.uniforms.uRestore.value = k;
     this.grass.update(t);
+    this.forest.update(t, k);
     this.ambience.update(t, k, this.camera);
+  }
+
+  /** Drops the render resolution in steps when frames stay slow (integrated GPUs, big screens). */
+  private adaptResolution(dt: number) {
+    if ((this.warmup -= dt) > 0) return;
+    this.slow = dt > 1 / 45 ? this.slow + dt : Math.max(0, this.slow - dt * 0.5);
+    if (this.slow < 2 || this.ratio <= 0.6) return;
+    this.slow = 0;
+    this.ratio = Math.max(0.6, this.ratio - 0.25);
+    this.renderer.setPixelRatio(this.ratio);
+    this.composer.setPixelRatio(this.ratio);
+    this.renderer.setSize(innerWidth, innerHeight);
+    this.composer.setSize(innerWidth, innerHeight);
   }
 
   render() { this.composer.render(); }

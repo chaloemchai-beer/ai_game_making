@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { createScene } from '../game/scene';
 import { Effects, Sparkles } from '../game/effects';
 import { Sfx } from '../game/audio';
-import { ShrineMap, SPOTS, GAP } from './map';
+import { ShrineMap, SPOTS, GAP, inRavine } from './map';
 import { Knight, SLASH_RANGE, SLASH_HALF } from './knight';
 import { Enemies, type Enemy } from './enemies';
 import { Shrine, Life, type Beacon } from './objects';
@@ -232,12 +232,15 @@ function readMove(): [number, number] {
 function update(dt: number) {
   time += dt;
   const [dx, dz] = readMove();
+  const px = knight.pos.x, pz = knight.pos.z;
   knight.move(dx, dz, dt, map);
+  // The forest is solid: a dash can only carry you off the trail into the river ravine.
+  if (!map.walkable(knight.pos.x, knight.pos.z) && !inRavine(knight.pos.x, knight.pos.z)) { knight.pos.x = px; knight.pos.z = pz; }
   shrine.blockGate(knight.pos);
   if (shrine.pushBlock(knight.pos, map)) {
     map.openBridge();
     sfx.rumble();
-    banner('A bridge rises across the chasm!');
+    banner('A bridge rises across the river!');
     shake = 0.4;
   }
   if (knight.update(dt, map) === 'fell') { sfx.hurt(); shake = 0.4; }
@@ -333,4 +336,4 @@ renderer.setAnimationLoop(() => {
 });
 
 // Dev-only handles for play-testing from the console.
-if (import.meta.env.DEV) Object.assign(window, { knight, map, enemies, shrine });
+if (import.meta.env.DEV) Object.assign(window, { knight, map, enemies, shrine, renderer, scene, visuals });
