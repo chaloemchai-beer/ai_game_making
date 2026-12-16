@@ -67,8 +67,20 @@ addEventListener('keydown', (e) => {
 });
 addEventListener('keyup', (e) => keys.delete(e.code));
 addEventListener('blur', () => keys.clear());
-renderer.domElement.addEventListener('pointerdown', (e) => {
+// Mouse look: click the game to capture the mouse, Esc to release.
+const cam = { yaw: 0, pitch: 0.32, lastMouse: -99, fwdHeld: false };
+const canvasEl = renderer.domElement;
+const locked = () => document.pointerLockElement === canvasEl;
+const lockMouse = () => { if (!locked()) void canvasEl.requestPointerLock()?.catch?.(() => {}); };
+addEventListener('mousemove', (e) => {
+  if (!locked() || state !== 'play') return;
+  cam.yaw -= e.movementX * 0.0028;
+  cam.pitch = THREE.MathUtils.clamp(cam.pitch + e.movementY * 0.002, -0.05, 1.05);
+  cam.lastMouse = performance.now();
+});
+canvasEl.addEventListener('pointerdown', (e) => {
   if (state !== 'play') return;
+  if (!locked()) { lockMouse(); return; }
   if (e.button === 0) doSlash();
   if (e.button === 2) doDash();
 });
@@ -99,6 +111,9 @@ function startGame() {
   ring('wisp', SPOTS.east, 1, 'east', 4.5, 1);
   ring('slime', { x: 0, z: 0 }, 3, 'hub', 9, 0.6);
   time = 0; kills = 0; roamTimer = 10; shake = 0;
+  cam.yaw = 0; cam.pitch = 0.32;
+  camera.position.set(SPOTS.start.x, 6, SPOTS.start.z + 8);
+  lockMouse();
   state = 'play';
   show('menu', false); show('end', false); show('hud', true);
   banner('Awaken the 3 Ancient Beacons');
@@ -106,6 +121,7 @@ function startGame() {
 
 function endGame(win: boolean) {
   state = 'end';
+  if (locked()) document.exitPointerLock();
   sfx.stopMusic();
   if (win) sfx.win(); else sfx.lose();
   const pct = Math.floor(map.percent * 100);
@@ -206,7 +222,11 @@ function readMove(): [number, number] {
   if (keys.has('KeyS') || keys.has('ArrowDown')) dz += 1;
   if (keys.has('KeyA') || keys.has('ArrowLeft')) dx -= 1;
   if (keys.has('KeyD') || keys.has('ArrowRight')) dx += 1;
-  return [dx, dz];
+  // Camera-relative: W = away from the camera, D = camera's right.
+  const s = Math.sin(cam.yaw), c = Math.cos(cam.yaw);
+  const fwd = -dz, right = dx;
+  cam.fwdHeld = fwd > 0;
+  return [-s * fwd + c * right, -c * fwd - s * right];
 }
 
 function update(dt: number) {
@@ -250,11 +270,12 @@ function update(dt: number) {
   if (knight.hearts <= 0) endGame(false);
 }
 
-// ---- camera: elevated third-person (~50 degrees), follows automatically ----
+// ---- camera: free third-person, over the right shoulder, mouse orbits ----
+camera.fov = 60;
+camera.updateProjectionMatrix();
 const camPos = new THREE.Vector3();
 const look = new THREE.Vector3();
-const lead = new THREE.Vector3();
-const leadTarget = new THREE.Vector3();
+const focus = new THREE.Vector3();
 function updateCamera(dt: number) {
   if (state === 'menu') {
     menuAngle += dt * 0.1;
@@ -262,17 +283,25 @@ function updateCamera(dt: number) {
     camera.lookAt(0, 0, 0);
     return;
   }
-  const p = knight.pos;
-  const focusX = state === 'finale' ? 0 : p.x, focusZ = state === 'finale' ? 0 : p.z;
-  const zoom = state === 'finale' ? 1.6 : 1;
-  leadTarget.set(knight.moving ? knight.dirX * 2.5 : 0, 0, knight.moving ? knight.dirZ * 2.5 : 0);
-  lead.lerp(leadTarget, 1 - Math.exp(-dt * 2.5));
-  camPos.set(focusX + lead.x, 15 * zoom, focusZ + lead.z + 12 * zoom);
-  camera.position.lerp(camPos, 1 - Math.exp(-dt * (state === 'finale' ? 1.5 : 4)));
+  const finale = state === 'finale';
+  if (finale) { cam.yaw += dt * 0.35; cam.pitch += (0.45 - cam.pitch) * dt; }
+  else if (knight.moving && cam.fwdHeld && performance.now() - cam.lastMouse > 1500) {
+    // No mouse input lately and walking forward: drift behind the knight (strafing never spins the view).
+    const behind = knight.facing + Math.PI;
+    cam.yaw += Math.atan2(Math.sin(behind - cam.yaw), Math.cos(behind - cam.yaw)) * Math.min(1, dt * 1.2);
+  }
+  const dist = finale ? 24 : 6.5;
+  const s = Math.sin(cam.yaw), c = Math.cos(cam.yaw), cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
+  const shoulder = finale ? 0 : 0.7; // offset to the camera's right
+  if (finale) focus.set(0, 3, 0);
+  else focus.set(knight.pos.x + c * shoulder, Math.max(0, knight.pos.y) + 1.6, knight.pos.z - s * shoulder);
+  camPos.set(focus.x + s * cp * dist, focus.y + sp * dist, focus.z + c * cp * dist);
+  camPos.y = Math.max(0.6, camPos.y);
+  camera.position.lerp(camPos, 1 - Math.exp(-dt * (finale ? 2 : 14)));
   shake = Math.max(0, shake - dt);
-  const s = shake * 0.5;
-  look.set(focusX + lead.x + (Math.random() - 0.5) * s, 0.5, focusZ + lead.z - 1.5 + (Math.random() - 0.5) * s);
-  camera.lookAt(look);
+  const j = shake * 0.25;
+  look.set(focus.x - s * 2 + (Math.random() - 0.5) * j, focus.y - 0.2 + (Math.random() - 0.5) * j, focus.z - c * 2);
+  camera.lookAt(finale ? focus : look);
 }
 
 let last = performance.now();
