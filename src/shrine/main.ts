@@ -22,8 +22,9 @@ import { buildVillageGate, VILLAGE_GATE } from './zones/villagegate';
 import { buildCaveMouth, CAVE_MOUTH } from './zones/cavemouth';
 import { SwordTrail } from './swordtrail';
 import { Ruins } from './ruins';
+import { SlimeMerge } from './slimemerge';
 
-type State = 'menu' | 'play' | 'finale' | 'end';
+type State = 'menu' | 'play' | 'intro' | 'finale' | 'end';
 
 const { renderer, scene, camera } = createScene(document.getElementById('app')!);
 const map = new ShrineMap(scene);
@@ -55,6 +56,7 @@ const waveTip = new THREE.Vector3();
 buildCaveMouth(scene);
 buildVillageGate(scene);
 const ruins = new Ruins(scene);
+const merge = new SlimeMerge(scene);
 const buds = new Glimmerbuds(scene, groundHeight);
 let budBase = 0, budHint = false;
 const ui = new Hud();
@@ -115,6 +117,7 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyM') { sfx.toggleMute(); soundLabel(); }
   if (state === 'menu') menuKey(e.code);
   else if (state === 'end' && (e.code === 'KeyR' || e.code === 'Enter')) startGame();
+  else if (state === 'intro' && (e.code === 'Space' || e.code === 'Escape' || e.code === 'KeyE' || e.code === 'Enter')) merge.skip();
   else if (state === 'play') {
     if (e.code === 'Space' && knight.jump()) sfx.jump();
     if (e.code === 'KeyC') doDash();
@@ -171,7 +174,38 @@ function menuKey(code: string) {
 $('restartBtn').addEventListener('click', startGame);
 
 // ---- flow ----
+/** Boss intro: the Blight's slimes fuse into the Core (slimemerge.ts drives the camera). */
+let introYaw = 0;
+function startIntro() {
+  if (state !== 'play' || cave) return;
+  introYaw = Math.atan2(knight.pos.x, knight.pos.z) || cam.yaw;
+  state = 'intro';
+  knight.block(false);
+  $('hud').style.opacity = '0';
+  merge.start({
+    puff: (x, z, n) => puffs.emit(x, z, n, 0.9, 2.5),
+    rumble: () => { sfx.rumble(); shake = Math.max(shake, 0.35); },
+    merge: () => {
+      enemies.spawn('core', 0, 0, 'boss');
+      const c = enemies.core!;
+      c.age = 1; // the intro grows it in itself
+      c.t = 2 * introYaw; // start its orbit where the slimes fused
+      sfx.boss(); shake = 0.9;
+      fx.ring(0, 0, 10, 0xb040ff, 1.2);
+      puffs.emit(0, 0, 60, 3, 5);
+      return c.obj;
+    },
+    caption: () => {},
+    done: () => {
+      state = 'play';
+      $('hud').style.opacity = '';
+      banner('The barrier falls... the Blight Core awakens!');
+    },
+  }, introYaw);
+}
+
 function startGame() {
+  if (merge.active) { merge.clear(); $('hud').style.opacity = ''; }
   leaveZone();
   caveSeed = false;
   fading = false;
@@ -462,8 +496,7 @@ function tryAwaken(pressed: boolean) {
     banner(`Beacon awakened ${n}/3`);
     if (n === 3) {
       shrine.openGate();
-      enemies.spawn('core', 0, 0, 'boss');
-      window.setTimeout(() => { banner('The barrier falls... the Blight Core awakens!'); sfx.rumble(); shake = 0.7; }, 1600);
+      window.setTimeout(startIntro, 1400);
     }
   }
 }
@@ -784,6 +817,14 @@ function updateCamera(dt: number) {
     camera.lookAt(SPOTS.start.x + 2.5 + sway * 0.6, 2.4, SPOTS.start.z - 10);
     return;
   }
+  if (state === 'intro') {
+    shake = Math.max(0, shake - dt);
+    const j = shake * 0.3;
+    camera.position.lerp(merge.camPos, 1 - Math.exp(-dt * 4));
+    look.copy(merge.camLook); look.x += (Math.random() - 0.5) * j; look.y += (Math.random() - 0.5) * j;
+    camera.lookAt(look);
+    return;
+  }
   const finale = state === 'finale';
   if (finale) { cam.yaw += dt * 0.35; cam.pitch += (0.45 - cam.pitch) * dt; }
   else if (knight.moving && cam.fwdHeld && performance.now() - cam.lastMouse > 1500) {
@@ -814,6 +855,7 @@ renderer.setAnimationLoop(() => {
   last = now;
 
   if (state === 'play') update(dt);
+  if (state === 'intro') { time += dt; merge.update(dt); knight.update(dt, map); }
   if (state === 'finale') {
     finaleT -= dt;
     knight.update(dt, map);
@@ -848,4 +890,4 @@ renderer.setAnimationLoop(() => {
 });
 
 // Dev-only handles for play-testing from the console.
-if (import.meta.env.DEV) Object.assign(window, { knight, map, enemies, shrine, renderer, scene, visuals, husk, heart, buds, doSlash, swordTrail, wave, releaseWave, tickWave, cam, ui, bossBar, ruins, zones: { enterCave, enterVillage, leaveZone, interact, get cave() { return cave; } } });
+if (import.meta.env.DEV) Object.assign(window, { knight, map, enemies, shrine, renderer, scene, visuals, husk, heart, buds, doSlash, swordTrail, wave, releaseWave, tickWave, cam, ui, bossBar, ruins, merge, startIntro: () => startIntro(), zones: { enterCave, enterVillage, leaveZone, interact, get cave() { return cave; } } });
