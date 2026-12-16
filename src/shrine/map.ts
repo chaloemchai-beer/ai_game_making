@@ -26,6 +26,7 @@ export const ARENAS = [
   { x: 0, z: -26, r: 11 },   // north, Thorn Husk
   { x: 27, z: 0, r: 9.5 },   // east (stops short of the ravine)
   { x: -26, z: 25, r: 5.5 }, // old town crossroads
+  { x: -26, z: 48, r: 8.5 }, // old town plaza
 ];
 
 /**
@@ -39,17 +40,27 @@ export const OLD_TOWN = {
   buildings: [
     [-34, 16.6, 6, 6.2, 3], [-21.2, 16.4, 4.6, 5.6, 4], [-16, 17.4, 4.6, 5, 2],
     [-34.6, 33.4, 5.2, 6, 2], [-20.4, 33.2, 5.6, 5.4, 3], [-14.6, 32.6, 3.6, 4.4, 1],
-  ] as [number, number, number, number, number][],
+    // South: around the plaza and along the old highway.
+    [-38.6, 47.5, 5, 6, 2, 1], [-15, 41.5, 5, 4.4, 3, 1], [-20, 55, 6, 5, 2, -1], [-33, 56, 5, 4.6, 1, -1],
+  ] as [number, number, number, number, number, number?][],
+  /** Kept clear of trees but not built on: under the highway overpass. */
+  clear: [[-9, 50, 5, 18]] as [number, number, number, number][],
+  /** Overpass across the highway: deck along z at x, from z0 to z1, broken south end collapsed. */
+  overpass: { x: -9, z0: 42, z1: 53.5, y: 5.2 },
   /** Wrecks parked on the streets (oriented boxes): [cx, cz, length, width, yaw]. Not walkable. */
   wrecks: [
     [-18.6, 27.4, 9, 2.6, 0.1], // the bus
     [-33.2, 22.7, 4.2, 1.9, -0.45], // a car
     [-24.4, 34.6, 4.1, 1.9, 1.35],  // a car on the south street
+    [-26, 48, 3.4, 3.4, 0.785],     // the plaza fountain
+    [-17.5, 47, 4.2, 1.9, 0.25],    // a car on the highway
+    [-29.8, 48.7, 4.0, 1.9, -0.6],  // a van at the plaza edge
   ] as [number, number, number, number, number][],
 };
 /** True inside a building lot (grown by `pad`), so the forest keeps out of the town. */
 export function inRuins(x: number, z: number, pad = 0) {
   for (const [cx, cz, w, d] of OLD_TOWN.buildings) if (Math.abs(x - cx) < w / 2 + pad && Math.abs(z - cz) < d / 2 + pad) return true;
+  for (const [cx, cz, w, d] of OLD_TOWN.clear) if (Math.abs(x - cx) < w / 2 + pad && Math.abs(z - cz) < d / 2 + pad) return true;
   return false;
 }
 /** True inside a wreck's footprint. */
@@ -68,7 +79,9 @@ const SHAPES: Shape[] = [
   circle(0, -25, 7.5), rect(-2.2, -19, 2.2, -10),
   rect(10, -2.6, 13, 2.6), circle(25, 0, 7.5),
   // Old town: road from the start clearing, main street, cross street.
-  rect(-14, 23.3, -5, 26.7), rect(-38, 21, -12.5, 29), rect(-28.5, 12.6, -23.5, 37.5),
+  rect(-14, 23.3, -5, 26.7), rect(-38, 21, -12.5, 29), rect(-28.5, 12.6, -23.5, 41),
+  // South: plaza, old highway east to a road back up to the start clearing.
+  rect(-34, 46, -5, 50), rect(-7, 29, -3, 50),
 ];
 /** Distance from an arena's rim (negative inside). Clutter stays out past `pad`. */
 export function arenaDist(x: number, z: number) {
@@ -123,7 +136,7 @@ export function groundHeight(x: number, z: number) {
   const vista = sstep(-33, -38, z) * sstep(vw + 4, vw - 1, Math.abs(x + 2));
   h += (-0.6 + (fbm(x * 0.2, z * 0.2) - 0.5) * 0.6 - h) * vista;
   // The old town sits on a flat terrace (its blocks stay level; hills rise again past its edge).
-  const tx = Math.max(-40 - x, 0, x + 10), tz = Math.max(11 - z, 0, z - 39.5);
+  const tx = Math.max(-42 - x, 0, x + (z > 30 ? 1 : 10)), tz = Math.max(11 - z, 0, z - 58.5);
   h *= 1 - sstep(5, 0.5, Math.hypot(tx, tz)) * 0.94;
   const rv = sstep(RAVINE.half + 0.2, RAVINE.half - 1.2, dx);
   const bed = -4.5 + (FALL.top - 1.2 + 4.5) * sstep(FALL.z + 0.3, FALL.z - 0.6, z);
@@ -235,7 +248,7 @@ export class ShrineMap implements Ground {
   restored = 0;
   bridgeOpen = false;
   onRestored: (t: Tile) => void = () => {};
-  private N = Math.ceil(40 / TILE);
+  private N = Math.ceil(52 / TILE);
   private side = this.N * 2 + 1;
   private grid = new Int32Array(this.side * this.side).fill(-1);
   private mesh: THREE.InstancedMesh;

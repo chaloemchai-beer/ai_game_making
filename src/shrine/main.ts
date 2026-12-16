@@ -202,7 +202,8 @@ function startGame() {
   huskSeen = armorHint = false;
   // Old town: slimes nest among the wrecks, a wisp guards the relic.
   ruins.reset(); townSeen = false;
-  for (const [x, z] of [[-30, 24], [-21, 22.6], [-26, 31], [-34, 26.5]]) enemies.spawn('slime', x, z, 'roam');
+  for (const [x, z] of [[-30, 24], [-21, 22.6], [-26, 31], [-34, 26.5], [-24, 45], [-15, 48], [-30, 51.5]]) enemies.spawn('slime', x, z, 'roam');
+  enemies.spawn('wisp', -26, 52, 'roam');
   enemies.spawn('wisp', OLD_TOWN.relic.x + 1.5, OLD_TOWN.relic.z + 2.5, 'roam');
   heart.spawn(SPOTS.west.x - 5, SPOTS.west.z);
   heartSeen = false;
@@ -306,6 +307,21 @@ function strike(x: number, z: number, f: number, range: number, half: number, fi
       fx.ring(hp.x, hp.z, 11, 0xb6ff8a, 1);
       for (let i = 0; i < 3; i++) life.dropHeart(hp.x + (Math.random() - 0.5) * 3, hp.z + (Math.random() - 0.5) * 3);
       banner('The Blight Heart withers away!');
+    }
+  }
+  for (const n of ruins.slashNests(x, z, f, range, half, bud ? 0.35 : fin ? 2 : 1)) {
+    any = true;
+    if (!bud) sfx.hit();
+    puffs.emit(n.x, n.z, 6, 0.8, 2);
+    ui.number(n.x, 2.2, n.z, dmgText(fin, bud), fin ? 'crit' : '');
+    if (n.hp <= 0) {
+      sfx.chain(2); shake = Math.max(shake, 0.45);
+      puffs.emit(n.x, n.z, 40, 1.8, 4);
+      fx.ring(n.x, n.z, 6, 0xb6ff8a, 0.6);
+      map.restoreCircle(n.x, n.z, 6);
+      life.dropHeart(n.x + 1, n.z);
+      const left = ruins.nestsLeft;
+      banner(left ? `Blight Nest destroyed (${3 - left}/3)` : 'The last nest bursts... the thorns around the Sunstone wither!');
     }
   }
   const killed = slashNumbers(enemies, fin, () => enemies.slash(x, z, f, range, half, fin ? 2 : 1), bud);
@@ -469,7 +485,9 @@ function startFinale() {
 let townSeen = false;
 function prompt(): string {
   const p = knight.pos;
-  if (ruins.nearRelic(p.x, p.z)) return 'Press E to take the Sunstone';
+  if (ruins.nearRelic(p.x, p.z)) return ruins.sealed ? `Black thorns seal the Sunstone. Destroy the Blight Nests (${3 - ruins.nestsLeft}/3)` : 'Press E to take the Sunstone';
+  const mem = ruins.nearMemory(p.x, p.z);
+  if (mem) return `Press E to pick up the ${mem.name}`;
   if (nearMouth()) return 'Press E to enter Rootbound Hollow';
   if (nearGate()) return 'Press E to enter Mossbrook Village';
   for (const b of shrine.beacons) {
@@ -515,7 +533,24 @@ function interact() {
     $('objective').textContent = cave.objective();
     return;
   }
-  if (ruins.nearRelic(knight.pos.x, knight.pos.z)) {
+  const mem = ruins.nearMemory(knight.pos.x, knight.pos.z);
+  if (mem) {
+    ruins.takeMemory(mem);
+    sfx.chain(1);
+    sparkles.emit(mem.x, mem.z, 24, 1, 3);
+    const n = ruins.memoriesFound;
+    talk({ who: `${mem.name} (${n}/3)`, text: mem.text });
+    if (n === 3) {
+      knight.hearts = knight.maxHearts;
+      map.restoreCircle(OLD_TOWN.center.x, OLD_TOWN.center.z + 12, 16);
+      fx.ring(knight.pos.x, knight.pos.z, 10, 0xffe6a8, 1);
+      sfx.beacon(); shake = 0.3;
+      banner('Memories of the old world restored! The town blooms');
+      for (let i = 0; i < 3; i++) life.bunny(knight.pos.x + (Math.random() - 0.5) * 5, knight.pos.z + (Math.random() - 0.5) * 5);
+    } else banner(`Memory found (${n}/3)`);
+    return;
+  }
+  if (ruins.nearRelic(knight.pos.x, knight.pos.z) && !ruins.sealed) {
     ruins.takeRelic();
     knight.maxHearts++; knight.hearts = knight.maxHearts;
     sfx.heart(); shake = 0.3;
@@ -634,10 +669,12 @@ function hud(promptText: string, dt = 0.016) {
     ui.bakeMap(cave.id, (x, z) => cave!.walkable(x, z), x0, z0, size);
     marks.push(...cave.markers());
   } else {
-    ui.bakeMap('shrine', (x, z) => map.walkable(x, z), -40, -40, 80);
+    ui.bakeMap('shrine', (x, z) => map.walkable(x, z), -44, -44, 104);
     for (const b of shrine.beacons) marks.push({ x: b.x, z: b.z, kind: b.awake ? 'beaconOn' : 'beacon' });
     marks.push({ x: CAVE_MOUTH.x, z: CAVE_MOUTH.z, kind: 'cave' }, { x: VILLAGE_GATE.x, z: VILLAGE_GATE.z, kind: 'village' });
     if (!ruins.relicTaken) marks.push({ x: OLD_TOWN.relic.x, z: OLD_TOWN.relic.z, kind: 'relic' });
+    for (const n of ruins.nests) if (n.hp > 0) marks.push({ x: n.x, z: n.z, kind: 'nest' });
+    for (const m of ruins.memories) if (!m.taken) marks.push({ x: m.x, z: m.z, kind: 'memory' });
     for (const e of enemies.list) marks.push({ x: e.obj.position.x, z: e.obj.position.z, kind: e.kind === 'core' ? 'boss' : 'enemy' });
     if (husk.alive) marks.push({ x: husk.pos.x, z: husk.pos.z, kind: 'boss' });
     if (heart.alive) marks.push({ x: heart.pos.x, z: heart.pos.z, kind: 'boss' });
@@ -708,13 +745,24 @@ function update(dt: number) {
     if (t && !(t.x > GAP.x0 && Math.abs(t.z) < 3 && !map.bridgeOpen)) enemies.spawn('slime', t.x, t.z, 'roam');
   }
 
-  ruins.update(time);
+  ruins.update(time, dt);
+  ruins.blockCage(knight.pos);
+  const nest = ruins.tickNests(dt, knight.pos.x, knight.pos.z);
+  if (nest && enemies.list.length < 16 && !enemies.core) {
+    const a = Math.random() * Math.PI * 2;
+    enemies.spawn('slime', nest.x + Math.cos(a) * 1.8, nest.z + Math.sin(a) * 1.8, 'roam');
+    puffs.emit(nest.x, nest.z, 10, 1, 2);
+  }
   if (!townSeen && knight.pos.x < -14 && knight.pos.z > 12) { townSeen = true; banner('The Old Town: ruins of the world before'); }
   const healed = life.update(dt, knight.pos, map);
   if (healed) { knight.hearts = Math.min(knight.maxHearts, knight.hearts + healed); sfx.heart(); ui.number(knight.pos.x, 2.2, knight.pos.z, `+${healed * HP_PER_HEART}`, 'heal'); }
 
   $('beacons').innerHTML = `Beacons <b>${shrine.awakeCount}/3</b>`;
-  $('objective').textContent = shrine.awakeCount < 3 ? 'Follow the purple beams to the beacons' : 'Destroy the Blight Core at the Ancient Tree';
+  const inTown = (knight.pos.x < -12 && knight.pos.z > 12) || (knight.pos.z > 38 && knight.pos.x < -2);
+  $('objective').textContent = inTown && !ruins.relicTaken
+    ? (ruins.sealed ? `Old Town: destroy the Blight Nests ${3 - ruins.nestsLeft}/3 · Memories ${ruins.memoriesFound}/3` : `Old Town: claim the Sunstone · Memories ${ruins.memoriesFound}/3`)
+    : inTown && ruins.memoriesFound < 3 ? `Old Town: find the lost memories ${ruins.memoriesFound}/3`
+    : shrine.awakeCount < 3 ? 'Follow the purple beams to the beacons' : 'Destroy the Blight Core at the Ancient Tree';
   $('restorePct').textContent = `${Math.floor(map.percent * 100)}%`;
   hud(prompt(), dt);
 

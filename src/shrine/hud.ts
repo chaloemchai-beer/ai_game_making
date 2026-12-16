@@ -7,7 +7,7 @@ import * as THREE from 'three';
 const $ = (id: string) => document.getElementById(id)!;
 export const HP_PER_HEART = 100;
 
-export interface MapMarker { x: number; z: number; kind: 'beacon' | 'beaconOn' | 'cave' | 'exit' | 'seed' | 'enemy' | 'boss' | 'village' | 'npc' | 'well' | 'relic' }
+export interface MapMarker { x: number; z: number; kind: 'beacon' | 'beaconOn' | 'cave' | 'exit' | 'seed' | 'enemy' | 'boss' | 'village' | 'npc' | 'well' | 'relic' | 'nest' | 'memory' }
 
 export class Hud {
   private lag = 1;
@@ -148,6 +148,8 @@ function drawMarker(g: CanvasRenderingContext2D, kind: MapMarker['kind']) {
     case 'npc': g.fillStyle = '#ffe28a'; g.strokeStyle = '#3a2614'; g.lineWidth = 1.2; g.beginPath(); g.arc(0, 0, 3.5, 0, 7); g.fill(); g.stroke(); break;
     case 'well': g.fillStyle = '#6ac8ff'; g.strokeStyle = '#fff'; g.lineWidth = 1.5; g.beginPath(); g.arc(0, 0, 4.5, 0, 7); g.fill(); g.stroke(); break;
     case 'relic': g.fillStyle = '#ffd36a'; g.strokeStyle = '#3a2614'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(0, -6); g.lineTo(4, 0); g.lineTo(0, 6); g.lineTo(-4, 0); g.closePath(); g.fill(); g.stroke(); break;
+    case 'nest': g.fillStyle = '#9a30ff'; g.strokeStyle = '#0c0a10'; g.lineWidth = 2; g.beginPath(); for (let i = 0; i < 10; i++) { const a = (i / 10) * Math.PI * 2, r = i % 2 ? 3 : 6.5; g.lineTo(Math.cos(a) * r, Math.sin(a) * r); } g.closePath(); g.fill(); g.stroke(); break;
+    case 'memory': g.fillStyle = '#fff1c8'; g.strokeStyle = '#6a5a3a'; g.lineWidth = 1.2; g.beginPath(); g.arc(0, 0, 3, 0, 7); g.fill(); g.stroke(); break;
     case 'seed': g.fillStyle = '#ff7fae'; g.strokeStyle = '#fff'; g.lineWidth = 1.5; g.beginPath(); g.arc(0, 0, 5, 0, 7); g.fill(); g.stroke(); break;
   }
 }
