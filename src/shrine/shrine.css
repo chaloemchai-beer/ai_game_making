@@ -83,3 +83,7 @@
 .dn.note { color: #cfd8e0; font-size: 15px; font-weight: 700; }
 .dn.heal { color: #9dff7a; }
 @media (max-width: 760px) { #quest { display: none; } #minimap { width: 110px; height: 110px; } }
+#talk { position: fixed; left: 50%; bottom: 96px; transform: translateX(-50%); width: min(560px, 80vw); padding: 14px 20px 12px; border-radius: 12px; background: linear-gradient(180deg, rgba(24,30,24,.88), rgba(12,16,12,.92)); box-shadow: 0 0 0 1px rgba(240,220,160,.35), 0 8px 24px rgba(0,0,0,.5); color: #f3ecd2; }
+#talk b { display: block; color: #ffd97a; font-size: 14px; letter-spacing: .04em; margin-bottom: 4px; }
+#talk p { margin: 0; font-size: 15px; line-height: 1.45; }
+#talk small { display: block; text-align: right; opacity: .55; font-size: 11px; margin-top: 4px; }

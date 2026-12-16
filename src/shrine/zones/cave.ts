@@ -1,7 +1,8 @@
 import * as THREE from 'three';
-import type { Ground } from '../map';
 import { Enemies } from '../enemies';
 import { Sparkles } from '../../game/effects';
+import type { MapMarker } from '../hud';
+import { disposeScene, type Zone, type ZoneAction } from './zone';
 
 /** Rootbound Hollow: a glowing cavern under the Ancient Tree, built in its own scene when entered
  *  and disposed on leaving, so the overworld never pays for it. Walls and ceiling are two heightfields
@@ -34,8 +35,13 @@ function vnoise(x: number, z: number) {
 }
 const rnd = (() => { let s = 7; return () => ((s = (s * 16807) % 2147483647) / 2147483647); })();
 
-export class CaveZone implements Ground {
+export class CaveZone implements Zone {
+  readonly id = 'cave';
+  readonly title = 'Rootbound Hollow';
   scene = new THREE.Scene();
+  spawn = { x: CAVE.spawn.x, z: CAVE.spawn.z, facing: Math.PI };
+  bounds: [number, number, number] = [-24, -52, 60];
+  grade = 1;
   enemies: Enemies;
   sparkles: Sparkles;
   puffs: Sparkles;
@@ -117,6 +123,22 @@ export class CaveZone implements Ground {
   }
   get ceiling() { return CEIL - 1.2; }
 
+  prompt(p: THREE.Vector3) {
+    return this.nearSeed(p) ? 'Press E to take the Heart Seed' : this.nearExit(p) ? 'Press E to return to the shrine' : '';
+  }
+  interact(p: THREE.Vector3): ZoneAction | null {
+    if (this.nearSeed(p)) { this.takeSeed(); return { maxHeart: true, heal: true, banner: 'Heart Seed! +1 max heart', sound: 'beacon' }; }
+    if (this.nearExit(p)) return { exit: true };
+    return null;
+  }
+  objective() { return this.seedTaken ? 'The hollow is quiet. Return to the shrine.' : 'Find the Heart Seed deep in the hollow'; }
+  markers(): MapMarker[] {
+    const m: MapMarker[] = [{ x: CAVE.exit.x, z: CAVE.exit.z, kind: 'exit' }];
+    if (!this.seedTaken) m.push({ x: CAVE.seed.x, z: CAVE.seed.z, kind: 'seed' });
+    for (const e of this.enemies.list) m.push({ x: e.obj.position.x, z: e.obj.position.z, kind: 'enemy' });
+    return m;
+  }
+
   nearExit(p: THREE.Vector3) { return Math.hypot(p.x - CAVE.exit.x, p.z - CAVE.exit.z) < 2.6; }
   nearSeed(p: THREE.Vector3) { return !this.seedTaken && Math.hypot(p.x - CAVE.seed.x, p.z - CAVE.seed.z) < 2.4; }
   takeSeed() {
@@ -138,16 +160,7 @@ export class CaveZone implements Ground {
   }
 
   /** Frees every GPU resource of the zone (call after moving shared objects back out). */
-  dispose() {
-    this.scene.traverse((o) => {
-      const m = o as THREE.Mesh;
-      m.geometry?.dispose();
-      const mats = Array.isArray(m.material) ? m.material : m.material ? [m.material] : [];
-      for (const mat of mats) { (mat as THREE.MeshStandardMaterial).map?.dispose(); mat.dispose(); }
-      if ((o as THREE.InstancedMesh).isInstancedMesh) (o as THREE.InstancedMesh).dispose();
-    });
-    this.scene.clear();
-  }
+  dispose() { disposeScene(this.scene); }
 
   // ---- builders ----
 
