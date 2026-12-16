@@ -55,14 +55,34 @@ function finish(c: HTMLCanvasElement) {
 }
 
 // ---------- shader helpers ----------
-/** Cheap value noise for per-pixel surface detail (no textures, no extra draw calls). */
-export const NOISE_GLSL = `
-  float dHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-  float dNoise(vec2 p) {
-    vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(dHash(i), dHash(i + vec2(1.0, 0.0)), f.x), mix(dHash(i + vec2(0.0, 1.0)), dHash(i + vec2(1.0, 1.0)), f.x), f.y);
+/** Tileable value noise baked once into a small texture: one mipmapped fetch per lookup instead of four hashes. */
+const NOISE_CELLS = 128, NOISE_PX = 4; // lattice cells across the tile, pixels per cell
+const NOISE_TEX = (() => {
+  const n = NOISE_CELLS * NOISE_PX, lat = new Float32Array(NOISE_CELLS * NOISE_CELLS), data = new Uint8Array(n * n);
+  for (let i = 0; i < lat.length; i++) lat[i] = Math.random();
+  const L = (x: number, y: number) => lat[(y % NOISE_CELLS) * NOISE_CELLS + (x % NOISE_CELLS)];
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    const cx = Math.floor(x / NOISE_PX), cy = Math.floor(y / NOISE_PX);
+    let fx = (x % NOISE_PX + 0.5) / NOISE_PX, fy = (y % NOISE_PX + 0.5) / NOISE_PX;
+    fx = fx * fx * (3 - 2 * fx); fy = fy * fy * (3 - 2 * fy);
+    const a = L(cx, cy) + (L(cx + 1, cy) - L(cx, cy)) * fx, b = L(cx, cy + 1) + (L(cx + 1, cy + 1) - L(cx, cy + 1)) * fx;
+    data[y * n + x] = Math.round((a + (b - a) * fy) * 255);
   }
-  float dFbm(vec2 p) { return dNoise(p) * 0.5 + dNoise(p * 2.03 + 7.1) * 0.3 + dNoise(p * 4.07 + 3.3) * 0.2; }
+  const t = new THREE.DataTexture(data, n, n, THREE.RedFormat, THREE.UnsignedByteType);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true;
+  t.needsUpdate = true;
+  return t;
+})();
+/** Value noise for surface detail; call useNoise(shader) in onBeforeCompile wherever this is injected. */
+export const NOISE_GLSL = `
+  uniform sampler2D uNoiseTex;
+  float dNoise(vec2 p) { return texture2D(uNoiseTex, p * ${(1 / NOISE_CELLS).toFixed(6)}).r; }
+  float dFbm(vec2 p) { return dNoise(p) * 0.62 + dNoise(p * 2.37 + 7.1) * 0.38; }
+`;
+export function useNoise(sh: { uniforms: Record<string, THREE.IUniform> }) { sh.uniforms.uNoiseTex = { value: NOISE_TEX }; }
+/** Fragment-only (uses screen-space derivatives). */
+const BUMP_GLSL = `
   // Bump from a scalar height via screen-space derivatives (like three's bumpmap, minus the texture).
   vec3 dBump(vec3 n, vec3 viewPos, float h, float k) {
     vec3 dpx = dFdx(viewPos), dpy = dFdy(viewPos);
@@ -76,6 +96,7 @@ export const NOISE_GLSL = `
 /** Rock mottling or bark streaks, with bump lighting, on an instanced vertex-colored Lambert material. */
 function detailify(mat: THREE.Material, kind: 'rock' | 'bark') {
   mat.onBeforeCompile = (sh) => {
+    useNoise(sh);
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vDW;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
@@ -85,14 +106,14 @@ function detailify(mat: THREE.Material, kind: 'rock' | 'bark') {
         #endif
         vDW = (modelMatrix * dw).xyz;`);
     const body = kind === 'rock'
-      ? `float dh = dFbm(vDW.xz * 2.6 + vDW.y * 1.7) * 0.7 + dNoise(vDW.xz * 6.0 + vDW.y * 5.0) * 0.3;
+      ? `float dh = dNoise(vDW.xz * 2.6 + vDW.y * 1.7) * 0.7 + dNoise(vDW.xz * 6.0 + vDW.y * 5.0) * 0.3;
          diffuseColor.rgb *= mix(0.62, 1.22, dh);
-         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.16, 0.2, 0.09), smoothstep(0.62, 0.8, dFbm(vDW.xz * 1.3 + 4.0)) * 0.55);`
+         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.16, 0.2, 0.09), smoothstep(0.62, 0.8, dNoise(vDW.xz * 1.3 + 4.0)) * 0.55);`
       : `float dh = dNoise(vec2((vDW.x + vDW.z) * 9.0, vDW.y * 0.9)) * 0.65 + dNoise(vec2((vDW.x - vDW.z) * 14.0, vDW.y * 2.5)) * 0.35;
          diffuseColor.rgb *= mix(0.6, 1.2, dh);
-         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.1, 0.16, 0.06), smoothstep(0.6, 0.85, dFbm(vec2((vDW.x + vDW.z) * 2.0, vDW.y * 1.5))) * smoothstep(2.5, 0.0, vDW.y) * 0.6);`;
+         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.1, 0.16, 0.06), smoothstep(0.6, 0.85, dNoise(vec2((vDW.x + vDW.z) * 2.0, vDW.y * 1.5))) * smoothstep(2.5, 0.0, vDW.y) * 0.6);`;
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vDW;\n${NOISE_GLSL}\nfloat dH;`)
+      .replace('#include <common>', `#include <common>\nvarying vec3 vDW;\n${NOISE_GLSL}${BUMP_GLSL}\nfloat dH;`)
       .replace('#include <color_fragment>', `#include <color_fragment>\n${body}\ndH = dh;`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\nnormal = dBump(normal, -vViewPosition, dH, ${kind === 'rock' ? '0.06' : '0.05'});`);
   };
@@ -326,20 +347,22 @@ export class Forest {
     geo.setAttribute('aSlope', new THREE.BufferAttribute(slope, 1));
     const tmat = new THREE.MeshLambertMaterial();
     tmat.onBeforeCompile = (sh) => {
+      useNoise(sh);
       sh.uniforms.uGlobal = this.global;
       sh.vertexShader = sh.vertexShader
         .replace('#include <common>', `#include <common>
           attribute float aR; attribute float aPath; attribute float aN; attribute float aSlope;
-          uniform float uGlobal; varying float vR; varying float vPath; varying float vN; varying float vSlope; varying vec3 vTW;`)
+          uniform float uGlobal; varying float vR; varying float vPath; varying float vN; varying float vSlope; varying vec3 vTW; varying float vN1;
+          ${NOISE_GLSL}`)
         .replace('#include <begin_vertex>', `#include <begin_vertex>
-          vR = aR < 0.0 ? uGlobal : aR; vPath = aPath; vN = aN; vSlope = aSlope; vTW = (modelMatrix * vec4(transformed, 1.0)).xyz;`);
+          vR = aR < 0.0 ? uGlobal : aR; vPath = aPath; vN = aN; vSlope = aSlope; vTW = (modelMatrix * vec4(transformed, 1.0)).xyz; vN1 = dFbm(vTW.xz * 0.55);`);
       sh.fragmentShader = sh.fragmentShader
         .replace('#include <common>', `#include <common>
-          varying float vR; varying float vPath; varying float vN; varying float vSlope; varying vec3 vTW;
-          ${NOISE_GLSL}`)
+          varying float vR; varying float vPath; varying float vN; varying float vSlope; varying vec3 vTW; varying float vN1;
+          ${NOISE_GLSL}${BUMP_GLSL}`)
         .replace('vec4 diffuseColor = vec4( diffuse, opacity );', `
           vec2 tw = vTW.xz;
-          float n1 = dFbm(tw * 0.55), n3 = dFbm(tw * 2.1 + 5.0), n2 = dNoise(tw * 7.0), n4 = dNoise(tw * 19.0);
+          float n1 = vN1, n3 = dFbm(tw * 2.1 + 5.0), n2 = dNoise(tw * 7.0), n4 = dNoise(tw * 19.0);
           // Ragged trail edges instead of a smooth blend.
           float path = smoothstep(0.3, 0.7, vPath + (n3 - 0.5) * 0.55);
           vec3 deadGround = mix(vec3(0.06, 0.05, 0.07), vec3(0.13, 0.11, 0.14), vN) * mix(0.75, 1.2, n1);
