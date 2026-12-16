@@ -7,7 +7,7 @@ const hide = (...ids: string[]) => ids.forEach((id) => $(id).classList.add('hidd
 let pick: ((i: number) => void) | null = null;
 let bannerTimer = 0;
 
-export interface HudData { hp: number; maxHp: number; xp: number; xpNeed: number; level: number; pct: number; goal: number; timeLeft: number }
+export interface HudData { hp: number; maxHp: number; xp: number; xpNeed: number; level: number; pct: number; goal: number; timeLeft: number; dash: number }
 
 export const ui = {
   onStart(fn: () => void) { $('startBtn').addEventListener('click', fn); },
@@ -23,6 +23,9 @@ export const ui = {
     $('restorePct').textContent = `${Math.floor(d.pct * 100)}%`;
     $('restoreFill').style.width = `${Math.min(100, d.pct * 100)}%`;
     $('goalMark').style.left = `${d.goal * 100}%`;
+    const dash = $('dash');
+    dash.style.setProperty('--k', `${Math.min(1, d.dash)}`);
+    dash.classList.toggle('ready', d.dash >= 1);
     const t = $('timer');
     t.textContent = `${Math.ceil(Math.max(0, d.timeLeft))}`;
     t.classList.toggle('low', d.timeLeft <= 15);

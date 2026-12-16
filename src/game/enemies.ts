@@ -3,9 +3,11 @@ import { ISLAND_R, type World } from './world';
 import type { Player } from './player';
 
 const smogGeo = new THREE.IcosahedronGeometry(1, 1);
+const blobGeo = new THREE.CircleGeometry(1, 20);
+const blobMat = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.3, depthWrite: false });
 
 export interface Enemy {
-  obj: THREE.Group; mat: THREE.MeshStandardMaterial;
+  obj: THREE.Group; mat: THREE.MeshStandardMaterial; blob: THREE.Mesh;
   hp: number; maxHp: number; speed: number; radius: number; boss: boolean;
   flash: number; age: number; wobble: number; minionTimer: number;
 }
@@ -14,6 +16,7 @@ export interface Enemy {
 export class Enemies {
   list: Enemy[] = [];
   bossSpawned = false;
+  surge = false;
   onBoss: () => void = () => {};
   private spawnTimer = 1.5;
 
@@ -39,10 +42,12 @@ export class Enemies {
     }
     obj.position.set(x, size, z);
     obj.scale.setScalar(0.01);
-    this.scene.add(obj);
+    const blob = new THREE.Mesh(blobGeo, blobMat);
+    blob.rotation.x = -Math.PI / 2;
+    this.scene.add(obj, blob);
     const hp = boss ? 45 : 1 + Math.floor(Math.random() * 2);
     this.list.push({
-      obj, mat, hp, maxHp: hp, speed: boss ? 1.7 : 2.4 + Math.random() * 1.2, radius: size, boss,
+      obj, mat, blob, hp, maxHp: hp, speed: boss ? 1.7 : 2.4 + Math.random() * 1.2, radius: size, boss,
       flash: 0, age: 0, wobble: Math.random() * 10, minionTimer: 3,
     });
   }
@@ -56,7 +61,7 @@ export class Enemies {
     }
     this.spawnTimer -= dt;
     if (this.spawnTimer <= 0 && this.list.length < 110) {
-      this.spawnTimer = Math.max(0.35, 1.8 - time * 0.016);
+      this.spawnTimer = Math.max(0.35, 1.8 - time * 0.016) * (this.surge ? 0.5 : 1);
       const n = 1 + Math.floor(time / 30);
       for (let i = 0; i < n; i++) this.spawn(false);
     }
@@ -69,10 +74,13 @@ export class Enemies {
       const p = e.obj.position;
       const dx = pp.x - p.x, dz = pp.z - p.z, d = Math.hypot(dx, dz) || 1;
       const side = Math.sin(e.wobble) * 0.5;
-      p.x += ((dx / d) + (-dz / d) * side) * e.speed * dt;
-      p.z += ((dz / d) + (dx / d) * side) * e.speed * dt;
+      const spd = e.speed * (this.surge ? 1.25 : 1);
+      p.x += ((dx / d) + (-dz / d) * side) * spd * dt;
+      p.z += ((dz / d) + (dx / d) * side) * spd * dt;
       p.y = e.radius * 0.8 + Math.sin(e.wobble * 1.5) * 0.15;
       e.obj.rotation.y += dt * 0.8;
+      e.blob.position.set(p.x, 0.05, p.z);
+      e.blob.scale.setScalar(Math.min(1, e.age * 2.5) * e.radius * 1.1);
       const grow = Math.min(1, e.age * 2.5) * e.radius;
       e.obj.scale.setScalar(grow * (1 + Math.sin(e.wobble * 3) * 0.04));
 
@@ -111,7 +119,7 @@ export class Enemies {
 
   private remove(i: number) {
     const e = this.list[i];
-    this.scene.remove(e.obj);
+    this.scene.remove(e.obj, e.blob);
     e.mat.dispose();
     this.list.splice(i, 1);
   }
@@ -119,6 +127,7 @@ export class Enemies {
   clear() {
     for (let i = this.list.length - 1; i >= 0; i--) this.remove(i);
     this.bossSpawned = false;
+    this.surge = false;
     this.spawnTimer = 1.5;
   }
 }

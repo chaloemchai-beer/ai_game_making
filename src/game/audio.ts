@@ -8,6 +8,7 @@ export class Sfx {
   private step = 0;
   private lastPickup = 0;
   muted = false;
+  tempo = 0.25;
 
   init() {
     if (this.ctx) { void this.ctx.resume(); return; }
@@ -53,6 +54,8 @@ export class Sfx {
   rain() { this.tone(1400, 0.4, 'sine', 0.06, 500); }
   levelUp() { this.seq([523, 659, 784, 1047], 0.07, 0.25, 'triangle', 0.16); }
   boss() { this.tone(75, 1.4, 'sawtooth', 0.28, 38); }
+  chain(n: number) { this.seq([659, 880, 1175, 1568].map((f) => f * (1 + n * 0.06)), 0.05, 0.5, 'sine', 0.2); this.tone(110, 0.8, 'sine', 0.3, 55); }
+  dash() { this.tone(500, 0.18, 'sine', 0.12, 1400); }
   win() { this.seq([523, 659, 784, 1047, 1319], 0.12, 0.4, 'triangle', 0.2); }
   lose() { this.seq([392, 330, 262, 196], 0.18, 0.45, 'sine', 0.2); }
 
@@ -74,7 +77,7 @@ export class Sfx {
       const s = this.step;
       if (s % 16 !== 15) this.tone(523.25 * 2 ** (melody[s % 16] / 12), 0.22, 'triangle', 0.35, undefined, this.nextNote, this.music);
       if (s % 4 === 0) this.tone(130.81 * 2 ** (roots[Math.floor(s / 16) % 4] / 12), 0.6, 'sine', 0.7, undefined, this.nextNote, this.music);
-      this.nextNote += 0.25;
+      this.nextNote += this.tempo;
       this.step++;
     }
   }

@@ -44,3 +44,6 @@ button:active { transform: translateY(2px); box-shadow: 0 2px 0 #2a7d31; }
 #endStats { margin: 10px 0 20px; line-height: 1.7; }
 #end.win { border-color: #9dff7a; }
 #end.lose { border-color: #ff8a7a; }
+#dash { position: fixed; bottom: 54px; left: 50%; transform: translateX(-50%); width: 90px; padding: 4px 0; border-radius: 8px; text-align: center; font-size: 12px; font-weight: 800; letter-spacing: 2px; background: rgba(0,0,0,.45); overflow: hidden; opacity: .6; }
+#dash i { position: absolute; left: 0; bottom: 0; height: 3px; width: calc(var(--k, 1) * 100%); background: #7affc4; }
+#dash.ready { opacity: 1; box-shadow: 0 0 10px #7affc4; }
