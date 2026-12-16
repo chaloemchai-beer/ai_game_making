@@ -63,10 +63,10 @@ addEventListener('keydown', (e) => {
   else if (state === 'end' && (e.code === 'KeyR' || e.code === 'Enter')) startGame();
   else if (state === 'play') {
     if (e.code === 'Space') doSlash();
-    if (e.code.startsWith('Shift')) doDash();
+    if (e.code.startsWith('Control') || e.code === 'KeyC') doDash();
     if (e.code === 'KeyE') tryAwaken(true);
   }
-  if (e.code === 'Space') e.preventDefault();
+  if (e.code === 'Space' || (state === 'play' && e.ctrlKey)) e.preventDefault(); // keep Ctrl+S/D/F etc. from firing browser actions
 });
 addEventListener('keyup', (e) => keys.delete(e.code));
 addEventListener('blur', () => keys.clear());
@@ -85,8 +85,10 @@ canvasEl.addEventListener('pointerdown', (e) => {
   if (state !== 'play') return;
   if (!locked()) { lockMouse(); return; }
   if (e.button === 0) doSlash();
-  if (e.button === 2) doDash();
+  if (e.button === 2) knight.block(true);
 });
+addEventListener('pointerup', (e) => { if (e.button === 2) knight.block(false); });
+addEventListener('blur', () => knight.block(false));
 renderer.domElement.addEventListener('contextmenu', (e) => e.preventDefault());
 $('startBtn').addEventListener('click', startGame);
 $('restartBtn').addEventListener('click', startGame);
@@ -182,7 +184,9 @@ function doSlash() {
 }
 
 function doDash() {
-  if (!knight.dash()) return;
+  const [dx, dz] = readMove();
+  const back = keys.has('KeyS') || keys.has('ArrowDown') || Math.hypot(dx, dz) < 0.01;
+  if (!knight.dash(dx, dz, back)) return;
   sfx.dash();
 }
 
@@ -257,6 +261,7 @@ function readMove(): [number, number] {
 function update(dt: number) {
   time += dt;
   const [dx, dz] = readMove();
+  knight.running = keys.has('ShiftLeft') || keys.has('ShiftRight');
   const px = knight.pos.x, pz = knight.pos.z;
   knight.move(dx, dz, dt, map);
   // The forest is solid: a dash can only carry you off the trail into the river ravine.
@@ -271,9 +276,20 @@ function update(dt: number) {
   if (knight.update(dt, map) === 'fell') { sfx.hurt(); shake = 0.4; }
   if (knight.dashTime > 0) sparkles.emit(knight.pos.x, knight.pos.z, 2, 0.6, 1.2);
 
-  const hurtKnight = (x: number, z: number) => { if (knight.hurt(x, z)) { sfx.hurt(); shake = 0.35; } };
-  enemies.update(dt, knight, map, hurtKnight);
-  if (husk.update(dt, knight, map, hurtKnight)) {
+  const onHurt = (x: number, z: number, e?: Parameters<Parameters<typeof enemies.update>[3]>[2], fromHusk = false) => {
+    const r = knight.hurt(x, z);
+    if (r === 'hit') { sfx.hurt(); shake = 0.35; }
+    else if (r === 'block') { sfx.block(); shake = 0.12; sparkles.emit(knight.pos.x + knight.dirX * 0.8, knight.pos.z + knight.dirZ * 0.8, 6, 0.6, 1.5); }
+    else if (r === 'parry') {
+      sfx.parry(); shake = 0.25;
+      sparkles.emit(knight.pos.x + knight.dirX * 0.9, knight.pos.z + knight.dirZ * 0.9, 18, 1.2, 2.5);
+      if (e && enemies.parried(e, knight.pos.x, knight.pos.z)) { sfx.kill(); onKill(e); }
+      if (fromHusk) husk.stagger(2.2);
+      banner(fromHusk ? 'Parry! The Husk reels!' : 'Parry!');
+    }
+  };
+  enemies.update(dt, knight, map, onHurt);
+  if (husk.update(dt, knight, map, (x, z) => onHurt(x, z, undefined, true))) {
     sfx.rumble();
     shake = Math.max(shake, 0.45);
     const hp = husk.pos;

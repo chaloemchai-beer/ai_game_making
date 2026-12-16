@@ -55,6 +55,8 @@ export class Sfx {
   levelUp() { this.seq([523, 659, 784, 1047], 0.07, 0.25, 'triangle', 0.16); }
   boss() { this.tone(75, 1.4, 'sawtooth', 0.28, 38); }
   chain(n: number) { this.seq([659, 880, 1175, 1568].map((f) => f * (1 + n * 0.06)), 0.05, 0.5, 'sine', 0.2); this.tone(110, 0.8, 'sine', 0.3, 55); }
+  block() { this.tone(180, 0.12, 'square', 0.1, 140); this.tone(90, 0.15, 'sine', 0.2, 60); }
+  parry() { this.tone(1568, 0.25, 'triangle', 0.18, 2093); this.tone(784, 0.3, 'sine', 0.15, 1046); this.tone(120, 0.2, 'square', 0.08, 70); }
   dash() { this.tone(500, 0.18, 'sine', 0.12, 1400); }
   slash() { this.tone(900, 0.13, 'sawtooth', 0.05, 250); this.tone(1800, 0.08, 'triangle', 0.04, 700); }
   hit() { this.tone(240, 0.1, 'square', 0.08, 120); }

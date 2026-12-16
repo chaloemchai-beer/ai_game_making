@@ -95,6 +95,9 @@ export class ThornHusk {
 
   private set(s: State) { this.state = s; this.stateT = 0; }
 
+  /** Parried: a long stagger (the vulnerable 'recover' state, held for `secs`). */
+  stagger(secs: number) { if (!this.alive) return; this.set('recover'); this.stateT = (this.hp < MAX_HP / 2 ? 1.0 : 1.4) - secs; this.warnMat.opacity = 0; }
+
   /** Slash from (x, z) facing angle. Front hits glance off the thorn armor. */
   slash(x: number, z: number, angle: number, range: number, half: number): HuskHit {
     if (!this.alive) return null;

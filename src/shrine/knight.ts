@@ -7,7 +7,14 @@ const std = (color: number, extra: THREE.MeshStandardMaterialParameters = {}) =>
 
 export const SLASH_RANGE = 3.2;
 export const SLASH_HALF = 1.0; // radians, ~115 degree fan
-const DASH_CD = 0.8;
+const ROLL_T = 0.5;        // roll duration (s); 'dash' fields below now mean the roll
+const ROLL_CD = 0.75;
+const ROLL_SPEED = 10;
+const WALK_SPEED = 4.5;
+const RUN_SPEED = 8;
+const PARRY_WINDOW = 0.25; // block pressed this recently when a hit lands = parry
+const GUARD_ARC = 1.4;     // radians either side of facing that the shield covers
+export type HitResult = 'hit' | 'block' | 'parry' | null;
 
 /** Eco-Knight: leaf sword + wooden shield. Placeholder primitives until the Tripo model is ready. */
 export class Knight {
@@ -24,17 +31,17 @@ export class Knight {
   moving = false;
   hearts = 5; maxHearts = 5;
   invuln = 0; hurtTime = 0;
-  dashTime = 0; dashCd = 0;
+  dashTime = 0; dashCd = 0; rollBack = false; rollX = 0; rollZ = 1;
+  running = false; blocking = false; private blockAt = -9; private t = 0; parryT = 0;
   slashCd = 0; slashT = 0;
   falling = 0;
   kbx = 0; kbz = 0;
-  speed = 7;
   lastSafe = new THREE.Vector3();
 
   get dirX() { return Math.sin(this.facing); }
   get dirZ() { return Math.cos(this.facing); }
   get pos() { return this.obj.position; }
-  get dashReady() { return 1 - this.dashCd / DASH_CD; }
+  get dashReady() { return 1 - this.dashCd / ROLL_CD; }
 
   constructor(scene: THREE.Scene) {
     const body = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.4, 0.75, 8), this.tunic);
@@ -79,15 +86,18 @@ export class Knight {
       this.model = m;
       this.mixer = new THREE.AnimationMixer(m);
       for (const clip of gltf.animations) this.acts[clip.name] = this.mixer.clipAction(clip);
-      const slash = this.acts.Slash;
-      if (slash) { slash.setLoop(THREE.LoopOnce, 1); slash.clampWhenFinished = false; slash.timeScale = 1.8; }
+      const once = (n: string, seconds: number) => {
+        const a = this.acts[n]; if (!a) return;
+        a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; a.timeScale = a.getClip().duration / seconds;
+      };
+      once('Slash', 0.4); once('Roll', ROLL_T); once('RollBack', ROLL_T); once('Parry', 0.35);
       this.play('Idle');
     });
   }
 
   private play(name: string, fade = 0.15) {
     const next = this.acts[name];
-    if (!next || (this.cur === name && name !== 'Slash')) return;
+    if (!next || (this.cur === name && !['Slash', 'Parry'].includes(name))) return;
     const prev = this.acts[this.cur];
     next.reset().setEffectiveWeight(1).play();
     if (prev && prev !== next) next.crossFadeFrom(prev, fade, false);
@@ -95,52 +105,83 @@ export class Knight {
   }
 
   reset(x: number, z: number) {
-    Object.assign(this, { facing: Math.PI, hearts: 5, maxHearts: 5, invuln: 0, hurtTime: 0, dashTime: 0, dashCd: 0, slashCd: 0, slashT: 0, falling: 0, kbx: 0, kbz: 0 });
+    Object.assign(this, { facing: Math.PI, hearts: 5, maxHearts: 5, invuln: 0, hurtTime: 0, dashTime: 0, dashCd: 0, slashCd: 0, slashT: 0, falling: 0, kbx: 0, kbz: 0, blocking: false, running: false, parryT: 0 });
     this.obj.position.set(x, 0, z);
     this.lastSafe.set(x, 0, z);
   }
 
   slash() {
-    if (this.slashCd > 0 || this.falling > 0) return false;
+    if (this.slashCd > 0 || this.falling > 0 || this.dashTime > 0 || this.blocking) return false;
     this.slashCd = 0.32;
     this.slashT = 0.16;
     this.play('Slash', 0.05);
     return true;
   }
 
-  dash() {
+  /** Ctrl: roll toward (dx, dz). back = roll away from the facing while still facing forward. */
+  dash(dx: number, dz: number, back: boolean) {
     if (this.dashCd > 0 || this.falling > 0) return false;
-    this.dashTime = 0.16;
-    this.dashCd = DASH_CD;
-    this.invuln = Math.max(this.invuln, 0.25);
+    this.rollBack = back;
+    if (back) { this.rollX = -this.dirX; this.rollZ = -this.dirZ; }
+    else {
+      const l = Math.hypot(dx, dz);
+      if (l > 0.01) this.facing = Math.atan2(dx, dz);
+      this.rollX = this.dirX; this.rollZ = this.dirZ;
+    }
+    this.dashTime = ROLL_T;
+    this.dashCd = ROLL_CD;
+    this.invuln = Math.max(this.invuln, ROLL_T * 0.8);
+    this.play(back ? 'RollBack' : 'Roll', 0.05);
     return true;
   }
 
-  hurt(fromX: number, fromZ: number) {
-    if (this.invuln > 0 || this.falling > 0) return false;
+  /** Right mouse: raise / lower the shield. */
+  block(on: boolean) {
+    if (on && !this.blocking) this.blockAt = this.t;
+    this.blocking = on;
+  }
+
+  hurt(fromX: number, fromZ: number): HitResult {
+    if (this.invuln > 0 || this.falling > 0) return null;
+    if (this.blocking && this.dashTime <= 0) {
+      const ang = Math.atan2(fromX - this.pos.x, fromZ - this.pos.z);
+      const off = Math.abs(Math.atan2(Math.sin(ang - this.facing), Math.cos(ang - this.facing)));
+      if (off < GUARD_ARC) {
+        const dx = this.pos.x - fromX, dz = this.pos.z - fromZ, d = Math.hypot(dx, dz) || 1;
+        if (this.t - this.blockAt < PARRY_WINDOW) {
+          this.invuln = 0.4; this.parryT = 0.35; this.play('Parry', 0.04);
+          return 'parry';
+        }
+        this.kbx = (dx / d) * 5; this.kbz = (dz / d) * 5; this.invuln = 0.4;
+        return 'block';
+      }
+    }
     this.hearts--;
     this.invuln = 1.1;
     this.hurtTime = 1.1;
     const dx = this.pos.x - fromX, dz = this.pos.z - fromZ, d = Math.hypot(dx, dz) || 1;
     this.kbx = (dx / d) * 9;
     this.kbz = (dz / d) * 9;
-    return true;
+    return 'hit';
   }
 
   move(dx: number, dz: number, dt: number, map: ShrineMap) {
     if (this.falling > 0) return;
     const len = Math.hypot(dx, dz);
-    this.moving = len > 0.01;
+    this.moving = len > 0.01 && this.dashTime <= 0;
     if (this.moving && this.slashT <= 0) {
       const target = Math.atan2(dx, dz);
       const d = Math.atan2(Math.sin(target - this.facing), Math.cos(target - this.facing));
-      this.facing += d * Math.min(1, dt * 14);
+      this.facing += d * Math.min(1, dt * (this.blocking ? 6 : 14));
     }
     let vx = 0, vz = 0;
-    if (this.dashTime > 0) { vx = this.dirX * this.speed * 3.6; vz = this.dirZ * this.speed * 3.6; }
-    else if (this.moving) {
+    if (this.dashTime > 0) {
+      const k = Math.min(1, this.dashTime / ROLL_T * 1.6); // ease out at the end of the roll
+      vx = this.rollX * ROLL_SPEED * k; vz = this.rollZ * ROLL_SPEED * k;
+    } else if (this.moving) {
+      const speed = this.blocking ? WALK_SPEED * 0.45 : this.running ? RUN_SPEED : WALK_SPEED;
       const slow = this.slashT > 0 ? 0.4 : 1;
-      vx = (dx / len) * this.speed * slow; vz = (dz / len) * this.speed * slow;
+      vx = (dx / len) * speed * slow; vz = (dz / len) * speed * slow;
     }
     vx += this.kbx; vz += this.kbz;
     const p = this.pos, nx = p.x + vx * dt, nz = p.z + vz * dt;
@@ -152,6 +193,8 @@ export class Knight {
 
   /** Returns 'fell' on the frame the knight lands back after falling into the void. */
   update(dt: number, map: ShrineMap): 'fell' | null {
+    this.t += dt;
+    this.parryT = Math.max(0, this.parryT - dt);
     this.dashCd = Math.max(0, this.dashCd - dt);
     this.dashTime = Math.max(0, this.dashTime - dt);
     this.slashCd = Math.max(0, this.slashCd - dt);
@@ -182,8 +225,8 @@ export class Knight {
     this.bob += dt * (this.moving ? 14 : 3);
     if (this.falling <= 0) p.y = this.moving && !this.model ? Math.abs(Math.sin(this.bob)) * 0.12 : 0;
     if (this.mixer) {
-      const slashing = this.cur === 'Slash' && this.acts.Slash.isRunning();
-      if (!slashing) this.play(this.moving ? 'Run' : 'Idle');
+      const busy = ['Slash', 'Parry', 'Roll', 'RollBack'].includes(this.cur) && this.acts[this.cur].isRunning();
+      if (!busy) this.play(this.blocking ? 'Block' : !this.moving ? 'Idle' : this.running ? 'Run' : 'Walk');
       this.mixer.update(dt);
     }
     // Sword sweeps right-to-left across the front while slashing.
