@@ -74,7 +74,7 @@ export class Enemies {
   }
 
   /** Moves everything; calls hit(x, z) when something touches the knight. */
-  update(dt: number, knight: Knight, map: ShrineMap, hit: (x: number, z: number) => void) {
+  update(dt: number, knight: Knight, map: ShrineMap, hit: (x: number, z: number, e?: Enemy) => void) {
     const kp = knight.pos;
     for (const e of this.list) {
       e.t += dt; e.age += dt; e.timer -= dt;
@@ -147,7 +147,7 @@ export class Enemies {
       e.mat.emissive.setHex(e.flash > 0 ? 0xffffff : EMISSIVE[e.kind]);
 
       const touch = e.kind === 'core' ? Math.hypot(kp.x - p.x, kp.z - p.z) < e.radius + 0.5 : d < e.radius + 0.4 && p.y < 1.2 + (e.kind === 'wisp' ? 1 : 0);
-      if (touch && e.kind !== 'wisp') hit(p.x, p.z);
+      if (touch && e.kind !== 'wisp') hit(p.x, p.z, e);
     }
 
     for (let i = this.orbs.length - 1; i >= 0; i--) {
@@ -190,6 +190,18 @@ export class Enemies {
       if (e.hp <= 0) { this.remove(i); killed.push(e); }
     }
     return killed;
+  }
+
+  /** A parry: knock the enemy back, stun it and chip 1 HP. Returns true if it died. */
+  parried(e: Enemy, fromX: number, fromZ: number): boolean {
+    const i = this.list.indexOf(e); if (i < 0) return false;
+    const p = e.obj.position, dx = p.x - fromX, dz = p.z - fromZ, d = Math.hypot(dx, dz) || 1;
+    e.flash = 0.25;
+    if (e.kind !== 'core') { e.hopT = 0.35; e.vx = (dx / d) * 12; e.vz = (dz / d) * 12; }
+    e.timer = Math.max(e.timer, e.kind === 'core' ? 0.8 : 1.6);
+    e.hp -= 1;
+    if (e.hp <= 0) { this.remove(i); return true; }
+    return false;
   }
 
   private remove(i: number) {
