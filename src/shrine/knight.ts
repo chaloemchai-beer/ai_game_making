@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { toStandard } from './pbr';
 import { WrenPose, strikeAt, attackPhases } from './wrenpose';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
@@ -100,7 +101,12 @@ export class Knight {
     loader.load(`${import.meta.env.BASE_URL}models/wren.glb`, (gltf) => {
       const m = gltf.scene;
       m.scale.setScalar(1.75); // Blender model is ~1 m tall; the knight is ~1.75 units
-      m.traverse((o) => { if ((o as THREE.Mesh).isMesh) { o.castShadow = true; o.frustumCulled = false; } });
+      m.traverse((o) => {
+        const mesh = o as THREE.Mesh;
+        if (!mesh.isMesh) return;
+        mesh.castShadow = true; mesh.frustumCulled = false;
+        if ((mesh.material as THREE.Material).type === 'MeshPhysicalMaterial') mesh.material = toStandard(mesh.material as THREE.Material);
+      });
       this.obj.add(m);
       this.obj.remove(this.placeholder);
       this.model = m;

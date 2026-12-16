@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { SKY_ENV } from './pbr';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
@@ -226,6 +227,29 @@ export class Visuals {
   private cap = Visuals.ratioCap();
   private ratio = this.cap;
 
+  private static skyEnv(renderer: THREE.WebGLRenderer) {
+    const env = new THREE.Scene();
+    const geo = new THREE.SphereGeometry(10, 32, 16);
+    const mat = new THREE.ShaderMaterial({
+      side: THREE.BackSide, depthWrite: false,
+      vertexShader: 'varying vec3 vD; void main(){ vD = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      fragmentShader: `varying vec3 vD;
+        void main(){
+          float y = vD.y;
+          vec3 sky = mix(vec3(0.85, 0.84, 0.78), vec3(0.42, 0.6, 0.82), smoothstep(0.0, 0.7, y));
+          vec3 ground = mix(vec3(0.3, 0.32, 0.2), vec3(0.12, 0.1, 0.07), smoothstep(0.0, -0.5, y));
+          vec3 c = y > 0.0 ? sky : ground;
+          c += vec3(2.4, 2.1, 1.6) * pow(max(dot(vD, normalize(vec3(0.5, 0.75, 0.35))), 0.0), 64.0);
+          gl_FragColor = vec4(c, 1.0);
+        }`,
+    });
+    env.add(new THREE.Mesh(geo, mat));
+    const pm = new THREE.PMREMGenerator(renderer);
+    const rt = pm.fromScene(env, 0.02);
+    pm.dispose(); geo.dispose(); mat.dispose();
+    return rt.texture;
+  }
+
   private static ratioCap() {
     return Math.max(0.6, Math.min(devicePixelRatio, 2, Math.sqrt(2.4e6 / Math.max(1, innerWidth * innerHeight))));
   }
@@ -233,6 +257,9 @@ export class Visuals {
   constructor(private renderer: THREE.WebGLRenderer, private scene: THREE.Scene, private camera: THREE.PerspectiveCamera, map: ShrineMap) {
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.15;
+    // Image-based light for the textured models (Wren, bosses): a soft sky/ground gradient baked once into a PMREM and
+    // set on their materials only (see pbr.ts), so the many small flat-colored props don't pay for the lookup.
+    SKY_ENV.tex = Visuals.skyEnv(renderer);
     this.forest = new Forest(scene, map);
     this.grass = new Grass(scene, map);
     this.ambience = new Ambience(scene);

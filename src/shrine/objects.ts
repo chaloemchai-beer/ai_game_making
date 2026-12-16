@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { DarkTree } from './blighted';
 import { SPOTS, type ShrineMap } from './map';
+import { stoneMaterial, stoneGeometry } from './forest';
 
 const std = (color: number, extra: THREE.MeshStandardMaterialParameters = {}) => new THREE.MeshStandardMaterial({ color, flatShading: true, ...extra });
 
@@ -20,17 +21,19 @@ export class Shrine {
   private gate: THREE.Mesh;
   private gateMat = new THREE.MeshBasicMaterial({ color: 0xb050ff, transparent: true, opacity: 0.28, side: THREE.DoubleSide, depthWrite: false });
   private tree = new DarkTree();
+  private static ONE = new THREE.Vector3(1, 1, 1);
   private treeBloom = 0;
   private vineGeo = new THREE.TorusKnotGeometry(0.35, 0.12, 40, 6, 2, 3);
   private vineMat = std(0x3a1d4a, { emissive: 0x5a1a6a, emissiveIntensity: 0.5 });
 
   constructor(private scene: THREE.Scene) {
-    const stone = std(0x9a94a0);
+    const stone = stoneMaterial();
+    const pillarGeo = stoneGeometry(new THREE.CylinderGeometry(0.6, 0.8, 2.6, 14, 6), 0.07, 2.4, 0.22);
     for (const zone of ['west', 'north', 'east'] as BeaconZone[]) {
       const { x, z } = SPOTS[zone];
-      const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.8, 2.6, 6), stone);
+      const pillar = new THREE.Mesh(pillarGeo, stone);
       pillar.position.set(x, 1.3, z);
-      pillar.castShadow = true;
+      pillar.castShadow = pillar.receiveShadow = true;
       const mat = std(0x6a6a8a, { emissive: 0x302040, emissiveIntensity: 0.6 });
       const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.7, 0), mat);
       crystal.scale.y = 1.6;
@@ -45,9 +48,9 @@ export class Shrine {
 
     const plate = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.9, 0.12, 16), this.plateMat);
     plate.position.set(SPOTS.plate.x, 0.06, SPOTS.plate.z);
-    this.block = new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.4, 1.4), std(0x8f8a80));
+    this.block = new THREE.Mesh(stoneGeometry(new THREE.BoxGeometry(1.4, 1.4, 1.4, 5, 5, 5), 0.035, 3, 0.26), stone);
     const rune = new THREE.Mesh(new THREE.PlaneGeometry(0.8, 0.8), std(0xffd36a, { emissive: 0xffb020, emissiveIntensity: 0.8 }));
-    rune.position.y = 0.71;
+    rune.position.y = 0.74;
     rune.rotation.x = -Math.PI / 2;
     this.block.add(rune);
     this.block.castShadow = true;
@@ -147,7 +150,7 @@ export class Shrine {
       b.crystal.rotation.y += dt * (b.awake ? 2 : 0.5);
       b.crystal.position.y = 3.6 + Math.sin(time * 2 + b.x) * 0.15;
     }
-    for (const v of this.vines) { v.obj.rotation.y += dt * 0.6; v.obj.scale.lerp(new THREE.Vector3(1, 1, 1), dt * 6); }
+    for (const v of this.vines) { v.obj.rotation.y += dt * 0.6; v.obj.scale.lerp(Shrine.ONE, dt * 6); }
     if (this.gateOpen && this.gate.visible) {
       this.gateMat.opacity -= dt * 0.3;
       this.gate.scale.y = Math.max(0.01, this.gateMat.opacity / 0.28);

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { toStandard } from './pbr';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import type { ShrineMap } from './map';
@@ -104,9 +105,8 @@ export class BlightHeart {
       mesh.frustumCulled = false;
       const src = mesh.material as THREE.MeshStandardMaterial;
       // Physical (specular/volume) is costly and unneeded here: keep the texture on a standard material.
-      const mat = new THREE.MeshStandardMaterial({ map: src.map, normalMap: src.normalMap, roughness: 0.85, metalness: 0, emissive: 0x000000 });
+      const mat = toStandard(src, { roughnessMap: null, metalnessMap: null, roughness: 0.85, metalness: 0, emissive: 0x000000 });
       mesh.material = mat;
-      src.dispose();
       this.mats.push(mat);
     });
     this.obj.add(m);

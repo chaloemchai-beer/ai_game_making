@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { buildVineGate } from './blighted';
+import { stoneMaterial, stoneGeometry, barkMaterial, leafMaterial, shrubGeometry } from './forest';
 
 export const TILE = 1.25;
 const BLIGHT = new THREE.Color(0x4b4552);
@@ -159,7 +160,7 @@ export function pathAmount(x: number, z: number) {
 }
 
 export interface Tile { x: number; z: number; health: number; shown: number; jitter: number; sprout: Sprout | null }
-interface Sprout { x: number; z: number; rot: number; size: number; age: number; dying: boolean; kind: number; tile: Tile }
+interface Sprout { x: number; y: number; z: number; rot: number; size: number; age: number; dying: boolean; kind: number; tile: Tile }
 
 const easeOutBack = (t: number) => 1 + 2.7 * Math.pow(t - 1, 3) + 1.7 * Math.pow(t - 1, 2);
 
@@ -178,26 +179,33 @@ class Sprouts {
   private flowerColors = [0xff8fc8, 0xfff07a, 0xffffff, 0xb59cff].map((c) => new THREE.Color(c));
 
   constructor(scene: THREE.Scene, private cap = 500) {
-    const mk = (geo: THREE.BufferGeometry, color: number) => {
-      const im = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ color, flatShading: true }), cap);
+    const mk = (geo: THREE.BufferGeometry, mat: THREE.Material) => {
+      const im = new THREE.InstancedMesh(geo, mat, cap);
       im.castShadow = true;
       im.count = 0;
       scene.add(im);
       return im;
     };
-    this.trunk = mk(new THREE.CylinderGeometry(0.12, 0.18, 0.8, 6).translate(0, 0.4, 0), 0x7a5534);
-    this.pine = mk(new THREE.ConeGeometry(0.7, 1.6, 7).translate(0, 1.4, 0), 0x3fa34d);
-    this.round = mk(new THREE.IcosahedronGeometry(0.75, 0).translate(0, 1.25, 0), 0x56b84a);
-    this.flower = mk(new THREE.IcosahedronGeometry(0.16, 0).translate(0, 0.25, 0), 0xffffff);
+    const trunkGeo = new THREE.CylinderGeometry(0.09, 0.17, 1.1, 7, 3).translate(0, 0.5, 0);
+    const tp = trunkGeo.attributes.position, tc: number[] = [];
+    for (let i = 0; i < tp.count; i++) { const k = 0.8 + 0.4 * noise2(tp.getX(i) * 9, tp.getY(i) * 3); tc.push(0.14 * k, 0.095 * k, 0.06 * k); }
+    trunkGeo.setAttribute('color', new THREE.Float32BufferAttribute(tc, 3));
+    this.trunk = mk(trunkGeo, barkMaterial());
+    const leaves = leafMaterial(0.05, 0.4);
+    this.pine = mk(shrubGeometry([[0.95, 0.72, 12], [1.45, 0.52, 9], [1.9, 0.32, 6]]), leaves.mat);
+    this.round = mk(shrubGeometry([[1.2, 0.8, 18], [1.55, 0.5, 8]]), leaves.mat);
+    this.pine.customDepthMaterial = this.round.customDepthMaterial = leaves.depth;
+    this.flower = mk(new THREE.IcosahedronGeometry(0.15, 1).scale(1, 0.6, 1).translate(0, 0.25, 0), new THREE.MeshStandardMaterial({ roughness: 0.55, emissive: 0x332222 }));
     this.flower.castShadow = false;
   }
 
   add(t: Tile, kind: number) {
     if (this.list.length >= this.cap) return;
     const sp: Sprout = {
-      x: t.x + (Math.random() - 0.5) * 0.7, z: t.z + (Math.random() - 0.5) * 0.7, rot: Math.random() * 6.28,
+      x: t.x + (Math.random() - 0.5) * 0.7, y: 0, z: t.z + (Math.random() - 0.5) * 0.7, rot: Math.random() * 6.28,
       size: kind === 2 ? 0.8 + Math.random() * 0.6 : 0.7 + Math.random() * 0.6, age: 0, dying: false, kind, tile: t,
     };
+    sp.y = groundHeight(sp.x, sp.z) - 0.05;
     t.sprout = sp;
     this.list.push(sp);
   }
@@ -214,7 +222,7 @@ class Sprouts {
     let nt = 0, np = 0, nr = 0, nf = 0;
     for (const sp of this.list) {
       const k = Math.max(0.001, (sp.dying ? sp.age : easeOutBack(sp.age)) * sp.size);
-      this.m.compose(this.v.set(sp.x, 0, sp.z), this.q.setFromAxisAngle(this.up, sp.rot), this.s.setScalar(k));
+      this.m.compose(this.v.set(sp.x, sp.y, sp.z), this.q.setFromAxisAngle(this.up, sp.rot), this.s.setScalar(k));
       if (sp.kind === 2) {
         this.flower.setMatrixAt(nf, this.m);
         this.flower.setColorAt(nf, this.flowerColors[Math.floor(sp.rot) % 4]);
@@ -279,12 +287,13 @@ export class ShrineMap implements Ground {
     this.sprouts = new Sprouts(scene);
 
     // Ruins: pillars around the hub and an arch on the south path.
-    const stone = new THREE.MeshStandardMaterial({ color: 0x9a94a0, flatShading: true });
+    const stone = stoneMaterial();
     for (let i = 0; i < 8; i++) {
       const a = Math.PI / 8 + (i * Math.PI) / 4, h = 1.5 + Math.random() * 2.2;
-      const p = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.55, h, 7), stone);
-      p.position.set(Math.cos(a) * 9.6, h / 2, Math.sin(a) * 9.6);
-      p.castShadow = true;
+      const p = new THREE.Mesh(stoneGeometry(new THREE.CylinderGeometry(0.42, 0.56, h, 14, Math.ceil(h * 3)), 0.07, 2.2, 0.21), stone);
+      p.position.set(Math.cos(a) * 9.6, h / 2 - 0.1, Math.sin(a) * 9.6);
+      p.rotation.set(Math.random() * 0.06, Math.random() * 6, Math.random() * 0.06);
+      p.castShadow = p.receiveShadow = true;
       scene.add(p);
     }
     buildVineGate(scene, 0, 15);

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { toStandard } from './pbr';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import type { ShrineMap } from './map';
@@ -57,8 +58,7 @@ export class ThornHusk {
       if (!mesh.isMesh) return;
       mesh.castShadow = true;
       mesh.frustumCulled = false;
-      const mat = (mesh.material as THREE.MeshStandardMaterial).clone();
-      mat.emissive = new THREE.Color(0);
+      const mat = toStandard(mesh.material as THREE.Material, { emissive: 0x000000 });
       mesh.material = mat;
       this.mats.push(mat);
     });

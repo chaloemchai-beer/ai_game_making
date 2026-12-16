@@ -7,22 +7,40 @@ const WORLD = 128, SEGS = 200;
 
 // ---------- canvas textures (generated once) ----------
 function leafTexture() {
+  // 512px card of overlapping leaves: shaded blades with a darker rim, a light midrib and a few side veins.
   const c = document.createElement('canvas');
-  c.width = c.height = 256;
+  c.width = c.height = 512;
   const g = c.getContext('2d')!;
-  for (let i = 0; i < 46; i++) {
-    const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * 92;
-    const x = 128 + Math.cos(a) * r, y = 128 + Math.sin(a) * r, len = rand(16, 28);
+  for (let i = 0; i < 70; i++) {
+    const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * 185;
+    const x = 256 + Math.cos(a) * r, y = 256 + Math.sin(a) * r, len = rand(30, 54), w = len * rand(0.36, 0.46);
+    const h = rand(84, 120), sat = rand(36, 58), lit = rand(22, 42) * (0.75 + 0.25 * (1 - r / 185));
     g.save();
     g.translate(x, y);
     g.rotate(a + rand(-0.8, 0.8));
-    g.fillStyle = `hsl(${rand(88, 118)}, ${rand(38, 58)}%, ${rand(24, 44)}%)`;
+    const grad = g.createLinearGradient(0, -w, 0, w);
+    grad.addColorStop(0, `hsl(${h}, ${sat}%, ${lit * 0.7}%)`);
+    grad.addColorStop(0.5, `hsl(${h - 4}, ${sat + 6}%, ${lit * 1.15}%)`);
+    grad.addColorStop(1, `hsl(${h}, ${sat}%, ${lit * 0.6}%)`);
+    g.fillStyle = grad;
     g.beginPath();
-    g.ellipse(0, 0, len, len * 0.42, 0, 0, Math.PI * 2);
+    g.moveTo(-len, 0);
+    g.quadraticCurveTo(-len * 0.2, -w * 1.25, len, 0);
+    g.quadraticCurveTo(-len * 0.2, w * 1.25, -len, 0);
     g.fill();
-    g.strokeStyle = 'rgba(220,255,170,0.35)';
-    g.lineWidth = 1.2;
-    g.beginPath(); g.moveTo(-len * 0.9, 0); g.lineTo(len * 0.9, 0); g.stroke();
+    g.strokeStyle = `hsla(${h}, ${sat}%, ${lit * 0.45}%, 0.6)`;
+    g.lineWidth = 1.5;
+    g.stroke();
+    g.strokeStyle = 'rgba(225,255,180,0.38)';
+    g.lineWidth = 1.6;
+    g.beginPath(); g.moveTo(-len * 0.95, 0); g.lineTo(len * 0.9, 0); g.stroke();
+    g.lineWidth = 0.9;
+    g.strokeStyle = 'rgba(225,255,180,0.2)';
+    for (let k = -3; k <= 3; k++) {
+      if (!k) continue;
+      const vx = (k / 4) * len * 0.8;
+      g.beginPath(); g.moveTo(vx, 0); g.lineTo(vx + len * 0.22, Math.sign(k) * w * 0.7); g.moveTo(vx, 0); g.lineTo(vx + len * 0.22, -Math.sign(k) * w * 0.7); g.stroke();
+    }
     g.restore();
   }
   return finish(c);
@@ -50,7 +68,7 @@ function fernTexture() {
 function finish(c: HTMLCanvasElement) {
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 4;
+  t.anisotropy = 2; // cards rarely face the camera edge-on; 4x cost ~0.5 ms on an iGPU for no visible gain
   return t;
 }
 
@@ -95,6 +113,7 @@ const BUMP_GLSL = `
 
 /** Rock mottling or bark streaks, with bump lighting, on an instanced vertex-colored Lambert material. */
 function detailify(mat: THREE.Material, kind: 'rock' | 'bark') {
+  mat.customProgramCacheKey = () => 'detail-' + kind; // the closure text is the same for both kinds
   mat.onBeforeCompile = (sh) => {
     useNoise(sh);
     sh.vertexShader = sh.vertexShader
@@ -120,6 +139,7 @@ function detailify(mat: THREE.Material, kind: 'rock' | 'bark') {
 }
 /** Adds wind sway above height y0, and optionally lights thin cards on both faces with the same normal. */
 function windify(mat: THREE.Material, time: { value: number }, amp: number, y0: number, twoSidedLight = true) {
+  mat.customProgramCacheKey = () => `wind-${amp}-${y0}-${twoSidedLight}`;
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uTime = time;
     sh.vertexShader = sh.vertexShader
@@ -301,9 +321,69 @@ function deadTree(seed: number) {
   return { geo: build(b), tips };
 }
 
+
+// ---------- shared props (hub ruins, beacons, sprouts, the Ancient Tree) ----------
+/** Wind clock shared by every swaying material; Forest.update advances it. */
+export const WIND = { value: 0 };
+let leafTexShared: THREE.Texture | null = null, stoneShared: THREE.MeshLambertMaterial | null = null, barkShared: THREE.MeshLambertMaterial | null = null;
+
+/** Mottled, mossy, bump-lit stone; vertex colors carry the base tone. */
+export function stoneMaterial() {
+  if (!stoneShared) { stoneShared = new THREE.MeshLambertMaterial({ vertexColors: true }); detailify(stoneShared, 'rock'); }
+  return stoneShared;
+}
+/** Streaked bark; pass fresh=true for a material whose color is tinted on its own. */
+export function barkMaterial(fresh = false) {
+  const make = () => { const m = new THREE.MeshLambertMaterial({ vertexColors: true }); detailify(m, 'bark'); return m; };
+  if (fresh) return make();
+  return (barkShared ??= make());
+}
+/** Swaying leaf-card material plus a matching shadow-depth material (cut-out, not solid cards). */
+export function leafMaterial(amp: number, y0: number) {
+  leafTexShared ??= leafTexture();
+  const mat = new THREE.MeshLambertMaterial({ map: leafTexShared, alphaTest: 0.5, side: THREE.DoubleSide, vertexColors: true });
+  windify(mat, WIND, amp, y0);
+  const depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: leafTexShared, alphaTest: 0.5 });
+  return { mat, depth };
+}
+
+/** Weathers a primitive into stone: noise-chipped surface, softened edges, grey tone with moss on top and at the foot. */
+export function stoneGeometry(src: THREE.BufferGeometry, amp = 0.06, freq = 2.2, tone = 0.2) {
+  src.deleteAttribute('uv'); src.deleteAttribute('normal');
+  const g = mergeVertices(src);
+  src.dispose();
+  g.computeVertexNormals();
+  const p = g.attributes.position as THREE.BufferAttribute, n = g.attributes.normal as THREE.BufferAttribute;
+  g.computeBoundingBox();
+  const y0 = g.boundingBox!.min.y;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+    const d = ((noise2(x * freq + z * freq * 0.7, y * freq) - 0.5) * 2 + (noise2(x * freq * 3.1 + 3, z * freq * 3.1 + y * freq * 2.3) - 0.5) * 0.6) * amp;
+    p.setXYZ(i, x + n.getX(i) * d, y + n.getY(i) * d, z + n.getZ(i) * d);
+  }
+  g.computeVertexNormals();
+  const col: number[] = [];
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+    const v = tone * (0.85 + 0.3 * noise2(x * 3 + 11, y * 3 + z * 2));
+    const moss = Math.min(1, THREE.MathUtils.smoothstep(n.getY(i) + (noise2(x * 2.5, z * 2.5) - 0.5) * 0.7, 0.45, 0.8)
+      + THREE.MathUtils.smoothstep(0.7 - (y - y0) + (noise2(x * 4 + 7, z * 4) - 0.5) * 0.6, 0.2, 0.7) * 0.8);
+    col.push(v + (0.05 - v) * moss, v * 0.98 + (0.1 - v * 0.98) * moss, v * 1.04 + (0.03 - v * 1.04) * moss);
+  }
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  return g;
+}
+
+/** Leaf-card shrub geometry for instancing (radius about 0.75, sitting on y=0). */
+export function shrubGeometry(tiers: Array<[y: number, r: number, cards: number]>) {
+  const b = builder();
+  for (const [y, r, cards] of tiers) foliage(new THREE.Vector3(0, y, 0), new THREE.Vector3(r, r * 0.75, r), cards, [r * 0.8, r * 1.15], b);
+  return build(b);
+}
+
 // ---------- the forest ----------
 export class Forest {
-  readonly time = { value: 0 };
+  readonly time = WIND;
   private terrain: THREE.Mesh;
   private terrainR: THREE.BufferAttribute;
   private vtxTile: Int32Array;
