@@ -43,6 +43,8 @@ export class Knight {
   landed = false;
   kbx = 0; kbz = 0;
   lastSafe = new THREE.Vector3();
+  private head: THREE.Bone | null = null;
+  private hq = new THREE.Quaternion(); private hq2 = new THREE.Quaternion(); private hv = new THREE.Vector3(); private hAxis = new THREE.Vector3();
 
   get dirX() { return Math.sin(this.facing); }
   get dirZ() { return Math.cos(this.facing); }
@@ -90,13 +92,14 @@ export class Knight {
       this.obj.add(m);
       this.obj.remove(this.placeholder);
       this.model = m;
+      m.traverse((o) => { if ((o as THREE.Bone).isBone && /Head$/.test(o.name)) this.head = o as THREE.Bone; });
       this.mixer = new THREE.AnimationMixer(m);
       for (const clip of gltf.animations) this.acts[clip.name] = this.mixer.clipAction(clip);
       const once = (n: string, seconds: number) => {
         const a = this.acts[n]; if (!a) return;
         a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; a.timeScale = a.getClip().duration / seconds;
       };
-      once('Slash', 0.36); once('Slash2', 0.36); once('Slash3', 0.6); once('Jump', JUMP_T); once('Roll', ROLL_T); once('RollBack', ROLL_T); once('Parry', 0.35);
+      once('Slash', 0.46); once('Slash2', 0.46); once('Slash3', 0.78); once('Jump', JUMP_T); once('Roll', ROLL_T); once('RollBack', ROLL_T); once('Parry', 0.35);
       this.play('Idle');
     });
   }
@@ -120,11 +123,11 @@ export class Knight {
    *  A press during the last moments of a swing is buffered and fires when the swing ends (takeQueued). */
   slash(): number {
     if (this.falling > 0 || this.dashTime > 0 || this.blocking) return 0;
-    if (this.slashCd > 0) { if (this.slashCd < 0.22 && this.comboT > 0 && this.combo < 3) this.queued = true; return 0; }
+    if (this.slashCd > 0) { if (this.slashCd < 0.28 && this.comboT > 0 && this.combo < 3) this.queued = true; return 0; }
     const step = this.comboT > 0 && this.combo < 3 ? this.combo + 1 : 1;
     this.combo = step;
-    this.slashCd = step === 3 ? 0.6 : 0.3;
-    this.slashT = step === 3 ? 0.22 : 0.16;
+    this.slashCd = step === 3 ? 0.78 : 0.4;
+    this.slashT = step === 3 ? 0.28 : 0.2;
     this.comboT = this.slashCd + 0.45;
     this.queued = false;
     if (step === 3) { this.kbx += this.dirX * 7; this.kbz += this.dirZ * 7; } // finisher lunge
@@ -268,14 +271,31 @@ export class Knight {
       if (!busy && this.airY > 0) { if (this.cur !== 'Jump') this.play('Jump', 0.1); } else
       if (!busy) this.play(this.blocking ? 'Block' : !this.moving ? 'Idle' : this.running ? 'Run' : 'Walk');
       this.mixer.update(dt);
+      if (this.head && this.cur.startsWith('Slash')) this.levelHead();
     }
     // Sword sweeps right-to-left across the front while slashing.
-    const k = this.slashT > 0 ? 1 - this.slashT / 0.16 : -1;
+    const k = this.slashT > 0 ? 1 - this.slashT / 0.2 : -1;
     this.sword.rotation.y = k >= 0 ? 1.4 - k * 2.8 : 0.35;
     this.obj.scale.setScalar(this.dashTime > 0 ? 0.9 : 1);
     const blink = this.hurtTime > 0 && Math.floor(this.hurtTime * 14) % 2 === 0;
     this.tunic.emissive.setHex(blink ? 0xff2020 : 0x000000);
     if (this.model) this.model.visible = !blink;
     return event;
+  }
+
+  /** The slash clips tip the head back (~16 deg); level it so Wren keeps her eyes on the target. */
+  private levelHead() {
+    const h = this.head!;
+    this.obj.updateMatrixWorld(true);
+    const q = h.getWorldQuaternion(this.hq);
+    const up = this.hv.set(0, 1, 0).applyQuaternion(q).applyQuaternion(this.hq2.copy(this.obj.quaternion).invert());
+    const pitch = Math.atan2(up.z, up.y); // < 0: tipped back, looking up
+    if (pitch > -0.04) return;
+    // Rotate about the character's right axis (world space), then convert back to the bone's local frame.
+    this.hAxis.set(1, 0, 0).applyQuaternion(this.obj.quaternion);
+    const fix = this.hq2.setFromAxisAngle(this.hAxis, -0.04 - pitch);
+    q.premultiply(fix);
+    const parentInv = h.parent!.getWorldQuaternion(this.hq2).invert();
+    h.quaternion.copy(parentInv.multiply(q));
   }
 }
