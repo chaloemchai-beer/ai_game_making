@@ -74,9 +74,9 @@ export class Scenery {
     const fog = (scene.parent as THREE.Scene).fog as THREE.Fog;
     // Sky dome: horizon matches the fog, zenith deepens to blue as the world heals.
     this.sky = new THREE.ShaderMaterial({
-      uniforms: { uHorizon: { value: fog.color }, uZenith: { value: new THREE.Color() }, uSun: { value: new THREE.Color(0xffe0b0) }, uT: { value: 0 }, uK: { value: 0 }, uNoiseTex: { value: null } },
+      uniforms: { uHorizon: { value: fog.color }, uZenith: { value: new THREE.Color() }, uSun: { value: new THREE.Color(0xffe0b0) }, uT: { value: 0 }, uK: { value: 0 }, uG: { value: 0 }, uNoiseTex: { value: null } },
       vertexShader: 'varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-      fragmentShader: `uniform vec3 uHorizon, uZenith, uSun; uniform float uT, uK; varying vec3 vP; ${NOISE_GLSL}
+      fragmentShader: `uniform vec3 uHorizon, uZenith, uSun; uniform float uT, uK, uG; varying vec3 vP; ${NOISE_GLSL}
         float cl(vec2 p){ return dFbm(p) * 0.6 + dFbm(p * 2.7 + 3.1) * 0.28 + dNoise(p * 9.0) * 0.12; }
         void main(){
           vec3 d = normalize(vP), L = normalize(vec3(18.0, 34.0, 14.0)); float h = clamp(d.y, 0.0, 1.0), s = max(0.0, dot(d, L));
@@ -87,8 +87,9 @@ export class Scenery {
             float a = cl(p * 1.15 + uT * vec2(0.006, 0.004)), b = cl((p + L.xz * 0.16) * 1.15 + uT * vec2(0.006, 0.004)), cover = mix(0.43, 0.5, uK);
             float m = smoothstep(cover, cover + 0.2, a), lit = clamp(0.62 + (a - b) * 5.0, 0.0, 1.0);
             vec3 cc = mix(mix(uHorizon, uZenith, 0.35) * 0.82, mix(uHorizon, vec3(1.0), 0.6) + uSun * 0.16, lit) + uSun * pow(s, 10.0) * 0.4;
+            cc = mix(cc, uHorizon * mix(0.45, 1.25, lit), uG * 0.9);
             c = mix(c, cc, m * far * 0.92);
-            float wisp = smoothstep(0.5, 0.85, dFbm(p * vec2(0.5, 2.2) + uT * 0.004 + 20.0)); c = mix(c, mix(uHorizon, vec3(1.0), 0.5), wisp * far * 0.28 * (1.0 - m));
+            float wisp = smoothstep(0.5, 0.85, dFbm(p * vec2(0.5, 2.2) + uT * 0.004 + 20.0)); c = mix(c, mix(uHorizon, vec3(1.0), 0.5), wisp * far * 0.28 * (1.0 - m) * (1.0 - uG * 0.8));
           }
           gl_FragColor = vec4(c, 1.0); }`,
       side: THREE.BackSide, depthWrite: false, fog: false,
@@ -189,6 +190,8 @@ export class Scenery {
     scene.add(sheet);
   }
 
+  /** 0..1 from dread.ts: turns the clouds to smoke. */
+  set gloom(g: number) { this.sky.uniforms.uG.value = g; }
   update(t: number, k: number, westK: number, horizon: THREE.Color, sun: THREE.Color) {
     this.sky.uniforms.uT.value = t; this.sky.uniforms.uK.value = k; this.sky.uniforms.uSun.value.copy(sun);
     this.deadSky.copy(horizon).multiplyScalar(0.55);

@@ -34,7 +34,9 @@ import { Glimmerbuds, type BudTarget } from './glimmerbud';
 import { CaveZone } from './zones/cave';
 import { VillageZone } from './zones/village';
 import type { Zone } from './zones/zone';
-import { buildVillageGate, VILLAGE_GATE } from './zones/villagegate';
+import { buildVillageDoors, PORTAL, VILLAGE_DOORS } from './zones/portal';
+import { warePicture } from './wares';
+import { Dread } from './dread';
 import { buildCaveMouth, CAVE_MOUTH } from './zones/cavemouth';
 import { SwordTrail } from './swordtrail';
 import { Ruins } from './ruins';
@@ -74,6 +76,8 @@ const GUARD = { north: husk, west: heart, east: warden };
 const bossIntro = new BossIntro(), cine = new Cine();
 const purse = new Purse(), shop = new Shop(purse, bought, () => sfx.block());
 shop.onClose = closeShop;
+shop.picture = (id) => warePicture(renderer, id);
+shop.onPick = (i) => { if (cave instanceof VillageZone) cave.merchant.pick(i); };
 let armorHint = false;
 for (const b of bosses) { b.onImpact = thud; b.onWarn = () => sfx.warn(); }
 husk.onPhase = () => { sfx.roar(); banner('The Husk tears free of its roots!'); };
@@ -89,7 +93,11 @@ const wave = new SwordWave(scene);
 const waveTip = new THREE.Vector3();
 Enemies.onWarn = () => sfx.warn();
 buildCaveMouth(land);
-buildVillageGate(land);
+const doors = buildVillageDoors(scene);
+const dread = new Dread(scene, map);
+dread.onFlash = (k) => sfx.thunder(k);
+/** The village door Wren last used, whether she has stepped clear of it since, and whether she has been inside. */
+let door = 0, doorClear = true, knowsVillage = false;
 const ruins = new Ruins(land as unknown as THREE.Scene);
 const merge = new SlimeMerge(scene);
 const mere = new Mirrormere(land);
@@ -250,7 +258,7 @@ const story = new Story(), tutorial = new Tutorial();
 const setScreen = new SettingsScreen((c) => {
   visuals.setQuality({ level: c.quality, scale: c.scale, auto: c.auto, bloom: c.bloom, grass: c.grass, shadows: c.shadows });
   sfx.setVolumes(c.master, c.music, c.effects);
-  ui.numbers = c.numbers; visuals.strobe = c.shake >= 0.4;
+  ui.numbers = c.numbers; visuals.strobe = c.shake >= 0.4; dread.calm = !visuals.strobe;
   show('fps', c.fps);
 });
 let fpsN = 0, fpsT = 0;
@@ -342,7 +350,7 @@ function startGame() {
   puffs.clear();
   map.reset();
   shrine.reset();
-  world.reset(); visuals.air.region = 'dawn'; worldMap.close(); regionCard(null);
+  knowsVillage = false; doorClear = true; dread.reset(); world.reset(); visuals.air.region = 'dawn'; worldMap.close(); regionCard(null);
   knight.reset(AT.start.x, AT.start.z);
   const ring = (kind: 'slime' | 'wisp', c: { x: number; z: number }, n: number, zone: 'west' | 'north' | 'east' | 'hub', r = 4, off = 0) => {
     for (let i = 0; i < n; i++) { const a = off + (i / n) * Math.PI * 2; enemies.spawn(kind, c.x + Math.cos(a) * r, c.z + Math.sin(a) * r, zone); }
@@ -620,9 +628,10 @@ function openShop() {
   if (locked()) document.exitPointerLock();
   talk(null); promptEl.textContent = '';
   $('shopSay').textContent = tr(purse.shards ? 'Shards of the Blight? I can turn those into something kinder.' : 'Fell the Blight and bring me the shards it leaves behind.');
+  knight.obj.visible = false; $('hud').style.opacity = '0';
   shop.show();
 }
-function closeShop() { if (state !== 'shop') return; shop.hide(); state = 'play'; lockMouse(); }
+function closeShop() { if (state !== 'shop') return; shop.hide(); shop.onPick(-1); knight.obj.visible = true; $('hud').style.opacity = ''; state = 'play'; lockMouse(); }
 /** Shards left by something slain. */
 function loot(x: number, z: number, n: number) { purse.shards += n; fx.blade.drop(x, fx.impact.ground(x, z), z, n); ui.number(x, 1.2, z, `+${n} shard${n > 1 ? 's' : ''}`, 'shard'); }
 function drinkTonic() {
@@ -840,6 +849,7 @@ function openMap() {
     stones: world.stones, views: world.views, revealed: world.revealed,
     goal: shrine.awakeCount < 3 ? { text: `Awaken the Ancient Beacons (${shrine.awakeCount}/3)`, at: shrine.beacons.filter((b) => !b.awake) } : { text: 'Destroy the Blight Core at the Ancient Tree', at: [{ x: 0, z: 0 }] },
     blocked: cave ? 'Step back out into the open world to travel.' : null,
+    village: knowsVillage ? () => { closeMap(); toVillage(door); } : null,
     travel: (s) => {
       closeMap();
       const a = world.arrival(s);
@@ -884,7 +894,7 @@ function prompt(): string {
   { const b = mere.near(p.x, p.z); if (b) return bellGuards(b) ? 'The Blight has silenced this bell. Clear its guards first' : 'Press E to ring the Tide Bell'; }
   { const c = wild.nearChest(p.x, p.z); if (c) return wild.locked(c) ? 'Sealed until the camp is cleared' : 'Press E to open the chest'; }
   if (nearMouth()) return 'Press E to enter Rootbound Hollow';
-  if (nearGate()) return 'Press E to enter the ruins of Mossbrook';
+  if (nearGate() >= 0) return 'Press E to enter Mossbrook';
   { const v = world.nearView(p.x, p.z); if (v) return `Press E to take in the view from ${v.name}`; }
   for (const b of shrine.beacons) {
     if (b.awake || Math.hypot(p.x - b.x, p.z - b.z) > 7) continue;
@@ -912,7 +922,7 @@ function readMove(): [number, number] {
 // ---- zones: the cave is its own scene, swapped in behind a fade so the overworld never draws it ----
 const near = (p: { x: number; z: number }, r = 3.2) => !cave && Math.hypot(knight.pos.x - p.x, knight.pos.z - p.z) < r;
 const nearMouth = () => near(CAVE_MOUTH, 4.8);
-const nearGate = () => near(VILLAGE_GATE, 4.6);
+const nearGate = () => VILLAGE_DOORS.findIndex((d) => near(d, PORTAL.reach));
 
 function interact() {
   if (fading) return;
@@ -957,7 +967,7 @@ function interact() {
   }
   else if (ringBell() || openChest()) return;
   else if (nearMouth()) fadeTo(enterCave);
-  else if (nearGate()) fadeTo(enterVillage);
+  else if (nearGate() >= 0) toVillage(nearGate());
   else if (world.nearView(knight.pos.x, knight.pos.z)) startVista(world.nearView(knight.pos.x, knight.pos.z)!);
   else tryAwaken(true);
 }
@@ -1043,7 +1053,7 @@ function placeKnight(x: number, z: number, facing: number) {
 
 /** Where Wren reappears in the overworld when leaving a zone: a step in front of its door, facing away. */
 function exitSpot(id: string) {
-  if (id === 'village') return { x: VILLAGE_GATE.x, z: VILLAGE_GATE.z + 4, facing: 0 }; // back down the trail
+  if (id === 'village') { const d = VILLAGE_DOORS[door]; return { x: d.x + Math.sin(d.face) * 7, z: d.z + Math.cos(d.face) * 7, facing: d.face }; } // out of the door she came in by
   const d = CAVE_MOUTH, hz = AT.start.z;
   const dx = -d.x, dz = hz - d.z, l = Math.hypot(dx, dz);
   return { x: d.x + (dx / l) * 4.6, z: d.z + (dz / l) * 4.6, facing: Math.atan2(dx, dz) };
@@ -1059,7 +1069,27 @@ function enterZone(z: Zone) {
   banner(z.title);
 }
 function enterCave() { enterZone(new CaveZone(caveSeed)); }
-function enterVillage() { enterZone(new VillageZone()); }
+function enterVillage() { knowsVillage = true; doorClear = false; enterZone(new VillageZone(purse.owned)); }
+function toVillage(i: number) { if (fading) return; door = i; sfx.beacon(); visuals.kick(0.8); fadeTo(enterVillage); }
+/** Metres to the nearest camp, nest or guardian still standing. */
+function lairDist(x: number, z: number) {
+  let d = 999;
+  for (const c of wild.camps) if (c.state !== 'cleared') d = Math.min(d, Math.hypot(c.x - x, c.z - z));
+  for (const n of ruins.nests) if (n.hp > 0) d = Math.min(d, Math.hypot(n.x - x, n.z - z));
+  for (const b of bosses) if (b.alive) d = Math.min(d, Math.hypot(b.pos.x - x, b.pos.z - z));
+  return d;
+}
+/** Walking into a portal's light is enough; she must step clear of one before it takes her again. */
+function tickDoors() {
+  if (cave) {
+    if (!(cave instanceof VillageZone)) return;
+    if (!cave.leaving(knight.pos)) doorClear = true;
+    else if (doorClear) { doorClear = false; sfx.beacon(); visuals.kick(0.8); fadeTo(leaveZone); }
+    return;
+  }
+  const i = VILLAGE_DOORS.findIndex((d) => near(d, PORTAL.step));
+  if (i < 0) doorClear = true; else if (doorClear) { doorClear = false; toVillage(i); }
+}
 
 function leaveZone() {
   if (!cave) return;
@@ -1133,7 +1163,7 @@ function overworldMarks(marks: MapMarker[]) {
     for (const s of world.stones) marks.push({ x: s.x, z: s.z, kind: s.awake ? 'stoneOn' : 'stone' });
     for (const v of world.views) marks.push({ x: v.x, z: v.z, kind: 'view' });
     for (const b of shrine.beacons) marks.push({ x: b.x, z: b.z, kind: b.awake ? 'beaconOn' : 'beacon' });
-    marks.push({ x: CAVE_MOUTH.x, z: CAVE_MOUTH.z, kind: 'cave' }, { x: VILLAGE_GATE.x, z: VILLAGE_GATE.z, kind: 'village' });
+    marks.push({ x: CAVE_MOUTH.x, z: CAVE_MOUTH.z, kind: 'cave' }, ...VILLAGE_DOORS.map((d) => ({ x: d.x, z: d.z, kind: 'village' as const })));
     if (!ruins.relicTaken) marks.push({ x: AT.relic.x, z: AT.relic.z, kind: 'relic' });
     for (const c of wild.camps) if (c.state !== 'cleared') marks.push({ x: c.x, z: c.z, kind: 'camp' });
     for (const b of mere.bells) if (!b.rung) marks.push({ x: b.x, z: b.z, kind: 'bell' });
@@ -1163,6 +1193,7 @@ function hurtBy(list: Enemies, sp: Sparkles, x: number, z: number, e?: Enemy, bo
 function update(dt: number) {
   time += dt;
   if (fading) return;
+  tickDoors();
   if (cave) { updateZone(dt, cave); return; }
   const [dx, dz] = readMove();
   knight.running = keys.has('ShiftLeft') || keys.has('ShiftRight');
@@ -1271,6 +1302,12 @@ function updateCamera(dt: number) {
     camera.lookAt(look);
     return;
   }
+  if (state === 'shop' && cave instanceof VillageZone) {
+    cave.merchant.view(camPos, look, camera.aspect);
+    const k = 1 - Math.exp(-dt * 6); camera.position.lerp(camPos, k); camera.lookAt(look);
+    if (Math.abs(camera.fov - 38) > 0.05) { camera.fov += (38 - camera.fov) * k; camera.updateProjectionMatrix(); }
+    return;
+  }
   const finale = state === 'finale';
   if (finale) { cam.yaw += dt * 0.35; cam.pitch += (0.45 - cam.pitch) * dt; }
   else if (knight.moving && cam.fwdHeld && performance.now() - cam.lastMouse > 1500) {
@@ -1329,6 +1366,7 @@ renderer.setAnimationLoop(() => {
     if (finaleT <= 0) { state = 'story'; $('hud').style.opacity = '0'; if (locked()) document.exitPointerLock(); story.play(ENDING, () => { $('hud').style.opacity = ''; endGame(true); }); }
   }
   if (cave) {
+    sfx.dread = 0;
     cave.update(dt, now / 1000, knight.pos);
     fx.impact.face(camera);
     fx.update(dt);
@@ -1344,6 +1382,7 @@ renderer.setAnimationLoop(() => {
   map.update(dt);
   shrine.update(dt, now / 1000);
   world.update(now / 1000);
+  for (const d of doors) d.update(now / 1000);
   fx.update(dt);
   sparkles.update(dt);
   puffs.update(dt);
@@ -1351,6 +1390,12 @@ renderer.setAnimationLoop(() => {
 
   fx.impact.face(camera);
   visuals.vista = cine.clear;
+  {
+    // Wonder, not dread, on the title screen and in the finale; a cinematic keeps whatever it began with.
+    const p = knight.pos;
+    if (state === 'menu' || state === 'finale' || state === 'end') { dread.reset(); visuals.dread = 0; } else { dread.update(dt, p.x, p.z, world.current ?? 'dawn', map.percent, lairDist(p.x, p.z), cam.yaw); visuals.dread = dread.k; }
+    visuals.air.flash = dread.flash; sfx.dread = state === 'play' ? dread.k : 0;
+  }
   visuals.update(dt, now / 1000, map.percent, knight.pos.x, knight.pos.z);
 
   menuRays.update(dt, state === 'menu');
@@ -1360,4 +1405,4 @@ renderer.setAnimationLoop(() => {
 });
 
 // Dev-only handles for play-testing from the console.
-if (import.meta.env.DEV) Object.assign(window, { knight, map, enemies, shrine, renderer, scene, visuals, husk, heart, warden, bosses, bossIntro, startBossIntro, cine, buds, ult, doUlt, story, tutorial, settings, purse, shop, openShop, closeShop, doSlash, swordTrail, wave, waveKey, tickWave, cam, ui, bossBar, ruins, merge, mere, wild, groundY, fx, sparkles, puffs, world, worldMap, openMap, closeMap, startVista, startIntro: () => startIntro(), zones: { enterCave, enterVillage, leaveZone, interact, get cave() { return cave; } } });
+if (import.meta.env.DEV) Object.assign(window, { dread, knight, map, enemies, shrine, renderer, scene, visuals, husk, heart, warden, bosses, bossIntro, startBossIntro, cine, buds, ult, doUlt, story, tutorial, settings, purse, shop, openShop, closeShop, doSlash, swordTrail, wave, waveKey, tickWave, cam, ui, bossBar, ruins, merge, mere, wild, groundY, fx, sparkles, puffs, world, worldMap, openMap, closeMap, startVista, startIntro: () => startIntro(), zones: { enterCave, enterVillage, leaveZone, interact, get cave() { return cave; } } });

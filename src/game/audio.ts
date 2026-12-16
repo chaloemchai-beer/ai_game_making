@@ -11,6 +11,34 @@ export class Sfx {
   /** 0..1: how hard the fight is; brings in the drums. */
   tension = 0;
 
+  /** 0..1: how close the Blight is. Brings up a sour drone, breath in the trees and a slow heart; thins the tune. */
+  set dread(k: number) {
+    this.dreadK = k;
+    const c = this.ctx; if (!c) return;
+    if (!this.gloom) {
+      const g = (this.gloom = c.createGain()), lp = c.createBiquadFilter(), bp = c.createBiquadFilter(), bg = c.createGain(), n = c.createBufferSource();
+      g.gain.value = 0; lp.type = 'lowpass'; lp.frequency.value = 170; lp.Q.value = 2;
+      for (const f of [41.2, 43.9, 61.9]) { const o = c.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f; o.connect(lp); o.start(); } // a semitone apart, so they beat
+      lp.connect(g);
+      n.buffer = this.noiseBuf; n.loop = true; bp.type = 'bandpass'; bp.frequency.value = 900; bp.Q.value = 5; bg.gain.value = 0.16; // breath that comes and goes
+      for (const [rate, to, depth] of [[0.13, bp.frequency, 420], [0.21, bg.gain, 0.14]] as [number, AudioParam, number][]) { const l = c.createOscillator(), d = c.createGain(); l.frequency.value = rate; d.gain.value = depth; l.connect(d).connect(to); l.start(); }
+      n.connect(bp).connect(bg).connect(g); n.start(); g.connect(this.music); g.connect(this.room);
+    }
+    this.gloom.gain.setTargetAtTime(k < 0.15 ? 0 : k * 0.16, c.currentTime, 0.8);
+    if (k > 0.45 && performance.now() > this.eerieAt) { this.eerieAt = performance.now() + 5000 + Math.random() * 9000; this.eerie(k); }
+  }
+  private dreadK = 0; private gloom: GainNode | null = null; private eerieAt = 0;
+  /** Something out among the trees: a moan, a whisper, a snapped branch, or two heavy heartbeats. */
+  private eerie(k: number) {
+    const i = Math.floor(Math.random() * 4), n = this.ctx!.currentTime;
+    if (i === 0) { const f = 130 + Math.random() * 60; this.tone(f, 2.8, 'sine', 0.07 * k, f * 0.62, 0, this.room, 0.9); this.tone(f * 1.06, 2.6, 'triangle', 0.04 * k, f * 0.65, n + 0.12, this.room, 0.9); }
+    else if (i === 1) for (let q = 0; q < 5; q++) this.hiss(0.16 + Math.random() * 0.16, 'bandpass', 2200 + Math.random() * 1800, 1500 + Math.random() * 1500, 4, 0.07 * k, q * 0.2 + Math.random() * 0.07, 0.07, this.room);
+    else if (i === 2) { this.hiss(0.05, 'bandpass', 1900, 700, 1.4, 0.3 * k, 0, 0.003, this.room); this.hiss(0.07, 'bandpass', 1300, 500, 1.6, 0.2 * k, 0.09, 0.003, this.room); }
+    else for (let q = 0; q < 3; q++) { this.tone(52, 0.26, 'sine', 0.34 * k, 34, n + q * 1.05); this.tone(48, 0.24, 'sine', 0.22 * k, 32, n + q * 1.05 + 0.24); }
+  }
+  /** Thunder a long way off. */
+  thunder(k: number) { this.hiss(3.2, 'lowpass', 240, 48, 0.8, 0.34 * k, 0.9, 0.5); this.hiss(2.4, 'lowpass', 420, 70, 0.8, 0.12 * k, 1.1, 0.3, this.room); }
+
   init() {
     if (this.ctx) { void this.ctx.resume(); return; }
     const c = (this.ctx = new AudioContext());
@@ -125,7 +153,7 @@ export class Sfx {
       ch.forEach((n, i) => this.pad(hz(n), t, BAR * 1.35, i === 0 ? 0.075 : 0.03));
       if (this.bar > 0) { // a sparse plucked line, never the same twice
         let k = Math.floor(Math.random() * 5);
-        for (let i = 0; i < 4; i++) if (Math.random() < 0.62) { k = Math.max(0, Math.min(7, k + Math.floor(Math.random() * 5) - 2)); const at = t + i * BAR / 4 + (Math.random() < 0.3 ? BAR / 8 : 0); this.tone(hz(scale[k]), 2.6, 'triangle', 0.075, undefined, at, this.music); this.tone(hz(scale[k]) * 2, 1.2, 'sine', 0.02, undefined, at, this.room); }
+        for (let i = 0; i < 4; i++) if (Math.random() < 0.62 - 0.45 * this.dreadK) { k = Math.max(0, Math.min(7, k + Math.floor(Math.random() * 5) - 2)); const at = t + i * BAR / 4 + (Math.random() < 0.3 ? BAR / 8 : 0); this.tone(hz(scale[k]), 2.6, 'triangle', 0.075, undefined, at, this.music); this.tone(hz(scale[k]) * 2, 1.2, 'sine', 0.02, undefined, at, this.room); }
       }
       this.nextBar += BAR; this.bar++;
     }

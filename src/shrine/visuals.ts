@@ -201,9 +201,9 @@ class Ambience {
 
 /** Grade + vignette: desaturated violet while blighted, warm and rich once restored. */
 const GradeShader = {
-  uniforms: { tDiffuse: { value: null }, uRestore: { value: 0 }, uKick: { value: 0 }, uShock: { value: new THREE.Vector4(0.5, 0.5, 0, 0) }, uAsp: { value: 1.6 }, uInk: { value: 0 }, uSeed: { value: 0 }, uHurt: { value: 0 } },
+  uniforms: { tDiffuse: { value: null }, uRestore: { value: 0 }, uKick: { value: 0 }, uShock: { value: new THREE.Vector4(0.5, 0.5, 0, 0) }, uAsp: { value: 1.6 }, uInk: { value: 0 }, uSeed: { value: 0 }, uHurt: { value: 0 }, uDread: { value: 0 }, uT: { value: 0 }, uNoiseTex: { value: null } },
   vertexShader: `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-  fragmentShader: `uniform sampler2D tDiffuse; uniform float uRestore, uKick, uAsp, uInk, uSeed, uHurt; uniform vec4 uShock; varying vec2 vUv;
+  fragmentShader: `uniform sampler2D tDiffuse; uniform float uRestore, uKick, uAsp, uInk, uSeed, uHurt, uDread, uT; ${NOISE_GLSL} uniform vec4 uShock; varying vec2 vUv;
     float h1(float n) { return fract(sin(n * 91.345 + uSeed) * 47453.5453); }
     void main() {
       vec3 c;
@@ -223,6 +223,16 @@ const GradeShader = {
       c = mix(blight, warm, uRestore);
       float d = distance(vUv, vec2(0.5));
       c *= mix(1.0, smoothstep(0.9, 0.3, d), mix(0.38, 0.3, uRestore));
+      if (uDread > 0.01) { // colour drains toward bruise and ash; black veins creep in from the rim and breathe
+        float lu = dot(c, vec3(0.299, 0.587, 0.114)), hot = smoothstep(0.1, 0.4, max(c.r, max(c.g, c.b)) - lu);
+        vec3 sick = mix(vec3(lu) * vec3(1.0, 0.9, 1.06), c, 0.42 + 0.5 * hot); sick = mix(sick * sick * (3.0 - 2.0 * sick), sick, 0.75);
+        c = mix(c, sick, uDread * 0.9);
+        vec2 q = (vUv - 0.5) * vec2(uAsp, 1.0); float rim = max(abs(vUv.x - 0.5), abs(vUv.y - 0.5)) * 2.0, beat = 0.5 + 0.5 * sin(uT * 1.15);
+        float vein = 1.0 - smoothstep(0.0, 0.045 + 0.05 * rim, abs(dFbm(q * 2.3 + dNoise(q * 3.0 + uT * 0.02) * 0.35) - 0.5));
+        float creep = smoothstep(0.98 - 0.2 * uDread - 0.035 * beat, 1.04, rim + (dNoise(q * 3.4) - 0.5) * 0.3);
+        c *= 1.0 - uDread * (0.34 * smoothstep(0.32, 0.85, d) + creep * (0.35 + 0.6 * vein));
+        c += (h1(dot(floor(vUv * vec2(900.0 * uAsp, 900.0)), vec2(0.0127, 0.0783)) + fract(uT) * 7.0) - 0.5) * 0.028 * uDread;
+      }
       c = mix(c, vec3(0.42, 0.02, 0.03), uHurt * smoothstep(0.32, 0.85, d) * 0.75);
       if (uInk != 0.0) { // impact frame: two tones and radial ink strokes
         vec2 q = (vUv - uShock.xy) * vec2(uAsp, 1.0); float a = atan(q.y, q.x) * 34.0, r = length(q), id = floor(a), f = abs(fract(a) - 0.5);
@@ -322,7 +332,7 @@ export class Visuals {
     bloom.setSize = (w: number, h: number) => bloomSize(Math.max(1, Math.round(w / 3)), Math.max(1, Math.round(h / 3)));
     this.composer.addPass(bloom); this.bloom = bloom;
     this.composer.addPass(new OutputPass());
-    this.grade = new ShaderPass(GradeShader);
+    this.grade = new ShaderPass(GradeShader); useNoise(this.grade);
     this.composer.addPass(this.grade);
     addEventListener('resize', () => {
       this.cap = Visuals.ratioCap();
@@ -361,9 +371,13 @@ export class Visuals {
   /** Per-frame upkeep while a zone is shown: resolution scaling and the colour grade only. */
   tick(dt: number, grade: number) {
     this.adaptResolution(dt);
+    this.grade.uniforms.uDread.value = 0;
     this.grade.uniforms.uRestore.value = grade;
   }
 
+  /** 0..1 from dread.ts: how near the Blight is. */
+  set dread(k: number) { this.air.dread = k; this.scenery.gloom = k; this.dreadTo = k; }
+  private dreadTo = 0;
   /** Above 1, the haze draws back (wide shots). */
   vista = 1;
 
@@ -378,7 +392,7 @@ export class Visuals {
     fog.color.copy(this.scene.background as THREE.Color);
     fog.near = THREE.MathUtils.lerp(this.air.near, this.air.near + 30, k) * (this.vista > 1 ? 1.5 : 1);
     fog.far = THREE.MathUtils.lerp(this.air.far, this.air.far + 50, k) * this.view * this.vista;
-    this.grade.uniforms.uRestore.value = k;
+    this.grade.uniforms.uRestore.value = k; this.grade.uniforms.uDread.value = this.vista > 1 ? this.dreadTo * 0.5 : this.dreadTo; this.grade.uniforms.uT.value = t % 1000;
     this.grass.update(t, x / S, z / S, (Math.min(fog.far, 78) * this.view) / S);
     this.forest.update(t, k, x, z, (fog.far + 12) * Math.min(1, this.view));
     this.wild.update(x, z);

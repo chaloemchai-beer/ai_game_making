@@ -6,6 +6,13 @@ import { toStandard } from './pbr';
 import { Rig } from './rig';
 import { tr } from './i18n';
 import { CALM, OFFER } from './monstermoves';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { surface } from './forest';
+import { haloTexture, Kit } from './kit';
+import { buildWare } from './wares';
+
+/** Height of the stands on the counter, metres. */
+const SHELF = 1.115;
 
 /** Oren, a druid who trades what they gather for the shards left by slain Blight. They keep a stall in Mossbrook,
  *  the one place nothing hunts. This file holds their stock, the purse, the trade window and their body. */
@@ -36,21 +43,25 @@ export class Purse {
 }
 
 const $ = (id: string) => document.getElementById(id)!;
-/** Trade window: click, or W/S and E. */
+/** Trade window: click, or WASD and E. */
 export class Shop {
   open = false;
   private sel = 0;
+    /** Called with the ware under the cursor, so the stall can hold it up. */
+  onPick: (i: number) => void = () => {};
+  /** Picture of a ware. */
+  picture: (id: string) => string = () => '';
   constructor(private purse: Purse, private bought: (w: Ware) => void, private denied: () => void) {
-    $('shopClose').addEventListener('click', () => this.onClose());
-    $('shopList').addEventListener('click', (e) => { const li = (e.target as HTMLElement).closest<HTMLElement>('li'); if (li) { this.sel = +li.dataset.i!; this.buy(); } });
+    $('shopClose').addEventListener('click', () => this.onClose()); $('shopBuy').addEventListener('click', () => this.buy());
+    $('shopList').addEventListener('click', (e) => { const li = (e.target as HTMLElement).closest<HTMLElement>('li'); if (li) { this.sel = +li.dataset.i!; this.mark(); this.buy(); } });
     $('shopList').addEventListener('pointermove', (e) => { const li = (e.target as HTMLElement).closest<HTMLElement>('li'); if (li && +li.dataset.i! !== this.sel) { this.sel = +li.dataset.i!; this.mark(); } });
   }
   onClose: () => void = () => {};
   show() { this.open = true; this.sel = 0; $('shop').classList.remove('hidden'); this.draw(); }
   hide() { this.open = false; $('shop').classList.add('hidden'); }
   key(code: string) {
-    if (code === 'KeyW' || code === 'ArrowUp') { this.sel = (this.sel + WARES.length - 1) % WARES.length; this.mark(); }
-    else if (code === 'KeyS' || code === 'ArrowDown') { this.sel = (this.sel + 1) % WARES.length; this.mark(); }
+    const step = { KeyW: -3, ArrowUp: -3, KeyS: 3, ArrowDown: 3, KeyA: -1, ArrowLeft: -1, KeyD: 1, ArrowRight: 1 }[code]; // the list is three across
+    if (step) { this.sel = (this.sel + step + WARES.length) % WARES.length; this.mark(); }
     else if (code === 'KeyE' || code === 'Enter' || code === 'Space') this.buy();
     else if (code === 'Escape') this.onClose();
   }
@@ -62,13 +73,16 @@ export class Shop {
     this.bought(w);
     this.draw();
   }
-  private mark() { [...$('shopList').children].forEach((li, i) => li.classList.toggle('on', i === this.sel)); }
+  private mark() {
+    const w = WARES[this.sel], no = this.purse.refuse(w);
+    [...$('shopList').children].forEach((li, i) => li.classList.toggle('on', i === this.sel));
+    $('shopName').textContent = tr(w.name); $('shopText').textContent = tr(w.text);
+    $('shopNo').textContent = no ? tr(no) : ''; $('shopBuy').classList.toggle('no', !!no);
+    this.onPick(this.sel);
+  }
   private draw() {
     $('shopPurse').textContent = `${this.purse.shards}`;
-    $('shopList').innerHTML = WARES.map((w, i) => {
-      const no = this.purse.refuse(w);
-      return `<li data-i="${i}" class="${no ? 'no' : ''}"><div><b>${tr(w.name)}</b><span>${tr(w.text)}</span></div><em>${no ? tr(no) : ''}</em><strong>${w.cost}</strong></li>`;
-    }).join('');
+    $('shopList').innerHTML = WARES.map((w, i) => `<li data-i="${i}" class="${this.purse.refuse(w) ? 'no' : ''}"><img src="${this.picture(w.id)}" alt=""><b>${tr(w.name)}</b>${this.purse.owned.has(w.id) ? `<em>${tr('Yours')}</em>` : `<strong><svg><use href="#i-shard"/></svg>${w.cost}</strong>`}</li>`).join('');
     this.mark();
   }
 }
@@ -80,35 +94,34 @@ const loadDruid = () => (proto ??= new GLTFLoader().setMeshoptDecoder(MeshoptDec
   return g.scene;
 }));
 
+/** Oren and their stall: a timber booth with a striped awning, shelves of jars, and every ware set out on the counter.
+ *  Metres; local +Z is the front. */
 export class Merchant {
   readonly obj = new THREE.Group();
+  private stall = new THREE.Group();
   private rig: Rig | null = null;
-  private lamp = new THREE.PointLight(0xffc070, 14, 9, 1.7);
-  private flame: THREE.Mesh;
+  private lamp = new THREE.PointLight(0xffc070, 16, 9, 1.7);
+  private goods: { id: string; m: THREE.Group; x: number; k: number; spin: number }[] = [];
+  private halo: THREE.Sprite;
+  private sel = -1;
   private near = 0;
   private gone = false;
 
-  /** `face`: the way the stall looks out. */
-  constructor(scene: THREE.Scene, x: number, z: number, private face: number) {
-    const stall = new THREE.Group();
+  /** `face`: the way the stall looks out. `owned`: wares already sold. */
+  constructor(scene: THREE.Scene, x: number, z: number, private face: number, private owned: ReadonlySet<string>) {
+    const stall = this.stall;
     stall.position.set(x, 0, z); stall.rotation.y = face;
-    const mat = (c: number) => new THREE.MeshLambertMaterial({ color: c, flatShading: true });
-    const wood = mat(0x6b4c30), cloth = mat(0x7c4a3a), trim = mat(0xc9a45c), leaf = mat(0x5f8a48), glass = new THREE.MeshBasicMaterial({ color: 0xffd48a });
-    const add = (g: THREE.BufferGeometry, m: THREE.Material, px: number, py: number, pz: number, ry = 0, rz = 0) => { const o = new THREE.Mesh(g, m); o.position.set(px, py, pz); o.rotation.set(0, ry, rz); o.castShadow = o.receiveShadow = true; stall.add(o); return o; };
-    // A rug with their wares, two crates, a leaf-thatched lean-to and a lantern.
-    add(new THREE.BoxGeometry(2.6, 0.04, 1.3), cloth, 0, 0.03, 1.25); add(new THREE.BoxGeometry(2.8, 0.03, 0.12), trim, 0, 0.04, 0.66); add(new THREE.BoxGeometry(2.8, 0.03, 0.12), trim, 0, 0.04, 1.84);
-    add(new THREE.BoxGeometry(0.8, 0.6, 0.7), wood, 1.55, 0.3, -0.1, 0.2); add(new THREE.BoxGeometry(0.6, 0.45, 0.55), wood, 1.5, 0.82, -0.1, -0.25);
-    for (const sx of [-1.8, 1.9]) add(new THREE.CylinderGeometry(0.06, 0.08, 2.9, 6), wood, sx, 1.45, -0.6);
-    const roof = add(new THREE.BoxGeometry(4.3, 0.12, 2), leaf, 0.05, 2.85, -0.35); roof.rotation.x = 0.22;
-    for (let i = 0; i < 9; i++) add(new THREE.ConeGeometry(0.2, 0.5, 4), leaf, -1.9 + i * 0.48, 2.5, 0.62, i, Math.PI);
-    const pots = [0x9c5a3c, 0x4d7f86, 0x8a7a3a, 0x7a4d7a, 0x5f8a48];
-    pots.forEach((c, i) => { add(new THREE.SphereGeometry(0.13, 8, 6), mat(c), -1 + i * 0.5, 0.18, 1.1 + (i % 2) * 0.35); add(new THREE.CylinderGeometry(0.05, 0.06, 0.12, 6), trim, -1 + i * 0.5, 0.33, 1.1 + (i % 2) * 0.35); });
-    add(new THREE.BoxGeometry(0.04, 0.5, 0.04), wood, -1.8, 2.35, 0.1);
-    this.flame = add(new THREE.OctahedronGeometry(0.16, 0), glass, -1.8, 2, 0.1);
-    this.flame.castShadow = false;
-    this.lamp.position.set(-1.6, 2, 0.5);
-    stall.add(this.lamp);
-    this.obj.position.set(x, 0, z); this.obj.rotation.y = face;
+    this.build();
+    // The wares, each on its own turned stand.
+    WARES.forEach((w, i) => {
+      const m = buildWare(w.id), gx = -1.55 + i * 0.62;
+      m.position.set(gx, SHELF, 1.2); m.scale.setScalar(1.25);
+      stall.add(m); this.goods.push({ id: w.id, m, x: gx, k: 0, spin: -0.2 });
+    });
+    this.halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: haloTexture(), color: 0xffc870, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
+    this.halo.scale.setScalar(2.6); stall.add(this.halo);
+    this.lamp.position.set(0, 2.35, 1.9); stall.add(this.lamp);
+    this.obj.position.set(x + Math.cos(face) * 0.45, 0.1, z - Math.sin(face) * 0.45); this.obj.rotation.y = face; // a step to the right, so a ware held up never hides them
     scene.add(stall, this.obj);
     void loadDruid().then((p) => {
       if (this.gone) return;
@@ -126,8 +139,8 @@ export class Merchant {
   /** Breathes, watches Wren, and holds out a hand when they come close. */
   update(dt: number, t: number, kp: { x: number; z: number }) {
     const dx = kp.x - this.obj.position.x, dz = kp.z - this.obj.position.z, d = Math.hypot(dx, dz);
-    this.lamp.intensity = 13 + Math.sin(t * 9) * 1.2 + Math.sin(t * 23) * 0.8;
-    this.flame.rotation.y = t;
+    this.lamp.intensity = 15 + Math.sin(t * 9) * 1.1 + Math.sin(t * 23) * 0.7;
+    this.show(dt, t);
     this.near += ((d < 4.5 ? 1 : 0) - this.near) * Math.min(1, dt * 4);
     const to = d < 9 ? Math.atan2(dx, dz) : this.face, off = Math.max(-0.9, Math.min(0.9, Math.atan2(Math.sin(to - this.face), Math.cos(to - this.face))));
     const want = this.face + off;
@@ -139,5 +152,94 @@ export class Merchant {
     R.want[16] += Math.sin(t * 2.2) * 0.12 * this.near; // the open hand beckons
     R.update(dt, 8);
   }
+  /** Holds up a ware (or none, with -1). */
+  pick(i: number) { this.sel = i; }
+  private show(dt: number, t: number) {
+    let lit = 0;
+    this.goods.forEach((g, i) => {
+      const on = i === this.sel;
+      g.k += ((on ? 1 : 0) - g.k) * (1 - Math.exp(-dt * 9));
+      g.m.visible = on || !this.owned.has(g.id);
+      g.spin = on ? g.spin + dt * 1.1 : g.spin + (Math.round(g.spin / 6.2832) * 6.2832 - 0.2 - g.spin) * Math.min(1, dt * 5);
+      const k = g.k, e = k * k * (3 - 2 * k);
+      g.m.position.set(g.x + (-0.55 - g.x) * e, SHELF + e * (0.36 + Math.sin(t * 1.8) * 0.025), 1.2 + e * 0.75);
+      g.m.rotation.y = g.spin; g.m.scale.setScalar(1.25 + e * 0.85);
+      if (k > lit) { lit = k; this.halo.position.set(g.m.position.x, g.m.position.y + 0.42, g.m.position.z - 0.55); }
+    });
+    (this.halo.material as THREE.SpriteMaterial).opacity = lit * 0.42;
+  }
+  /** Where the camera stands to look over the counter, leaving room for the trade window on the right. */
+  view(pos: THREE.Vector3, look: THREE.Vector3, aspect: number) {
+    const off = aspect > 1.15 ? 1.45 * Math.min(1.25, aspect / 1.78) : 0, far = aspect > 1.15 ? 7 : 8;
+    this.stall.localToWorld(pos.set(off + 0.35, 1.95, far)); this.stall.localToWorld(look.set(off, aspect > 1.15 ? 1.42 : 0.35, 0.6)); // tall windows put the trade below
+  }
   dispose() { this.gone = true; }
+
+  private build() {
+    const wood = new Kit(surface('bark'), 0.12), kit = new Kit(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), 0.05);
+    const OAK = 0x9a6a3e, DARK = 0x6a4628, PALE = 0xb98a56;
+    for (let i = 0; i < 9; i++) wood.box(i % 2 ? OAK : PALE, 0.52, 0.1, 3, -2.1 + i * 0.525, 0.06, 0.35); // floor
+    for (const sx of [-1, 1]) { wood.box(DARK, 0.17, 2.75, 0.17, sx * 2.2, 1.4, 1.62); wood.box(DARK, 0.17, 3.45, 0.17, sx * 2.2, 1.72, -1.02); wood.pole(DARK, [sx * 2.2, 2.2, 1.62], [sx * 1.7, 2.72, 1.62], 0.05); wood.box(DARK, 0.13, 0.13, 2.9, sx * 2.2, 3.03, 0.3, 0.24); }
+    wood.box(DARK, 4.7, 0.16, 0.16, 0, 2.74, 1.62); wood.box(DARK, 4.7, 0.16, 0.16, 0, 3.38, -1.02);
+    // Counter: planked front, thick worn top, a green runner with a gold hem.
+    for (let i = 0; i < 12; i++) wood.box(i % 3 ? OAK : PALE, 0.335, 0.86, 0.07, -1.87 + i * 0.34, 0.53, 1.5);
+    wood.box(DARK, 4.16, 0.1, 0.1, 0, 0.2, 1.54); wood.box(DARK, 4.16, 0.1, 0.1, 0, 0.82, 1.54);
+    for (const sx of [-1, 1]) wood.box(OAK, 0.07, 0.86, 0.62, sx * 2, 0.53, 1.2);
+    wood.box(PALE, 4.4, 0.09, 0.86, 0, 1, 1.2);
+    kit.box(0x2f6b4c, 3.9, 0.02, 0.5, 0, 1.055, 1.2); kit.box(0xd9b25c, 3.94, 0.015, 0.05, 0, 1.06, 0.97); kit.box(0xd9b25c, 3.94, 0.015, 0.05, 0, 1.06, 1.43);
+    WARES.forEach((_, i) => kit.add(new THREE.CylinderGeometry(0.19, 0.23, 0.05, 20), 0x5c3a22, -1.55 + i * 0.62, 1.09, 1.2));
+    // Awning: cream and green stripes, sagging between its beams, with a scalloped hem.
+    const N = 14;
+    for (let i = 0; i < N; i++) {
+      const x0 = -2.55 + (i / N) * 5.1, w = 5.1 / N, c = i % 2 ? 0x3f8a5c : 0xf2e6c8, pos: number[] = [], idx: number[] = [], M = 8;
+      for (let j = 0; j <= M; j++) { const t = j / M, y = 3.5 - t * 0.78 - Math.sin(t * Math.PI) * 0.13, z = -1.2 + t * 3.35; pos.push(x0, y, z, x0 + w, y, z); if (j < M) { const k = j * 2; idx.push(k, k + 2, k + 1, k + 1, k + 2, k + 3); } }
+      const b = pos.length / 3; // the hem: a straight drop, then a half round
+      for (let j = 0; j <= 6; j++) { const a = (j / 6) * Math.PI; pos.push(x0 + w / 2 - Math.cos(a) * w / 2, 2.72 - 0.16 - Math.sin(a) * 0.13, 2.16); }
+      pos.push(x0, 2.72, 2.15, x0 + w, 2.72, 2.15);
+      idx.push(b + 7, b, b + 8, b + 8, b, b + 6); for (let j = 1; j < 6; j++) idx.push(b, b + j, b + j + 1);
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
+      kit.add(g, c);
+    }
+    // Back wall: boards, two shelves, jars and books.
+    for (let i = 0; i < 12; i++) wood.box(i % 2 ? 0x7c5232 : 0x8a5e3a, 0.36, 2.3, 0.06, -1.98 + i * 0.36, 1.25, -1.0);
+    for (const y of [1.25, 1.95]) wood.box(PALE, 4.2, 0.06, 0.36, 0, y, -0.8);
+    const JAR = [0xd8862c, 0x4f9a8a, 0xb8423a, 0x7a5aa8, 0xe0c25a, 0x5f8f46, 0x3f6fa0];
+    let k = 0;
+    for (const y of [1.28, 1.98]) for (let i = 0; i < 11; i++) {
+      const jx = -1.9 + i * 0.38; k++;
+      if (Math.abs(jx) < 0.42 && y < 1.5) continue; // Oren stands here
+      if (k % 5 === 0) { for (let b = 0; b < 4; b++) kit.box(JAR[(k + b) % 7], 0.06, 0.25 + (b % 3) * 0.03, 0.2, jx - 0.11 + b * 0.068, y + 0.14, -0.8, 0, 0, b === 3 ? -0.18 : 0); continue; }
+      const h = 0.15 + (k % 3) * 0.05, r = 0.085 + (k % 2) * 0.02;
+      kit.add(new THREE.LatheGeometry([[0.001, 0], [r, 0.01], [r * 1.12, h * 0.5], [r * 0.95, h], [r * 0.55, h + 0.04], [r * 0.55, h + 0.07], [0.001, h + 0.07]].map(([a, b]) => new THREE.Vector2(a, b)), 12), JAR[k % 7], jx, y, -0.78);
+      kit.add(new THREE.CylinderGeometry(r * 0.62, r * 0.62, 0.05, 10), 0xc9a774, jx, y + h + 0.085, -0.78);
+    }
+    // Herbs drying from the beam, and the shop's sign.
+    for (let i = 0; i < 9; i++) { const hx = -1.95 + i * 0.49, c = [0x6f9a48, 0x9a86c8, 0xd8a84a, 0x5f8a52][i % 4]; kit.pole(0xc9a774, [hx, 2.74, 1.45], [hx, 2.55, 1.45], 0.008, 0.008, 4); for (let q = 0; q < 6; q++) kit.add(new THREE.ConeGeometry(0.035, 0.32, 5), c, hx + Math.sin(q * 1.05) * 0.05, 2.4, 1.45 + Math.cos(q * 1.05) * 0.05, Math.PI + Math.cos(q * 1.05) * 0.22, 0, Math.sin(q * 1.05) * 0.22); }
+    wood.box(DARK, 1.7, 0.62, 0.09, 0, 3.18, 2.06); wood.box(PALE, 1.52, 0.46, 0.05, 0, 3.18, 2.1);
+    for (const sx of [-0.7, 0.7]) kit.pole(0x3a3026, [sx, 3.48, 2.06], [sx, 3.2, 1.2], 0.015);
+    kit.add(new THREE.OctahedronGeometry(0.13, 0), 0x52d8c4, 0, 3.18, 2.13, 0, 0, 0, 0.9, 1.4, 0.4);
+    for (const sx of [-1, 1]) for (let q = 0; q < 3; q++) kit.add(new THREE.SphereGeometry(0.075, 8, 6), 0x5f9a48, sx * (0.3 + q * 0.13), 3.18 + (q % 2) * 0.07, 2.12, 0, 0, sx * 0.9, 1, 0.5, 0.3);
+    // Around the booth: crates of fruit, a barrel of staves, sacks, pots of flowers.
+    for (const [cx, cz, r, cols] of [[-2.95, 1.1, 0.2, [0xd8452c, 0xe86a34]], [2.95, 0.7, -0.25, [0xe8b13a, 0xf0c85a]], [-3.0, 0.25, 0.05, [0x7aa83e, 0x94c04e]]] as [number, number, number, number[]][]) {
+      for (const [dx, dz, w, d] of [[0, 0.27, 0.72, 0.05], [0, -0.27, 0.72, 0.05], [0.34, 0, 0.05, 0.5], [-0.34, 0, 0.05, 0.5]]) for (const y of [0.12, 0.3]) wood.box(PALE, w, 0.14, d, cx + dx * Math.cos(r) + dz * Math.sin(r), y, cz - dx * Math.sin(r) + dz * Math.cos(r), 0, r);
+      for (let q = 0; q < 12; q++) kit.add(new THREE.SphereGeometry(0.095, 9, 7), cols[q % 2], cx + ((q % 4) - 1.5) * 0.16, 0.37 + (q % 3) * 0.03, cz + (Math.floor(q / 4) - 1) * 0.15);
+    }
+    wood.add(new THREE.LatheGeometry([[0.24, 0], [0.31, 0.25], [0.31, 0.5], [0.25, 0.78]].map(([a, b]) => new THREE.Vector2(a, b)), 14), OAK, 2.95, 0.02, 1.6);
+    for (const y of [0.2, 0.6]) kit.add(new THREE.TorusGeometry(0.305, 0.02, 5, 18), 0x4a4038, 2.95, y, 1.6, Math.PI / 2);
+    for (let q = 0; q < 5; q++) wood.pole([DARK, PALE, OAK][q % 3], [2.95 + Math.sin(q) * 0.1, 0.5, 1.6 + Math.cos(q) * 0.1], [2.95 + Math.sin(q * 1.3) * 0.3, 1.65 + (q % 3) * 0.16, 1.6 + Math.cos(q * 1.3) * 0.22], 0.022, 0.03);
+    for (const [px, pz, c] of [[-2.55, 1.95, 0xf08aa8], [2.5, 2.1, 0xf0c04a], [-3.1, 1.85, 0xa88ae0]] as const) {
+      kit.add(new THREE.LatheGeometry([[0.001, 0], [0.13, 0], [0.19, 0.24], [0.21, 0.26], [0.17, 0.26], [0.001, 0.22]].map(([a, b]) => new THREE.Vector2(a, b)), 14), 0xb5653a, px, 0, pz);
+      for (let q = 0; q < 16; q++) { const a = q * 2.4, r = 0.05 + (q % 4) * 0.05; kit.add(new THREE.ConeGeometry(0.035, 0.26, 4), 0x5c9440, px + Math.cos(a) * r, 0.36, pz + Math.sin(a) * r, Math.sin(a) * 0.5, 0, -Math.cos(a) * 0.5); if (q % 2) kit.add(new THREE.IcosahedronGeometry(0.055, 0), c, px + Math.cos(a) * r * 1.7, 0.47 + (q % 3) * 0.05, pz + Math.sin(a) * r * 1.7, 0, a, 0, 1, 0.6, 1); }
+    }
+    // Two lanterns at the front posts.
+    const fire: THREE.BufferGeometry[] = [];
+    for (const sx of [-1, 1]) {
+      kit.pole(0x3a3026, [sx * 2.2, 2.5, 1.7], [sx * 2.2, 2.5, 2.1], 0.02); kit.add(new THREE.ConeGeometry(0.17, 0.13, 6), 0x3a3026, sx * 2.2, 2.4, 2.1); kit.add(new THREE.CylinderGeometry(0.12, 0.13, 0.04, 6), 0x3a3026, sx * 2.2, 2.02, 2.1);
+      for (let q = 0; q < 6; q++) { const a = (q / 6) * 6.283; kit.pole(0x3a3026, [sx * 2.2 + Math.cos(a) * 0.12, 2.02, 2.1 + Math.sin(a) * 0.12], [sx * 2.2 + Math.cos(a) * 0.13, 2.36, 2.1 + Math.sin(a) * 0.13], 0.009, 0.009, 4); }
+      fire.push(new THREE.CapsuleGeometry(0.075, 0.12, 4, 10).translate(sx * 2.2, 2.19, 2.1));
+      const h = new THREE.Sprite(new THREE.SpriteMaterial({ map: haloTexture(), color: 0xffb050, transparent: true, opacity: 0.5, depthWrite: false, blending: THREE.AdditiveBlending })); h.position.set(sx * 2.2, 2.2, 2.2); h.scale.setScalar(1.1); this.stall.add(h);
+    }
+    this.stall.add(new THREE.Mesh(mergeGeometries(fire)!, new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffc870).multiplyScalar(1.8) })));
+    wood.build(this.stall); kit.build(this.stall);
+  }
 }

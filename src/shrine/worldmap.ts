@@ -21,6 +21,8 @@ export interface MapView {
   goal: { text: string; at: { x: number; z: number }[] };
   /** Why travel is not possible right now, or null. */
   blocked: string | null;
+  /** Steps straight into Mossbrook; null until Wren has been there. */
+  village: (() => void) | null;
   travel: (s: Seedstone) => void;
 }
 
@@ -33,7 +35,7 @@ const INFO: Record<Icon, [string, string, number]> = {
   beacon: ['Ancient Beacon', 'Still smothered by the Blight. Awaken all three to open the way to the Ancient Tree.', 0],
   beaconOn: ['Ancient Beacon', 'Awakened. Its light holds the Blight back.', 0],
   cave: ['Rootbound Hollow', 'A cave under the roots. Something glows deep inside.', 0],
-  village: ['Ruins of Mossbrook', 'An abandoned village where nothing hunts. Oren the druid trades here, and the well still heals.', 0],
+  village: ['Mossbrook', 'A portal to a hidden village where nothing hunts. Oren trades here, and the well heals.', 0],
   view: ['Viewpoint', 'Take in the view to reveal the lands around it.', 0],
   relic: ['Sunstone', 'Sealed behind black thorns until every Blight Nest is gone.', 1.5],
   nest: ['Blight Nest', 'Breeds slimes. Destroy it.', 1.5],
@@ -137,6 +139,7 @@ export class WorldMap {
   /** Travel to the selected Seedstone, if allowed. */
   go() {
     const v = this.view, st = this.sel?.stone;
+    if (v?.village && !v.blocked && this.sel?.icon === 'village') { v.village(); return; }
     if (v && st?.awake && !v.blocked) v.travel(st);
   }
 
@@ -203,8 +206,9 @@ export class WorldMap {
     const st = p.stone;
     $('wmKind').textContent = p.title === INFO[p.icon][0] ? '' : tr(INFO[p.icon][0]);
     $('wmName').textContent = tr(p.title);
-    $('wmText').textContent = tr(st?.awake && v.blocked ? v.blocked : p.text);
-    $('wmGo').classList.toggle('hidden', !st?.awake || !!v.blocked);
+    const can = !!st?.awake || (p.icon === 'village' && !!v.village);
+    $('wmText').textContent = tr(can && v.blocked ? v.blocked : p.text);
+    $('wmGo').classList.toggle('hidden', !can || !!v.blocked);
   }
 
   /** One pixel row of the painting. */

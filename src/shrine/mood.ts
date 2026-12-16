@@ -20,6 +20,8 @@ const MOODS: Record<RegionId, Mood> = {
 
 /** The haze stands back a little further than the figures above, to suit the size of the land. */
 const AIR = 1.3;
+/** What the Blight does to any region's light at full dread: a bruised sky, thin cold sun, close haze, falling ash. */
+const GLOOM = { dead: new THREE.Color(0x49343f), live: new THREE.Color(0x4a3a50), near: 0.3, far: 0.66, sun: new THREE.Color(0xb58fc0), power: 0.46, sky: new THREE.Color(0x9c86b4), hemi: 0.86, air: new THREE.Color(0xc04a68), drift: new THREE.Vector3(0.25, -0.5, 0.12) };
 
 /** Blends the sun, sky light, fog and drifting motes toward the region Wren stands in. One extra draw call. */
 export class Atmosphere {
@@ -82,23 +84,27 @@ export class Atmosphere {
   }
   get sunColor() { return this.sun!.color; }
   set region(id: RegionId) { this.to = MOODS[id]; }
+  /** 0..1 from dread.ts, and this frame's far lightning. */
+  dread = 0; flash = 0;
+  private bolt = new THREE.Color(0xb9a4ff);
 
   /** (x, z): where the shadow map should be centred. */
   update(dt: number, t: number, x: number, z: number, restore: number) {
-    const m = this.to, k = 1 - Math.exp(-dt * 1.3), c = this.c;
-    this.dead.lerp(c.setHex(m.dead), k); this.live.lerp(c.setHex(m.live), k);
-    this.near += (m.near * AIR - this.near) * k; this.far += (m.far * AIR - this.far) * k;
+    const m = this.to, k = 1 - Math.exp(-dt * 1.3), c = this.c, g = this.dread, mix = (a: number) => 1 + (a - 1) * g;
+    this.dead.lerp(c.setHex(m.dead).lerp(GLOOM.dead, g * 0.88), k); this.live.lerp(c.setHex(m.live).lerp(GLOOM.live, g * 0.8), k);
+    if (this.flash > 0.01) { this.dead.lerp(this.bolt, this.flash * 0.16); this.live.lerp(this.bolt, this.flash * 0.16); }
+    this.near += (m.near * AIR * mix(GLOOM.near) - this.near) * k; this.far += (m.far * AIR * mix(GLOOM.far) - this.far) * k;
     const u = this.mat.uniforms;
-    u.uColor.value.lerp(c.setHex(m.air), k);
-    u.uSize.value += (m.size - u.uSize.value) * k;
+    u.uColor.value.lerp(c.setHex(m.air).lerp(GLOOM.air, g), k);
+    u.uSize.value += (m.size * (1 + g * 0.25) - u.uSize.value) * k;
     u.uTime.value = t; u.uScale.value = innerHeight;
-    this.drift.lerp(this.v.set(...m.drift), k);
+    this.drift.lerp(this.v.set(...m.drift).lerp(GLOOM.drift, g), k);
     this.off.addScaledVector(this.drift, dt);
-    if (this.hemi) this.hemi.color.lerp(c.setHex(m.sky), k);
+    if (this.hemi) { this.hemi.color.lerp(c.setHex(m.sky).lerp(GLOOM.sky, g * 0.8), k); this.hemi.intensity += (1.85 * mix(GLOOM.hemi) - this.hemi.intensity) * k + this.flash * 0.35; }
     const sun = this.sun;
     if (!sun) return;
-    sun.color.lerp(c.setHex(m.sun), k);
-    sun.intensity += (m.power * (1 + restore * 0.12) - sun.intensity) * k;
+    sun.color.lerp(c.setHex(m.sun).lerp(GLOOM.sun, g * 0.75), k);
+    sun.intensity += (m.power * (1 + restore * 0.12) * mix(GLOOM.power) - sun.intensity) * k;
     // Follow the player in whole shadow texels so edges don't crawl.
     const texel = 60 / 2048, p = this.v.set(x, 0, z);
     const a = Math.round(p.dot(this.right) / texel) * texel, b = Math.round(p.dot(this.up) / texel) * texel, d = p.dot(this.dir);
