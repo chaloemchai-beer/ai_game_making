@@ -7,7 +7,7 @@ import * as THREE from 'three';
 const $ = (id: string) => document.getElementById(id)!;
 export const HP_PER_HEART = 100;
 
-export interface MapMarker { x: number; z: number; kind: 'beacon' | 'beaconOn' | 'cave' | 'exit' | 'seed' | 'enemy' | 'boss' | 'village' | 'npc' | 'well' }
+export interface MapMarker { x: number; z: number; kind: 'beacon' | 'beaconOn' | 'cave' | 'exit' | 'seed' | 'enemy' | 'boss' | 'village' | 'npc' | 'well' | 'relic' }
 
 export class Hud {
   private lag = 1;
@@ -147,6 +147,7 @@ function drawMarker(g: CanvasRenderingContext2D, kind: MapMarker['kind']) {
       g.beginPath(); g.moveTo(0, -7); g.lineTo(6, -1); g.lineTo(6, 6); g.lineTo(-6, 6); g.lineTo(-6, -1); g.closePath(); g.fill(); g.stroke(); break;
     case 'npc': g.fillStyle = '#ffe28a'; g.strokeStyle = '#3a2614'; g.lineWidth = 1.2; g.beginPath(); g.arc(0, 0, 3.5, 0, 7); g.fill(); g.stroke(); break;
     case 'well': g.fillStyle = '#6ac8ff'; g.strokeStyle = '#fff'; g.lineWidth = 1.5; g.beginPath(); g.arc(0, 0, 4.5, 0, 7); g.fill(); g.stroke(); break;
+    case 'relic': g.fillStyle = '#ffd36a'; g.strokeStyle = '#3a2614'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(0, -6); g.lineTo(4, 0); g.lineTo(0, 6); g.lineTo(-4, 0); g.closePath(); g.fill(); g.stroke(); break;
     case 'seed': g.fillStyle = '#ff7fae'; g.strokeStyle = '#fff'; g.lineWidth = 1.5; g.beginPath(); g.arc(0, 0, 5, 0, 7); g.fill(); g.stroke(); break;
   }
 }

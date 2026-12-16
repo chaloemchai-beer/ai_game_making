@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { type ShrineMap, shapeDist, arenaDist, groundHeight, pathAmount, fbm, noise2, RAVINE, DEAD_GROVE, FALL, inVista } from './map';
+import { type ShrineMap, shapeDist, arenaDist, groundHeight, pathAmount, fbm, noise2, RAVINE, DEAD_GROVE, FALL, inVista, inRuins } from './map';
 
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
 const WORLD = 128, SEGS = 200;
@@ -420,6 +420,7 @@ export class Forest {
     const trees: THREE.Matrix4[] = [], bushes: THREE.Matrix4[] = [], ferns: THREE.Matrix4[] = [], rocks: THREE.Matrix4[] = [];
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), pos = new THREE.Vector3(), scl = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
     const put = (list: THREE.Matrix4[], x: number, z: number, s: number, sy = s, sink = 0) => {
+      if (inRuins(x, z, list === trees || list === deadA || list === deadB ? 2.6 : 0.2)) return; // no trees through the old town
       q.setFromAxisAngle(up, Math.random() * Math.PI * 2);
       list.push(m.compose(pos.set(x, groundHeight(x, z) - sink, z), q, scl.set(s, sy, s)).clone());
     };
@@ -473,7 +474,7 @@ export class Forest {
       sun.shadow.camera.layers.enable(1);
       const near = trees.filter((mm) => {
         const x = mm.elements[12], z = mm.elements[14];
-        return Math.abs(x) < 34 && Math.abs(z) < 34 && shapeDist(x, z) < 9;
+        return Math.abs(x) < 40 && Math.abs(z) < 40 && shapeDist(x, z) < 9;
       });
       const proxyCanopy = build(foliage(new THREE.Vector3(0.3, trunkH * 0.92, 0), new THREE.Vector3(3.2, 2.2, 3.2), 12, [3, 4]));
       for (const [g, mat] of [[trunkGeo, barkMat], [proxyCanopy, canopyMat]] as const) inst(g, mat, near, true).layers.set(1);

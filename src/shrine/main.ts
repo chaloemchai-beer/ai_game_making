@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { createScene } from '../game/scene';
 import { Effects, Sparkles } from '../game/effects';
 import { Sfx } from '../game/audio';
-import { ShrineMap, SPOTS, GAP, inRavine, groundHeight } from './map';
+import { ShrineMap, SPOTS, GAP, inRavine, groundHeight, OLD_TOWN } from './map';
 import { Knight, SLASH_RANGE, SLASH_HALF } from './knight';
 import { SwordWave, WAVE_CD } from './swordwave';
 import { Enemies, type Enemy } from './enemies';
@@ -21,6 +21,7 @@ import type { Zone } from './zones/zone';
 import { buildVillageGate, VILLAGE_GATE } from './zones/villagegate';
 import { buildCaveMouth, CAVE_MOUTH } from './zones/cavemouth';
 import { SwordTrail } from './swordtrail';
+import { Ruins } from './ruins';
 
 type State = 'menu' | 'play' | 'finale' | 'end';
 
@@ -53,6 +54,7 @@ const wave = new SwordWave(scene);
 const waveTip = new THREE.Vector3();
 buildCaveMouth(scene);
 buildVillageGate(scene);
+const ruins = new Ruins(scene);
 const buds = new Glimmerbuds(scene, groundHeight);
 let budBase = 0, budHint = false;
 const ui = new Hud();
@@ -198,6 +200,10 @@ function startGame() {
   ring('slime', { x: 0, z: 0 }, 3, 'hub', 9, 0.6);
   husk.spawn(SPOTS.north.x, SPOTS.north.z + 4);
   huskSeen = armorHint = false;
+  // Old town: slimes nest among the wrecks, a wisp guards the relic.
+  ruins.reset(); townSeen = false;
+  for (const [x, z] of [[-30, 24], [-21, 22.6], [-26, 31], [-34, 26.5]]) enemies.spawn('slime', x, z, 'roam');
+  enemies.spawn('wisp', OLD_TOWN.relic.x + 1.5, OLD_TOWN.relic.z + 2.5, 'roam');
   heart.spawn(SPOTS.west.x - 5, SPOTS.west.z);
   heartSeen = false;
   time = 0; kills = 0; roamTimer = 10; shake = 0;
@@ -460,8 +466,10 @@ function startFinale() {
   shake = 0.8;
 }
 
+let townSeen = false;
 function prompt(): string {
   const p = knight.pos;
+  if (ruins.nearRelic(p.x, p.z)) return 'Press E to take the Sunstone';
   if (nearMouth()) return 'Press E to enter Rootbound Hollow';
   if (nearGate()) return 'Press E to enter Mossbrook Village';
   for (const b of shrine.beacons) {
@@ -507,7 +515,15 @@ function interact() {
     $('objective').textContent = cave.objective();
     return;
   }
-  if (nearMouth()) fadeTo(enterCave);
+  if (ruins.nearRelic(knight.pos.x, knight.pos.z)) {
+    ruins.takeRelic();
+    knight.maxHearts++; knight.hearts = knight.maxHearts;
+    sfx.heart(); shake = 0.3;
+    sparkles.emit(OLD_TOWN.relic.x, OLD_TOWN.relic.z, 50, 2, 5);
+    banner('Sunstone found! Max HP up');
+    talk({ who: 'Sunstone', text: 'A warm stone from the old world. The people here built towers of grey stone and iron carts... and the Blight grew from what they left behind.' });
+  }
+  else if (nearMouth()) fadeTo(enterCave);
   else if (nearGate()) fadeTo(enterVillage);
   else tryAwaken(true);
 }
@@ -621,6 +637,7 @@ function hud(promptText: string, dt = 0.016) {
     ui.bakeMap('shrine', (x, z) => map.walkable(x, z), -40, -40, 80);
     for (const b of shrine.beacons) marks.push({ x: b.x, z: b.z, kind: b.awake ? 'beaconOn' : 'beacon' });
     marks.push({ x: CAVE_MOUTH.x, z: CAVE_MOUTH.z, kind: 'cave' }, { x: VILLAGE_GATE.x, z: VILLAGE_GATE.z, kind: 'village' });
+    if (!ruins.relicTaken) marks.push({ x: OLD_TOWN.relic.x, z: OLD_TOWN.relic.z, kind: 'relic' });
     for (const e of enemies.list) marks.push({ x: e.obj.position.x, z: e.obj.position.z, kind: e.kind === 'core' ? 'boss' : 'enemy' });
     if (husk.alive) marks.push({ x: husk.pos.x, z: husk.pos.z, kind: 'boss' });
     if (heart.alive) marks.push({ x: heart.pos.x, z: heart.pos.z, kind: 'boss' });
@@ -691,6 +708,8 @@ function update(dt: number) {
     if (t && !(t.x > GAP.x0 && Math.abs(t.z) < 3 && !map.bridgeOpen)) enemies.spawn('slime', t.x, t.z, 'roam');
   }
 
+  ruins.update(time);
+  if (!townSeen && knight.pos.x < -14 && knight.pos.z > 12) { townSeen = true; banner('The Old Town: ruins of the world before'); }
   const healed = life.update(dt, knight.pos, map);
   if (healed) { knight.hearts = Math.min(knight.maxHearts, knight.hearts + healed); sfx.heart(); ui.number(knight.pos.x, 2.2, knight.pos.z, `+${healed * HP_PER_HEART}`, 'heal'); }
 
@@ -781,4 +800,4 @@ renderer.setAnimationLoop(() => {
 });
 
 // Dev-only handles for play-testing from the console.
-if (import.meta.env.DEV) Object.assign(window, { knight, map, enemies, shrine, renderer, scene, visuals, husk, heart, buds, doSlash, swordTrail, wave, releaseWave, tickWave, cam, ui, bossBar, zones: { enterCave, enterVillage, leaveZone, interact, get cave() { return cave; } } });
+if (import.meta.env.DEV) Object.assign(window, { knight, map, enemies, shrine, renderer, scene, visuals, husk, heart, buds, doSlash, swordTrail, wave, releaseWave, tickWave, cam, ui, bossBar, ruins, zones: { enterCave, enterVillage, leaveZone, interact, get cave() { return cave; } } });
