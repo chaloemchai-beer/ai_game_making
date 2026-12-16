@@ -12,3 +12,9 @@
 - Must ship as a playable web build on itch.io; test in other browsers.
 - Minimum viable game: start menu, clear goal, at least one core loop, meaningful interaction, visual/audio feedback, progress or ending, restart, at least one playable 3D scene, working audio, no critical errors.
 - Judging: fun & controls 30%, AI workflow & token efficiency 25%, theme 20%, visual/audio cohesion 15%, technical polish 10%. Keep prompts and work token-efficient; small, clear commits.
+
+## Three.js performance rules
+- Repeated objects (tiles, trees, grass, rocks) use InstancedMesh, not one Mesh each.
+- Never create geometry, materials or vectors inside the frame loop; create once and reuse (pool short-lived effects).
+- Call dispose() on geometry/material/texture whenever an object is removed for good.
+- Keep pixel ratio capped at 2, PCFShadowMap with one shadow-casting light, and a tight shadow camera.
