@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import type { ShrineMap } from './map';
 
 const std = (color: number, extra: THREE.MeshStandardMaterialParameters = {}) => new THREE.MeshStandardMaterial({ color, flatShading: true, ...extra });
@@ -13,6 +15,11 @@ export class Knight {
   private sword = new THREE.Group();
   private tunic = std(0x3f8f4a);
   private bob = 0;
+  private placeholder = new THREE.Group();
+  private model: THREE.Object3D | null = null;
+  private mixer: THREE.AnimationMixer | null = null;
+  private acts: Record<string, THREE.AnimationAction> = {};
+  private cur = '';
   facing = Math.PI; // facing -z (north) at start
   moving = false;
   hearts = 5; maxHearts = 5;
@@ -53,9 +60,38 @@ export class Knight {
     hilt.position.z = 0.1;
     this.sword.add(blade, hilt);
     this.sword.position.set(0.42, 0.65, 0.05);
-    this.obj.add(body, belt, head, hat, eyes, shield, emblem, this.sword);
+    this.placeholder.add(body, belt, head, hat, eyes, shield, emblem, this.sword);
+    this.obj.add(this.placeholder);
     this.obj.traverse((o) => { o.castShadow = true; });
     scene.add(this.obj);
+    this.loadModel();
+  }
+
+  /** Swaps the placeholder for Wren (Tripo model, rigged and animated in Blender). */
+  private loadModel() {
+    const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+    loader.load(`${import.meta.env.BASE_URL}models/wren.glb`, (gltf) => {
+      const m = gltf.scene;
+      m.scale.setScalar(1.75); // Blender model is ~1 m tall; the knight is ~1.75 units
+      m.traverse((o) => { if ((o as THREE.Mesh).isMesh) { o.castShadow = true; o.frustumCulled = false; } });
+      this.obj.add(m);
+      this.obj.remove(this.placeholder);
+      this.model = m;
+      this.mixer = new THREE.AnimationMixer(m);
+      for (const clip of gltf.animations) this.acts[clip.name] = this.mixer.clipAction(clip);
+      const slash = this.acts.Slash;
+      if (slash) { slash.setLoop(THREE.LoopOnce, 1); slash.clampWhenFinished = false; slash.timeScale = 1.8; }
+      this.play('Idle');
+    });
+  }
+
+  private play(name: string, fade = 0.15) {
+    const next = this.acts[name];
+    if (!next || (this.cur === name && name !== 'Slash')) return;
+    const prev = this.acts[this.cur];
+    next.reset().setEffectiveWeight(1).play();
+    if (prev && prev !== next) next.crossFadeFrom(prev, fade, false);
+    this.cur = name;
   }
 
   reset(x: number, z: number) {
@@ -68,6 +104,7 @@ export class Knight {
     if (this.slashCd > 0 || this.falling > 0) return false;
     this.slashCd = 0.32;
     this.slashT = 0.16;
+    this.play('Slash', 0.05);
     return true;
   }
 
@@ -143,13 +180,19 @@ export class Knight {
 
     this.obj.rotation.y = this.facing;
     this.bob += dt * (this.moving ? 14 : 3);
-    if (this.falling <= 0) p.y = this.moving ? Math.abs(Math.sin(this.bob)) * 0.12 : 0;
+    if (this.falling <= 0) p.y = this.moving && !this.model ? Math.abs(Math.sin(this.bob)) * 0.12 : 0;
+    if (this.mixer) {
+      const slashing = this.cur === 'Slash' && this.acts.Slash.isRunning();
+      if (!slashing) this.play(this.moving ? 'Run' : 'Idle');
+      this.mixer.update(dt);
+    }
     // Sword sweeps right-to-left across the front while slashing.
     const k = this.slashT > 0 ? 1 - this.slashT / 0.16 : -1;
     this.sword.rotation.y = k >= 0 ? 1.4 - k * 2.8 : 0.35;
     this.obj.scale.setScalar(this.dashTime > 0 ? 0.9 : 1);
     const blink = this.hurtTime > 0 && Math.floor(this.hurtTime * 14) % 2 === 0;
     this.tunic.emissive.setHex(blink ? 0xff2020 : 0x000000);
+    if (this.model) this.model.visible = !blink;
     return event;
   }
 }
