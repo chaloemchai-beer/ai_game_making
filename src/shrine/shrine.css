@@ -44,13 +44,14 @@ input[type=range]::-moz-range-track { height: 2px; background: linear-gradient(9
 
 /* ---- story ---- */
 #story { position: fixed; inset: 0; z-index: 60; background: #070909; overflow: hidden; cursor: pointer; }
-#story .plate { position: absolute; inset: -4%; background: center / cover no-repeat; opacity: 0; transition: opacity 1.6s; }
-#story .plate.on { opacity: 1; animation: drift 16s linear both; }
-@keyframes drift { from { transform: scale(1.0) translateX(var(--dx, 1.5%)); } to { transform: scale(1.08) translateX(calc(var(--dx, 1.5%) * -1)); } }
-#story::after { content: ''; position: absolute; inset: 0; background: linear-gradient(0deg, rgba(7,9,9,.94) 6%, rgba(7,9,9,.55) 26%, transparent 48%); pointer-events: none; }
-#story p { position: absolute; z-index: 1; left: 50%; bottom: 9vh; transform: translateX(-50%); width: min(820px, 84vw); min-height: 3.2em; margin: 0; text-align: center; font: 400 clamp(20px, 2vw, 30px)/1.6 var(--serif); color: var(--bone); text-wrap: balance; text-shadow: 0 1px 12px #000; opacity: 0; transition: opacity .9s; }
-#story p.on { opacity: 1; }
-#story .go { position: absolute; z-index: 1; right: 34px; bottom: 26px; font-size: 14px; color: var(--ash); white-space: pre; }
+#story .plate { position: absolute; inset: 0; background: center / cover no-repeat; opacity: 0; will-change: transform; transition: opacity 1s .9s; -webkit-mask: linear-gradient(102deg, #000 36%, transparent 64%) 100% 0 / 300% 100% no-repeat; mask: linear-gradient(102deg, #000 36%, transparent 64%) 100% 0 / 300% 100% no-repeat; }
+#story .plate.on { opacity: 1; transition: opacity .2s, mask-position 2.1s cubic-bezier(.35,0,.2,1), -webkit-mask-position 2.1s cubic-bezier(.35,0,.2,1); -webkit-mask-position: 0 0; mask-position: 0 0; }
+#story canvas { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
+#story::before { content: ''; position: absolute; inset: 0; z-index: 3; pointer-events: none; box-shadow: inset 0 0 22vh rgba(5,7,7,.75); }
+#story::after { content: ''; position: absolute; inset: 0; z-index: 3; background: linear-gradient(0deg, rgba(7,9,9,.94) 6%, rgba(7,9,9,.55) 26%, transparent 48%); pointer-events: none; }
+#story p { position: absolute; z-index: 4; left: 50%; bottom: 9vh; transform: translateX(-50%); width: min(820px, 84vw); min-height: 3.2em; margin: 0; text-align: center; font: 400 clamp(20px, 2vw, 30px)/1.6 var(--serif); color: var(--bone); text-wrap: balance; text-shadow: 0 1px 12px #000; opacity: 0; transition: opacity 1.1s, filter 1.1s, letter-spacing 2.4s cubic-bezier(.2,.7,.2,1); filter: blur(7px); letter-spacing: .05em; }
+#story p.on { opacity: 1; filter: none; letter-spacing: 0; }
+#story .go { position: absolute; z-index: 4; right: 34px; bottom: 26px; font-size: 14px; color: var(--ash); white-space: pre; }
 
 /* ---- in play ---- */
 #hud { padding: 0; font-family: var(--sans); }
@@ -136,4 +137,4 @@ input[type=range]::-moz-range-track { height: 2px; background: linear-gradient(9
 #wmZoom { position: absolute; right: 28px; bottom: 24px; display: grid; gap: 6px; } #wmZoom button { width: 42px; height: 42px; padding: 0; font-size: 22px; background: rgba(13,17,19,.86); } #wmClose { position: absolute; top: 24px; right: 28px; background: rgba(13,17,19,.86); }
 @media (max-aspect-ratio: 5/4) { #wmLegend { display: none; } #wmPlaces { max-height: 60vh; } }
 @media (max-width: 760px) { #quest { width: 180px; } #minimap { width: 110px; height: 110px; } #quest { top: 142px; } #wmPanel { top: auto; bottom: 24px; left: 28px; right: 84px; width: auto; transform: none; } .sheet { padding: 5vh 22px 20px; } .row { grid-template-columns: 1fr 1fr; } }
-@media (prefers-reduced-motion: reduce) { #story .plate.on { animation: none; } }
+
