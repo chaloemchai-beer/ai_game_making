@@ -13,6 +13,13 @@
 - Minimum viable game: start menu, clear goal, at least one core loop, meaningful interaction, visual/audio feedback, progress or ending, restart, at least one playable 3D scene, working audio, no critical errors.
 - Judging: fun & controls 30%, AI workflow & token efficiency 25%, theme 20%, visual/audio cohesion 15%, technical polish 10%. Keep prompts and work token-efficient; small, clear commits.
 
+## Token efficiency (judged 25%)
+- One feature per session: spec, build, test, commit, /export, then /clear. Never carry a finished feature's context into the next one.
+- Start each session from `git log --oneline -10` and the newest spec in design/quick-specs, not by re-reading whole files. Grep for symbols, then read only that range.
+- Browser checks: prefer read_page, get_page_text or a javascript_tool state dump over screenshots. When a screenshot is needed, use scale 0.5 and one contact sheet instead of many shots.
+- Hand long tool-heavy work (multi-file edits, broad searches) to a subagent that returns a short summary.
+- Don't re-run the build or re-read a file you just edited unless something failed.
+
 ## Three.js performance rules
 - Repeated objects (tiles, trees, grass, rocks) use InstancedMesh, not one Mesh each.
 - Never create geometry, materials or vectors inside the frame loop; create once and reuse (pool short-lived effects).
