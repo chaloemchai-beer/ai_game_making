@@ -67,12 +67,26 @@ export const fbm = (x: number, y: number) => noise2(x, y) * 0.5 + noise2(x * 2.1
 const sstep = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
 /** Ground height: flat trails and clearings, rolling forest hills around them, a ravine to the east. */
+/** Dead, twisted grove around the west beacon (leaves regrow once that area is restored). */
+export const DEAD_GROVE = { x: -34, z: 0, r: 24 };
+/** Waterfall: the ravine ends at a rock plateau north of here; the river drops off its edge. */
+export const FALL = { z: -24, top: 7.5, upperWater: 6.9 };
+/** View corridor north of the north arena: no trees, so the far mountains open up behind the beacon. */
+export const inVista = (x: number, z: number) => z < -35 && Math.abs(x + 2) < 4 + (-35 - z) * 0.75;
+
 export function groundHeight(x: number, z: number) {
   const d = shapeDist(x, z);
   if (d <= 0) return 0;
-  let h = sstep(0, 12, d) * 3.5 + (fbm(x * 0.09, z * 0.09) - 0.5) * 3 * sstep(0, 6, d);
-  const rv = sstep(RAVINE.half + 0.2, RAVINE.half - 1.2, Math.abs(x - RAVINE.cx));
-  return h + (-4.5 - h) * rv;
+  const dx = Math.abs(x - RAVINE.cx);
+  const plateau = sstep(FALL.z + 0.5, FALL.z - 1.5, z) * sstep(7.5, 3.5, dx) * FALL.top;
+  let h = Math.max(plateau, sstep(0, 12, d) * 3.5 + (fbm(x * 0.09, z * 0.09) - 0.5) * 3 * sstep(0, 6, d));
+  // The vista corridor sinks to a low meadow so the view runs out to the mountains.
+  const vw = 4 + Math.max(0, -35 - z) * 0.75;
+  const vista = sstep(-33, -38, z) * sstep(vw + 4, vw - 1, Math.abs(x + 2));
+  h += (-0.6 + (fbm(x * 0.2, z * 0.2) - 0.5) * 0.6 - h) * vista;
+  const rv = sstep(RAVINE.half + 0.2, RAVINE.half - 1.2, dx);
+  const bed = -4.5 + (FALL.top - 1.2 + 4.5) * sstep(FALL.z + 0.3, FALL.z - 0.6, z);
+  return h + (bed - h) * rv;
 }
 
 /** 0..1 dirt amount: worn trails along the paths, dirt patches in clearings. */

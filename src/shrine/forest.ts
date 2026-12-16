@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { type ShrineMap, shapeDist, arenaDist, groundHeight, pathAmount, fbm, noise2, RAVINE } from './map';
+import { type ShrineMap, shapeDist, arenaDist, groundHeight, pathAmount, fbm, noise2, RAVINE, DEAD_GROVE, FALL, inVista } from './map';
 
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
 const WORLD = 128, SEGS = 200;
@@ -176,6 +176,68 @@ function fernGeometry() {
   return build(b);
 }
 
+/** Tapered tube along a polyline with radius r(t) and bark-like bumps; appends to the builder. */
+function tube(b: Builder, pts: THREE.Vector3[], r: (t: number) => number, sides: number, bump: number) {
+  const base = b.pos.length / 3, n = pts.length;
+  const T = new THREE.Vector3(), N = new THREE.Vector3(), B = new THREE.Vector3(), ref = new THREE.Vector3();
+  for (let i = 0; i < n; i++) {
+    const t = i / (n - 1);
+    T.subVectors(pts[Math.min(n - 1, i + 1)], pts[Math.max(0, i - 1)]).normalize();
+    ref.set(0, 0, 1); if (Math.abs(T.z) > 0.9) ref.set(1, 0, 0);
+    N.crossVectors(T, ref).normalize(); B.crossVectors(T, N);
+    for (let s = 0; s < sides; s++) {
+      const a = (s / sides) * Math.PI * 2, c = Math.cos(a), sn = Math.sin(a);
+      const nx = N.x * c + B.x * sn, ny = N.y * c + B.y * sn, nz = N.z * c + B.z * sn;
+      const rr = r(t) * (1 + bump * (noise2(a * 1.6 + pts[i].y * 0.3, pts[i].y * 2.2 + a) - 0.5));
+      b.pos.push(pts[i].x + nx * rr, pts[i].y + ny * rr, pts[i].z + nz * rr);
+      b.nrm.push(nx, ny, nz);
+      const g = (0.07 + 0.05 * noise2(a * 5, pts[i].y * 4)) * (0.8 + 0.2 * t);
+      b.col.push(g * 1.05, g, g * 0.95);
+      b.uv.push(s / sides, t);
+    }
+  }
+  for (let i = 0; i < n - 1; i++)
+    for (let s = 0; s < sides; s++) {
+      const a = base + i * sides + s, b2 = base + i * sides + ((s + 1) % sides), c = a + sides, d = b2 + sides;
+      b.idx.push(a, b2, d, a, d, c);
+    }
+}
+
+/** Gnarled leafless tree: twisted trunk, crooked branches and twigs. Tips are returned for regrowing leaves. */
+function deadTree(seed: number) {
+  const b = builder(), tips: THREE.Vector3[] = [];
+  const H = rand(6.5, 8.5), ph = seed * 2.1;
+  const trunk: THREE.Vector3[] = [];
+  for (let i = 0; i <= 12; i++) {
+    const t = i / 12;
+    trunk.push(new THREE.Vector3(Math.sin(t * 3.2 + ph) * 0.55 * t, t * H, Math.cos(t * 2.4 + ph) * 0.45 * t));
+  }
+  tube(b, trunk, (t) => 0.13 + 0.32 * (1 - t) + 0.5 * Math.pow(Math.max(0, 1 - t * 7), 2), 9, 0.45);
+  const v = new THREE.Vector3();
+  const limb = (from: THREE.Vector3, yaw: number, pitch: number, len: number, r0: number, depth: number) => {
+    const pts = [from.clone()], seg = 6;
+    const dir = new THREE.Vector3(Math.cos(yaw) * Math.cos(pitch), Math.sin(pitch), Math.sin(yaw) * Math.cos(pitch));
+    for (let i = 1; i <= seg; i++) {
+      const t = i / seg;
+      v.copy(dir).multiplyScalar(len / seg);
+      v.y += (0.35 - t * 0.5) * len / seg; // crooked: rises then droops
+      v.x += rand(-0.25, 0.25); v.z += rand(-0.25, 0.25);
+      pts.push(pts[i - 1].clone().add(v));
+    }
+    tube(b, pts, (t) => r0 * (1 - t * 0.85), depth ? 6 : 4, 0.25);
+    if (depth > 0) for (let k = 0; k < 2; k++) limb(pts[3 + k * 2], yaw + rand(-1.1, 1.1), pitch + rand(0, 0.5), len * 0.5, r0 * 0.4, depth - 1);
+    else tips.push(pts[seg]);
+  };
+  const nb = 5;
+  for (let i = 0; i < nb; i++) {
+    const t = 0.45 + 0.5 * (i / nb);
+    const at = trunk[Math.round(t * 12)];
+    limb(at, (i / nb) * Math.PI * 2 + rand(-0.4, 0.4) + seed, rand(0.25, 0.75), rand(2.2, 3.6) * (1.2 - t * 0.4), 0.12 + 0.06 * (1 - t), 1);
+  }
+  tips.push(trunk[12]);
+  return { geo: build(b), tips };
+}
+
 // ---------- the forest ----------
 export class Forest {
   readonly time = { value: 0 };
@@ -191,6 +253,11 @@ export class Forest {
   private trunks: Float32Array = new Float32Array(0);
   private waterDead = new THREE.Color(0x4a3a5a);
   private waterLive = new THREE.Color(0x2c6f78);
+  /** Restore of the west beacon area (drives the dead grove's regrowth). */
+  westK = 0;
+  private westTiles: number[] = [];
+  private grow = { value: 0 };
+  private groveLeaves: THREE.Object3D[] = [];
 
   constructor(scene: THREE.Scene, private map: ShrineMap) {
     // Terrain: one continuous mesh; vertices on the play area take their tile's restore value.
@@ -245,9 +312,12 @@ export class Forest {
 
     // River at the bottom of the ravine.
     this.water = new THREE.MeshStandardMaterial({ color: 0x2c6f78, roughness: 0.15, metalness: 0.1, transparent: true, opacity: 0.88 });
-    const water = new THREE.Mesh(new THREE.PlaneGeometry(RAVINE.half * 2, WORLD).rotateX(-Math.PI / 2), this.water);
-    water.position.set(RAVINE.cx, -3.4, 0);
-    scene.add(water);
+    const lowLen = WORLD / 2 - FALL.z, highLen = WORLD / 2 + FALL.z;
+    const water = new THREE.Mesh(new THREE.PlaneGeometry(RAVINE.half * 2, lowLen).rotateX(-Math.PI / 2), this.water);
+    water.position.set(RAVINE.cx, -3.4, FALL.z + lowLen / 2 - 0.3);
+    const upper = new THREE.Mesh(new THREE.PlaneGeometry(RAVINE.half * 2, highLen).rotateX(-Math.PI / 2), this.water);
+    upper.position.set(RAVINE.cx, FALL.upperWater, FALL.z - highLen / 2 - 0.4);
+    scene.add(water, upper);
 
     // Shared materials.
     const leafTex = leafTexture();
@@ -265,6 +335,8 @@ export class Forest {
     const rockMat = new THREE.MeshLambertMaterial({ vertexColors: true });
 
     // Placement on a jittered grid, never on the trails or in the river.
+    const deadA: THREE.Matrix4[] = [], deadB: THREE.Matrix4[] = [];
+    const inGrove = (x: number, z: number) => Math.hypot(x - DEAD_GROVE.x, z - DEAD_GROVE.z) < DEAD_GROVE.r;
     const trees: THREE.Matrix4[] = [], bushes: THREE.Matrix4[] = [], ferns: THREE.Matrix4[] = [], rocks: THREE.Matrix4[] = [];
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), pos = new THREE.Vector3(), scl = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
     const put = (list: THREE.Matrix4[], x: number, z: number, s: number, sy = s, sink = 0) => {
@@ -276,16 +348,22 @@ export class Forest {
     for (let x = -half; x < half; x += 3.4)
       for (let z = -half; z < half; z += 3.4) {
         const tx = x + rand(-1.3, 1.3), tz = z + rand(-1.3, 1.3), d = shapeDist(tx, tz);
-        if (d > 2.4 && arenaDist(tx, tz) > 4 && riverClear(tx, 1) && Math.random() < 0.9) { const s = rand(0.8, 1.25); put(trees, tx, tz, s, s * rand(0.9, 1.3), 0.1); }
+        if (d > 2.4 && arenaDist(tx, tz) > 4 && !inVista(tx, tz) && riverClear(tx, 1) && Math.random() < 0.9) {
+          const s = rand(0.8, 1.25);
+          if (inGrove(tx, tz)) put(Math.random() < 0.5 ? deadA : deadB, tx, tz, s, s * rand(0.9, 1.2), 0.1);
+          else put(trees, tx, tz, s, s * rand(0.9, 1.3), 0.1);
+        }
       }
     for (let i = 0; i < 2600; i++) {
       const x = rand(-half, half), z = rand(-half, half), d = shapeDist(x, z), ad = arenaDist(x, z);
       if (ad < 1.2) continue;
       if (!riverClear(x, 0.3)) continue;
-      if (d > 0.4 && d < 9 && bushes.length < 700 && Math.random() < 0.45) put(bushes, x, z, rand(0.7, 1.4), rand(0.6, 1.1));
+      if (d > 0.4 && d < 9 && !inGrove(x, z) && !inVista(x, z) && bushes.length < 700 && Math.random() < 0.45) put(bushes, x, z, rand(0.7, 1.4), rand(0.6, 1.1));
       else if (d > -0.2 && ferns.length < 1300) put(ferns, x, z, rand(0.6, 1.3));
       if (d > 0 && d < 6 && rocks.length < 110 && Math.random() < 0.06) { const s = rand(0.4, 1.6); put(rocks, x, z, s, s, 0.15); }
     }
+    // Boulders tumbled at the foot of the waterfall.
+    for (let i = 0; i < 9; i++) { const x = RAVINE.cx + rand(-1, 1) * (RAVINE.half + 0.4), z = FALL.z + rand(0.6, 3.5); const s = rand(0.5, 1.2); put(rocks, x, z, s, s, 0.3); }
     // A few boulders on the riverbanks.
     for (let i = 0; i < 18; i++) { const z = rand(-half, half), x = RAVINE.cx + (Math.random() < 0.5 ? -1 : 1) * rand(RAVINE.half - 0.6, RAVINE.half + 0.8); if (Math.abs(z) > 3 && arenaDist(x, z) > 1.5) put(rocks, x, z, rand(0.6, 1.5)); }
 
@@ -299,8 +377,9 @@ export class Forest {
       return im;
     };
     const trunkH = 9;
-    this.trunks = new Float32Array(trees.length * 3);
-    trees.forEach((mm, i) => this.trunks.set([mm.elements[12], mm.elements[14], 1.1 * Math.hypot(mm.elements[0], mm.elements[2])], i * 3));
+    const allTrunks = [...trees, ...deadA, ...deadB];
+    this.trunks = new Float32Array(allTrunks.length * 3);
+    allTrunks.forEach((mm, i) => this.trunks.set([mm.elements[12], mm.elements[14], (i < trees.length ? 1.1 : 0.8) * Math.hypot(mm.elements[0], mm.elements[2])], i * 3));
     const trunkGeo = trunkGeometry(trunkH);
     inst(trunkGeo, barkMat, trees, false);
     const canopy = foliage(new THREE.Vector3(0.3, trunkH * 0.95, 0), new THREE.Vector3(3.4, 2.4, 3.4), 46, [2, 3]);
@@ -319,6 +398,40 @@ export class Forest {
       const proxyCanopy = build(foliage(new THREE.Vector3(0.3, trunkH * 0.92, 0), new THREE.Vector3(3.2, 2.2, 3.2), 12, [3, 4]));
       for (const [g, mat] of [[trunkGeo, barkMat], [proxyCanopy, canopyMat]] as const) inst(g, mat, near, true).layers.set(1);
     }
+
+    // Dead grove: two gnarled tree shapes; leaf clusters at the twig tips grow back with the west restore.
+    const deadBark = new THREE.MeshLambertMaterial({ vertexColors: true });
+    const growMat = new THREE.MeshLambertMaterial({ map: leafTex, alphaTest: 0.5, side: THREE.DoubleSide, vertexColors: true });
+    this.leafMats.push(growMat);
+    growMat.onBeforeCompile = (sh) => {
+      sh.uniforms.uGrow = this.grow; sh.uniforms.uTime = this.time;
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', '#include <common>\nattribute vec3 aC; uniform float uGrow; uniform float uTime;')
+        .replace('#include <begin_vertex>', `#include <begin_vertex>
+          transformed = aC + (transformed - aC) * uGrow;
+          transformed.x += sin(uTime * 1.3 + aC.x + position.y) * 0.05 * uGrow;`);
+      sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize(vNormal);');
+    };
+    const nearPlay = (mm: THREE.Matrix4) => Math.abs(mm.elements[12]) < 40 && shapeDist(mm.elements[12], mm.elements[14]) < 9;
+    for (const [list, seed] of [[deadA, 0.3], [deadB, 2.7]] as const) {
+      if (!list.length) continue;
+      const { geo, tips } = deadTree(seed);
+      inst(geo, deadBark, list, false);
+      if (sun) inst(geo, deadBark, list.filter(nearPlay), true).layers.set(1);
+      const lb = builder(), cen: number[] = [];
+      for (const tip of tips) {
+        const before = lb.pos.length / 3;
+        foliage(tip, new THREE.Vector3(0.9, 0.6, 0.9), 7, [0.8, 1.2], lb);
+        for (let i = before; i < lb.pos.length / 3; i++) cen.push(tip.x, tip.y, tip.z);
+      }
+      const lg = build(lb);
+      lg.setAttribute('aC', new THREE.Float32BufferAttribute(cen, 3));
+      const leaves = inst(lg, growMat, list, false);
+      leaves.visible = false;
+      this.groveLeaves.push(leaves);
+    }
+    const wx = -26, wz = 0;
+    map.tiles.forEach((t, i) => { if (Math.hypot(t.x - wx, t.z - wz) < 12) this.westTiles.push(i); });
     inst(build(foliage(new THREE.Vector3(0, 0.75, 0), new THREE.Vector3(1.1, 0.8, 1.1), 20, [0.9, 1.3])), bushMat, bushes, false);
     inst(fernGeometry(), fernMat, ferns, false);
     inst(rockGeometry(), rockMat, rocks, true);
@@ -348,6 +461,11 @@ export class Forest {
     }
     if (dirty) this.terrainR.needsUpdate = true;
     for (const m of this.leafMats) m.color.copy(this.blightLeaf).lerp(this.white, k);
+    let w = 0;
+    for (const i of this.westTiles) w += tiles[i].shown;
+    this.westK = this.westTiles.length ? w / this.westTiles.length : k;
+    this.grow.value = THREE.MathUtils.smoothstep(this.westK, 0.15, 0.85);
+    for (const l of this.groveLeaves) l.visible = this.grow.value > 0.01;
     this.water.color.copy(this.waterDead).lerp(this.waterLive, k);
   }
 }

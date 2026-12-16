@@ -6,6 +6,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { TILE, pathAmount, type ShrineMap } from './map';
 import { Forest } from './forest';
+import { Scenery } from './scenery';
 
 const BLIGHT_SKY = new THREE.Color(0x5e5468);
 const CLEAR_SKY = new THREE.Color(0x9fd8f0);
@@ -204,6 +205,7 @@ export class Visuals {
   private grass: Grass;
   private forest: Forest;
   private ambience: Ambience;
+  private scenery: Scenery;
   private composer: EffectComposer;
   private grade: ShaderPass;
   private shown = 0;
@@ -217,6 +219,7 @@ export class Visuals {
     this.forest = new Forest(scene, map);
     this.grass = new Grass(scene, map);
     this.ambience = new Ambience(scene);
+    this.scenery = new Scenery(scene);
     this.composer = new EffectComposer(renderer);
     this.composer.addPass(new RenderPass(scene, camera));
     this.composer.addPass(new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.55, 0.5, 0.82));
@@ -238,6 +241,7 @@ export class Visuals {
     this.grade.uniforms.uRestore.value = k;
     this.grass.update(t);
     this.forest.update(t, k);
+    this.scenery.update(t, k, this.forest.westK);
     this.ambience.update(t, k, this.camera);
   }
 
