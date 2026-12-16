@@ -6,6 +6,7 @@ import { Effects, Sparkles } from '../game/effects';
 import { Sfx } from '../game/audio';
 import { ShrineMap, SPOTS, GAP, inRavine, groundHeight } from './map';
 import { Knight, SLASH_RANGE, SLASH_HALF } from './knight';
+import { SwordWave, WAVE_CD } from './swordwave';
 import { Enemies, type Enemy } from './enemies';
 import { Shrine, Life, type Beacon } from './objects';
 import { Visuals } from './visuals';
@@ -47,6 +48,8 @@ const fx = new Effects(scene);
 const sparkles = new Sparkles(scene, 0xb6ff6a);
 const puffs = new Sparkles(scene, 0x8a5aa8, 300, 0.45);
 const sfx = new Sfx();
+const wave = new SwordWave(scene);
+const waveTip = new THREE.Vector3();
 buildCaveMouth(scene);
 buildVillageGate(scene);
 const buds = new Glimmerbuds(scene, groundHeight);
@@ -132,10 +135,11 @@ addEventListener('keydown', (e) => {
     if (e.code === 'KeyC') doDash();
     if (e.code === 'KeyE') interact();
     if (e.code === 'KeyQ') commandBuds();
+    if (e.code === 'KeyF' && !fading && knight.canCharge && wave.start()) sfx.orb();
   }
   if (e.code === 'Space') e.preventDefault();
 });
-addEventListener('keyup', (e) => keys.delete(e.code));
+addEventListener('keyup', (e) => { keys.delete(e.code); if (e.code === 'KeyF') releaseWave(); });
 addEventListener('blur', () => keys.clear());
 // Mouse look: click the game to capture the mouse, Esc to release.
 const cam = { yaw: 0, pitch: 0.32, lastMouse: -99, fwdHeld: false };
@@ -193,6 +197,7 @@ function startGame() {
   enemies.clear();
   husk.clear();
   heart.clear();
+  wave.clear(); knight.charging = 0;
   life.clear();
   fx.clear();
   sparkles.clear();
@@ -349,6 +354,38 @@ function doSlam() {
   puffs.emit(p.x, p.z, 18, 1.6, 2);
   map.restoreCircle(p.x, p.z, 2.2);
   if (strike(p.x, p.z, knight.facing, 2.4, Math.PI, true, false)) buds.charge(0.15);
+}
+
+/** F released: a strong enough charge throws a crescent of light that cuts and heals along its path. */
+function releaseWave() {
+  if (!wave.armed || state !== 'play') { wave.cancel(); knight.charging = 0; return; }
+  const power = wave.release(knight.waveCut());
+  startTrail(1);
+  sfx.slash(); sfx.heavy();
+  if (power >= 1) sfx.dash();
+  shake = Math.max(shake, 0.15 + 0.15 * power);
+}
+
+/** Charge aura and flying waves; call after knight.update so the aura sits on this frame's blade. */
+function tickWave(dt: number) {
+  if (wave.held && !(knight.falling <= 0 && knight.dashTime <= 0 && !knight.blocking && knight.airY <= 0 && knight.slashCd <= 0)) wave.cancel();
+  knight.charging = wave.held ? Math.max(0.01, wave.charge) : 0;
+  if (wave.justFull) { sfx.heart(); fx.ring(knight.pos.x, knight.pos.z, 1.6, 0xb6ff8a, 0.3); }
+  const p = knight.pos;
+  wave.update(dt, knight.bladePoint(waveTip), p.x, p.y, p.z, knight.facing, (x, z, f, range, half, power) => {
+    const fin = power >= 1;
+    if (cave) {
+      const killed = slashNumbers(cave.enemies, fin, () => cave!.enemies.slash(x, z, f, range, half, fin ? 2 : 1));
+      if (killed.length) sfx.hit();
+      for (const e of killed) { sfx.kill(); cave!.puffs.emit(e.obj.position.x, e.obj.position.z, 12, e.radius * 1.5, 3); }
+      cave.sparkles.emit(x, z, 4, 0.8, 1.5);
+      return;
+    }
+    sparkles.emit(x, z, 5, 1, 1.6);
+    map.restoreCircle(x, z, 0.9 + 0.6 * power);
+    if (strike(x, z, f, range, half, fin, false)) buds.charge(0.08);
+    if (shrine.slashVines(x, z, f, range, half)) { sfx.hit(); if (!shrine.vines.length) banner('The vines are gone!'); }
+  });
 }
 
 function commandBuds() {
@@ -563,6 +600,7 @@ function updateZone(dt: number, z: Zone) {
   if (knight.landed) z.puffs.emit(knight.pos.x, knight.pos.z, 6, 0.5, 1.5);
   if (knight.slam) doSlam();
   knight.update(dt, z);
+  tickWave(dt);
   z.enemies.update(dt, knight, z, (x, zz, e) => hurtBy(z.enemies, z.sparkles, x, zz, e));
   if (talkT > 0 && (talkT -= dt) <= 0) talk(null);
   hud(z.prompt(knight.pos), dt);
@@ -578,6 +616,8 @@ function hud(promptText: string, dt = 0.016) {
   ui.combo(knight.combo);
   ui.skill('skGuard', 0, 0, knight.blocking);
   ui.skill('skJump', 0, 0, knight.airborne);
+  ui.skill('skWave', wave.cd / WAVE_CD, wave.cd, wave.held);
+  $('skWave').classList.toggle('ready', wave.held && wave.charge >= 1);
   ui.skill('skBloom', 1 - buds.bloom, 0, buds.frenzyT > 0);
   $('skBloom').classList.toggle('ready', buds.ready);
   $('skBloom').classList.toggle('none', !buds.count || !!cave);
@@ -641,6 +681,7 @@ function update(dt: number) {
   if (knight.landed) { const lp = knight.pos; puffs.emit(lp.x, lp.z, 6, 0.5, 1.5); }
   if (knight.slam) doSlam();
   if (knight.update(dt, map) === 'fell') { sfx.hurt(); shake = 0.4; }
+  tickWave(dt);
   if (knight.dashTime > 0) sparkles.emit(knight.pos.x, knight.pos.z, 2, 0.6, 1.2);
 
   const onHurt = (x: number, z: number, e?: Enemy, boss: ThornHusk | BlightHeart | null = null) => hurtBy(enemies, sparkles, x, z, e, boss);
@@ -757,4 +798,4 @@ renderer.setAnimationLoop(() => {
 });
 
 // Dev-only handles for play-testing from the console.
-if (import.meta.env.DEV) Object.assign(window, { knight, map, enemies, shrine, renderer, scene, visuals, husk, heart, buds, doSlash, updateTrail, cam, ui, bossBar, zones: { enterCave, enterVillage, leaveZone, interact, get cave() { return cave; } } });
+if (import.meta.env.DEV) Object.assign(window, { knight, map, enemies, shrine, renderer, scene, visuals, husk, heart, buds, doSlash, updateTrail, wave, releaseWave, tickWave, cam, ui, bossBar, zones: { enterCave, enterVillage, leaveZone, interact, get cave() { return cave; } } });

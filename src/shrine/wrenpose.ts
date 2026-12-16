@@ -34,6 +34,8 @@ const ATTACKS: Record<number, { keys: [Key, Key, Key]; wind: number; hit: number
     { arm: [0.1, -0.2, 1], fore: [0.05, -0.5, 0.9], sword: [0, -0.7, 0.8], twist: 0, lean: 0.4 },
     { arm: [0.1, -0.7, 0.6], fore: [0.05, -0.9, 0.4], sword: [0, -1, 0.2], twist: 0, lean: 0.45 }] },
 };
+/** Charging the sword wave: blade drawn low behind her right side, shield thrust forward. */
+const CHARGE: Key = { arm: [0.85, -0.35, -0.4], fore: [0.75, -0.5, -0.45], sword: [0.45, -0.5, -0.8], twist: 0.7, lean: 0.12 };
 const easeOut = (x: number) => 1 - (1 - x) ** 3;
 const easeInOut = (x: number) => (x < 0.5 ? 4 * x * x * x : 1 - (-2 * x + 2) ** 3 / 2);
 /** Fraction of an attack where the blade crosses the middle of its swing (when the hit lands). */
@@ -49,12 +51,12 @@ export const strikeAt = (attack: number) => { const a = ATTACKS[attack]; return 
 export class WrenPose {
   private limbs: Record<string, Limb> = {};
   private side = 1; // +1 if her left side is +x in model space
-  private phase = 0; private speed = 0; private weight = 0; private walkW = 0; private runW = 0; private atkW = 0;
+  private phase = 0; private speed = 0; private weight = 0; private walkW = 0; private runW = 0; private atkW = 0; private chW = 0;
   private qc = new THREE.Quaternion(); private qd = new THREE.Quaternion(); private up = new THREE.Vector3(0, 1, 0);
   private ka = new THREE.Vector3(); private kb = new THREE.Vector3();
   private baseY: number;
   /** Sword blade direction in the right hand's local space (from the mesh's bounds), if found. */
-  private hand: THREE.Bone | null = null; private blade = new THREE.Vector3(); private swordAim = new THREE.Vector3();
+  private hand: THREE.Bone | null = null; private swordMesh: THREE.Mesh | null = null; private tipL = new THREE.Vector3(); private blade = new THREE.Vector3(); private swordAim = new THREE.Vector3();
   private P: Record<string, THREE.Vector3> = {};
   private qa = new THREE.Quaternion(); private qb = new THREE.Quaternion(); private qm = new THREE.Quaternion();
   private va = new THREE.Vector3(); private vb = new THREE.Vector3();
@@ -76,7 +78,10 @@ export class WrenPose {
       sword.geometry.computeBoundingBox();
       const bb = sword.geometry.boundingBox!, size = bb.getSize(this.va), c = bb.getCenter(this.vb);
       const ax = size.x > size.y && size.x > size.z ? 0 : size.y > size.z ? 1 : 2;
-      this.blade.set(0, 0, 0).setComponent(ax, Math.sign(c.getComponent(ax)) || 1).transformDirection(sword.matrix);
+      const sg = Math.sign(c.getComponent(ax)) || 1;
+      this.tipL.copy(c).setComponent(ax, (sg > 0 ? bb.max : bb.min).getComponent(ax));
+      this.blade.set(0, 0, 0).setComponent(ax, sg).transformDirection(sword.matrix);
+      this.swordMesh = sword;
       this.hand = hand;
     }
     for (const n of ORDER) this.P[n] = new THREE.Vector3();
@@ -84,13 +89,22 @@ export class WrenPose {
 
   /** Call after mixer.update. `active` is true in Idle/Walk/Run; `speed` is her ground speed. */
   /** `attack` 1-4 with progress `ap` 0..1 layers a sword strike over everything else. */
-  update(dt: number, t: number, active: boolean, walking: boolean, speed: number, running = false, attack = 0, ap = 0) {
-    this.weight += ((active || attack ? 1 : 0) - this.weight) * Math.min(1, dt * 12);
+  /** World position `k` of the way from the hilt (0) to the blade tip (1); false if the sword wasn't found. */
+  bladePoint(out: THREE.Vector3, k = 1) {
+    if (!this.swordMesh || !this.hand) return false;
+    this.swordMesh.localToWorld(out.copy(this.tipL));
+    if (k < 1) out.lerp(this.hand.getWorldPosition(this.vb), 1 - k);
+    return true;
+  }
+
+  update(dt: number, t: number, active: boolean, walking: boolean, speed: number, running = false, attack = 0, ap = 0, charge = 0) {
+    this.weight += ((active || attack || charge > 0 ? 1 : 0) - this.weight) * Math.min(1, dt * 12);
     // Attack layer: snaps in, holds through the strike, eases out over the last fifth.
     const atkTarget = attack ? (ap > 0.75 ? (1 - ap) / 0.25 : 1) : 0;
     this.atkW += (atkTarget - this.atkW) * Math.min(1, dt * (attack ? 18 : 8));
     this.walkW += ((walking || running ? 1 : 0) - this.walkW) * Math.min(1, dt * 8);
     this.runW += ((running ? 1 : 0) - this.runW) * Math.min(1, dt * 6);
+    this.chW += ((charge > 0 ? 1 : 0) - this.chW) * Math.min(1, dt * 14);
     this.speed += (speed - this.speed) * Math.min(1, dt * 10);
     // Two steps per cycle; cadence follows speed so the feet don't slide.
     const R = this.runW;
@@ -126,6 +140,28 @@ export class WrenPose {
       }
     }
     let twist = 0, drop = 0;
+    const cw = this.chW * (1 - this.atkW);
+    if (cw > 0.001) {
+      // Sword-wave charge: wound up to the right, shield forward, a faint tremble as power builds.
+      const rx = -s, k = CHARGE, tr = 0.03 * charge * Math.sin(t * 47);
+      const put = (n: string, v: V3) => P[n].lerp(this.ka.set(v[0] * rx, v[1], v[2]).normalize(), cw);
+      put('RightArm', k.arm); put('RightForeArm', k.fore);
+      this.swordAim.lerp(this.ka.set(k.sword[0] * rx, k.sword[1] + tr, k.sword[2]).normalize(), cw).normalize();
+      twist = k.twist * rx * cw;
+      P.Spine.lerp(this.ka.set(0, 1, 0.08 + k.lean), cw);
+      P.Spine2.lerp(this.ka.set(0, 1, 0.04 + k.lean * 0.4), cw);
+      P.Neck.lerp(this.ka.set(0, 1, -0.06 - k.lean * 1.1), cw);
+      P.LeftArm.lerp(this.ka.set(s * 0.35, -0.25, 1), cw);
+      P.LeftForeArm.lerp(this.ka.set(-s * 0.15, 0.05, 1), cw);
+      const lw = cw * (1 - w); // braced stance only while standing still
+      if (lw > 0.001) {
+        P.LeftUpLeg.lerp(this.ka.set(s * 0.16, -0.9, 0.4), lw);
+        P.LeftLeg.lerp(this.ka.set(s * 0.06, -1, -0.02), lw);
+        P.RightUpLeg.lerp(this.ka.set(-s * 0.16, -0.92, -0.38), lw);
+        P.RightLeg.lerp(this.ka.set(-s * 0.05, -0.85, -0.5), lw);
+        drop = 0.1 * lw;
+      }
+    }
     const aw = this.atkW, A4 = ATTACKS[attack];
     if (aw > 0.001 && A4) {
       const [k0, k1, k2] = A4.keys;

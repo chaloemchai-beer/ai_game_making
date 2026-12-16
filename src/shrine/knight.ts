@@ -47,6 +47,8 @@ export class Knight {
   landed = false;
   /** Air slash: timer, one per jump; `slam` is set for one frame when an air slash lands. */
   airSlashT = 0; private airSlashed = false; slam = false;
+  /** Sword-wave charge 0..1 (set by main while F is held); slows her and holds the wind-up pose. */
+  charging = 0;
   /** Time until the current swing's blade crosses the target, and which step it is. */
   private strikeT = 0; private strikeStep = 0;
   kbx = 0; kbz = 0;
@@ -158,6 +160,25 @@ export class Knight {
     return step;
   }
 
+  /** Can she start gathering a sword wave right now? */
+  get canCharge() { return this.falling <= 0 && this.dashTime <= 0 && !this.blocking && this.airY <= 0 && this.slashCd <= 0; }
+
+  /** The release cut that throws the sword wave (the first combo swing, without its damage). */
+  waveCut() {
+    this.charging = 0;
+    this.combo = 0; this.comboT = 0; this.queued = false;
+    const hit = SWING[0] * strikeAt(1);
+    this.slashCd = SWING[0] * 0.78; this.slashT = hit + 0.08;
+    this.play('Slash', 0.06);
+    return hit; // seconds until the blade crosses: the wave leaves then
+  }
+
+  /** Where the aura gathers: most of the way up the blade (falls back to in front of her chest). */
+  bladePoint(out: THREE.Vector3) {
+    if (this.wpose?.bladePoint(out, 0.75)) return out;
+    return out.set(this.pos.x + this.dirX * 0.6, this.pos.y + 1, this.pos.z + this.dirZ * 0.6);
+  }
+
   /** When (s from now) and for how long the blade sweeps for this attack step, for the trail effect. */
   swingWindow(step: number): [number, number] {
     const dur = step === 4 ? AIR_SLASH_T : SWING[step - 1], [w, h] = attackPhases(step);
@@ -254,7 +275,7 @@ export class Knight {
       vx = this.rollX * ROLL_SPEED * k; vz = this.rollZ * ROLL_SPEED * k;
     } else if (this.moving) {
       const speed = this.blocking ? WALK_SPEED * 0.45 : this.running ? RUN_SPEED : WALK_SPEED;
-      const slow = this.slashT > 0 ? 0.4 : 1;
+      const slow = this.slashT > 0 ? 0.4 : this.charging > 0 ? 0.35 : 1;
       vx = (dx / len) * speed * slow; vz = (dz / len) * speed * slow;
     }
     vx += this.kbx; vz += this.kbz;
@@ -316,7 +337,7 @@ export class Knight {
       const si = ['Slash', 'Slash2', 'Slash3'].indexOf(this.cur), sa = si >= 0 ? this.acts[this.cur] : null;
       const atk = this.airSlashT > 0 ? 4 : sa && sa.isRunning() ? si + 1 : 0;
       const ap = atk === 4 ? 1 - this.airSlashT / AIR_SLASH_T : sa ? sa.time / sa.getClip().duration : 0;
-      this.wpose?.update(dt, this.t, this.cur === 'Idle' || this.cur === 'Walk' || this.cur === 'Run', this.cur === 'Walk' || (atk > 0 && atk < 4 && this.moving && gs > 0.4), Math.min(gs, 9), this.cur === 'Run', atk, ap);
+      this.wpose?.update(dt, this.t, this.cur === 'Idle' || this.cur === 'Walk' || this.cur === 'Run', this.cur === 'Walk' || (atk > 0 && atk < 4 && this.moving && gs > 0.4), Math.min(gs, 9), this.cur === 'Run', atk, ap, this.charging);
       if (this.head && this.cur.startsWith('Slash')) this.levelHead();
     }
     this.prevX = this.pos.x; this.prevZ = this.pos.z;
