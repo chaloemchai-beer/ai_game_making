@@ -10,8 +10,9 @@ import { SwordWave, WAVE_CD } from './swordwave';
 import { Enemies, type Enemy } from './enemies';
 import { Shrine, Life, type Beacon } from './objects';
 import { Visuals } from './visuals';
-import { ThornHusk } from './thornhusk';
-import { BlightHeart } from './blightheart';
+import { ThornHusk, BlightHeart, MirestoneWarden, type Boss } from './boss';
+import { BossIntro } from './bossintro';
+import { Purse, Shop, MAX_TONICS, type Ware } from './merchant';
 import { MenuRays } from './menurays';
 import { Hud, HP_PER_HEART, type MapMarker } from './hud';
 import { Glimmerbuds, type BudTarget } from './glimmerbud';
@@ -28,7 +29,7 @@ import { ULT } from './wrenmoves';
 import { World, WORLD, type Region, type Viewpoint, type Seedstone } from './world';
 import { WorldMap, MAP_AREA } from './worldmap';
 
-type State = 'menu' | 'play' | 'intro' | 'finale' | 'end' | 'map' | 'vista' | 'ult';
+type State = 'menu' | 'play' | 'intro' | 'finale' | 'end' | 'map' | 'vista' | 'ult' | 'boss' | 'shop';
 
 const { renderer, scene, camera } = createScene(document.getElementById('app')!);
 const map = new ShrineMap(scene);
@@ -36,19 +37,24 @@ const visuals = new Visuals(renderer, scene, camera, map);
 const knight = new Knight(scene);
 const menuRays = new MenuRays(scene, SPOTS.start.x, SPOTS.start.z);
 const enemies = new Enemies(scene);
-const husk = new ThornHusk(scene);
-let huskSeen = false, armorHint = false;
-const heart = new BlightHeart(scene);
-let heartSeen = false;
-heart.onImpact = (x, z, big) => {
-  sfx.rumble(); shake = Math.max(shake, big ? 0.6 : 0.35);
-  fx.ring(x, z, big ? 5 : 2.5, 0xc060ff, big ? 0.6 : 0.35);
-  puffs.emit(x, z, big ? 30 : 14, big ? 2.5 : 1.4, 2.5);
+const thud = (x: number, z: number, big: boolean) => {
+  if (big) { sfx.rumble(); shake = Math.max(shake, 0.5); fx.ring(x, z, 2.4, 0x8a40c0, 0.35); puffs.emit(x, z, 24, 2.4, 2.5); }
+  else { shake = Math.max(shake, 0.08); puffs.emit(x, z, 4, 0.8, 1.2); }
 };
-heart.onPhase = (ph) => {
-  sfx.boss();
-  banner(ph === 2 ? 'The Blight Heart roars... roots stir beneath you!' : 'The Heart blazes! Jump the blight waves!');
-};
+enemies.onThud = thud;
+enemies.haz.onBurst = (x, z) => thud(x, z, true);
+/** The beacon guardians: north, west, east. */
+const husk = new ThornHusk(scene, enemies.haz), heart = new BlightHeart(scene, enemies.haz), warden = new MirestoneWarden(scene, enemies.haz);
+const bosses: Boss[] = [husk, heart, warden];
+const GUARD = { north: husk, west: heart, east: warden };
+const bossIntro = new BossIntro();
+const purse = new Purse(), shop = new Shop(purse, bought, () => sfx.block());
+shop.onClose = closeShop;
+let armorHint = false;
+for (const b of bosses) { b.onImpact = thud; b.onWarn = () => sfx.warn(); }
+husk.onPhase = () => { sfx.roar(); banner('The Husk tears free of its roots!'); };
+heart.onPhase = (ph) => { sfx.roar(); banner(ph === 2 ? 'The Blight Heart roars... roots stir beneath you!' : 'The Heart blazes! Jump the blight waves!'); };
+warden.onPhase = () => { sfx.roar(); banner('The Warden rages! Two boulders at once!'); };
 const shrine = new Shrine(scene);
 const life = new Life(scene);
 const fx = new Effects(scene);
@@ -132,6 +138,8 @@ addEventListener('keydown', (e) => {
     if (e.code === 'KeyM' || e.code === 'Escape') closeMap();
     if (e.code === 'Enter' || e.code === 'KeyE') worldMap.go();
   }
+  else if (state === 'shop') shop.key(e.code);
+  else if (state === 'boss' && (e.code === 'Space' || e.code === 'Escape')) bossIntro.skip();
   else if (state === 'ult' && (e.code === 'Space' || e.code === 'Escape')) ult.skip();
   else if (state === 'vista' && (e.code === 'Space' || e.code === 'Escape' || e.code === 'KeyE' || e.code === 'Enter')) vistaT = Math.max(vistaT, WORLD.sweep);
   else if (state === 'play') {
@@ -141,6 +149,7 @@ addEventListener('keydown', (e) => {
     if (e.code === 'KeyM' && !fading) openMap();
     if (e.code === 'KeyQ') commandBuds();
     if (e.code === 'KeyR') doUlt();
+    if (e.code === 'KeyT') drinkTonic();
     if (e.code === 'KeyF' && !fading && knight.canCharge && wave.start()) sfx.orb();
   }
   if (e.code === 'Space') e.preventDefault();
@@ -224,7 +233,7 @@ function startIntro() {
 
 function startGame() {
   if (ult.active) endUlt();
-  ult.energy = 0.6; hitStop = 0;
+  ult.energy = 0.6; hitStop = 0; seen.clear(); purse.reset(); knight.swift = 1; shop.hide();
   $('hud').style.opacity = '';
   if (merge.active) { merge.clear(); $('hud').style.opacity = ''; }
   leaveZone();
@@ -235,8 +244,8 @@ function startGame() {
   sfx.tempo = 0.27;
   sfx.startMusic();
   enemies.clear();
-  husk.clear();
-  heart.clear();
+  if (bossIntro.active) bossIntro.stop();
+  for (const b of bosses) b.clear();
   wave.clear(); knight.charging = 0;
   life.clear();
   fx.clear();
@@ -251,18 +260,17 @@ function startGame() {
   };
   ring('slime', SPOTS.west, 3, 'west');
   ring('wisp', SPOTS.north, 2, 'north', 5, 0.8);
-  ring('slime', SPOTS.east, 2, 'east', 3);
   ring('wisp', SPOTS.east, 1, 'east', 4.5, 1);
   ring('slime', { x: 0, z: 0 }, 3, 'hub', 9, 0.6);
   husk.spawn(SPOTS.north.x, SPOTS.north.z + 4);
-  huskSeen = armorHint = false;
+  warden.spawn(SPOTS.east.x + 7, SPOTS.east.z + 1.5, -Math.PI / 2);
+  armorHint = false;
   // Old town: slimes nest among the wrecks, a wisp guards the relic.
   ruins.reset();
   for (const [x, z] of [[-30, 24], [-21, 22.6], [-26, 31], [-34, 26.5], [-24, 45], [-15, 48], [-30, 51.5]]) enemies.spawn('slime', x, z, 'roam');
   enemies.spawn('wisp', -26, 52, 'roam');
   enemies.spawn('wisp', OLD_TOWN.relic.x + 1.5, OLD_TOWN.relic.z + 2.5, 'roam');
-  heart.spawn(SPOTS.west.x - 5, SPOTS.west.z);
-  heartSeen = false;
+  heart.spawn(SPOTS.west.x - 5, SPOTS.west.z, Math.PI / 2);
   time = 0; kills = 0; roamTimer = 10; shake = 0;
   buds.reset(); budBase = -1; budHint = false;
   cam.yaw = 0; cam.pitch = 0.32;
@@ -290,6 +298,7 @@ function endGame(win: boolean) {
 function onKill(e: Enemy) {
   kills++;
   const p = e.obj.position;
+  if (e.kind !== 'core') loot(p.x, p.z, 1);
   puffs.emit(p.x, p.z, e.kind === 'core' ? 80 : 10, e.radius * 1.5, 3);
   map.restoreCircle(p.x, p.z, e.kind === 'core' ? 6 : 2.2);
   if (e.kind !== 'core' && Math.random() < (e.kind === 'wisp' ? 0.4 : 0.25)) life.dropHeart(p.x, p.z);
@@ -313,10 +322,10 @@ function doStrike(step: number) {
   if (fin || air) { sfx.heavy(); shake = Math.max(shake, 0.2); }
   const p = knight.pos, f = knight.facing;
   if (cave) {
-    const killed = slashNumbers(cave.enemies, fin, () => cave!.enemies.slash(p.x, p.z, f, range, half, fin ? 2 : 1));
+    const killed = slashNumbers(cave.enemies, fin, () => cave!.enemies.slash(p.x, p.z, f, range, half, (fin ? 2 : 1) * purse.power));
     if (killed.length) sfx.hit();
     if (hitAny) { gain(fin ? 0.22 : 0.12); hitStop = fin || air ? 0.09 : 0.045; }
-    for (const e of killed) { sfx.kill(); cave!.puffs.emit(e.obj.position.x, e.obj.position.z, 12, e.radius * 1.5, 3); }
+    for (const e of killed) { sfx.kill(); loot(e.obj.position.x, e.obj.position.z, 1); cave!.puffs.emit(e.obj.position.x, e.obj.position.z, 12, e.radius * 1.5, 3); }
     return;
   }
   map.restoreFan(p.x, p.z, f, range, half);
@@ -328,46 +337,29 @@ function doStrike(step: number) {
 /** One blade (or bud) strike from x, z toward f against the overworld bosses and enemies. True if it hurt anything. */
 function strike(x: number, z: number, f: number, range: number, half: number, fin: boolean, bud: boolean): boolean {
   let any = false;
-  const hh = husk.slash(x, z, f, range, half);
-  if (hh) {
+  for (const b of bosses) {
+    const h = b.slash(x, z, f, range, half, bud ? 0.5 : purse.power);
+    if (!h) continue;
     any = true;
     if (!bud) sfx.hit();
-    const hp = husk.pos;
-    if (hh === 'armor') ui.number(hp.x, 2.6, hp.z, 'Deflected', 'note');
-    else { ui.number(hp.x, 2.8, hp.z, dmgText(fin, bud), fin ? 'crit' : ''); fx.hit(hp.x, 1.6, hp.z, fin ? 0xffd36a : 0xfff1b0, fin); }
-    if (hh === 'armor') {
-      fx.ring(hp.x, hp.z, 1.4, 0xffb070, 0.25);
-      if (!armorHint && !bud) { armorHint = true; banner('Thorns deflect your blade! Strike its back.'); }
-    } else puffs.emit(hp.x, hp.z, 6, 0.8, 2);
-    if (hh === 'kill') {
-      kills++;
-      sfx.chain(2);
-      shake = 0.6;
-      puffs.emit(hp.x, hp.z, 50, 2, 4);
-      map.restoreCircle(hp.x, hp.z, 7);
-      fx.ring(hp.x, hp.z, 8, 0xb6ff8a, 0.8);
-      for (let i = 0; i < 2; i++) life.dropHeart(hp.x + (Math.random() - 0.5) * 2, hp.z + (Math.random() - 0.5) * 2);
-      banner('The Thorn Husk crumbles!');
+    const bp = b.pos, y = b.tall * 0.7;
+    ui.number(bp.x, b.tall, bp.z, h === 'armor' ? (b === husk ? 'Deflected' : 'Resisted') : dmgText(fin, bud), h === 'armor' ? 'note' : fin ? 'crit' : '');
+    if (h === 'armor') {
+      fx.ring(bp.x, bp.z, 1.5, 0xffb070, 0.25);
+      if (b === husk && !armorHint && !bud) { armorHint = true; banner('Thorns deflect your blade! Strike its back, or wait for it to miss.'); }
+      continue;
     }
-  }
-  const bh = heart.slash(x, z, f, range, half);
-  if (bh) {
-    any = true;
-    if (!bud) sfx.hit();
-    const hp = heart.pos;
-    ui.number(hp.x, 3.6, hp.z, bh === 'armor' ? 'Shrugged off' : dmgText(fin, bud), bh === 'armor' ? 'note' : fin ? 'crit' : '');
-    if (bh !== 'armor') fx.hit(hp.x, 2.2, hp.z, fin ? 0xffd36a : 0xfff1b0, fin);
-    if (bh === 'armor') fx.ring(hp.x, hp.z, 1.8, 0xc060ff, 0.25);
-    else puffs.emit(hp.x, hp.z, 8, 1, 2.5);
-    if (bh === 'kill') {
+    fx.hit(bp.x, y, bp.z, fin ? 0xffd36a : 0xfff1b0, fin);
+    puffs.emit(bp.x, bp.z, 7, 0.9, 2.2);
+    if (h === 'kill') {
       kills++;
-      sfx.chain(3);
-      shake = 0.8;
-      puffs.emit(hp.x, hp.z, 80, 3, 5);
-      map.restoreCircle(hp.x, hp.z, 10);
-      fx.ring(hp.x, hp.z, 11, 0xb6ff8a, 1);
-      for (let i = 0; i < 3; i++) life.dropHeart(hp.x + (Math.random() - 0.5) * 3, hp.z + (Math.random() - 0.5) * 3);
-      banner('The Blight Heart withers away!');
+      loot(bp.x, bp.z, 8);
+      sfx.chain(3); sfx.roar(); shake = 0.8; hitStop = 0.25;
+      puffs.emit(bp.x, bp.z, 70, 3, 5);
+      map.restoreCircle(bp.x, bp.z, 9);
+      fx.ring(bp.x, bp.z, 10, 0xb6ff8a, 1);
+      for (let i = 0; i < 3; i++) life.dropHeart(bp.x + (Math.random() - 0.5) * 3, bp.z + (Math.random() - 0.5) * 3);
+      banner(`${b.name} falls!`);
     }
   }
   for (const n of ruins.slashNests(x, z, f, range, half, bud ? 0.35 : fin ? 2 : 1)) {
@@ -386,7 +378,7 @@ function strike(x: number, z: number, f: number, range: number, half: number, fi
       banner(left ? `Blight Nest destroyed (${3 - left}/3)` : 'The last nest bursts... the thorns around the Sunstone wither!');
     }
   }
-  const killed = slashNumbers(enemies, fin, () => enemies.slash(x, z, f, range, half, fin ? 2 : 1), bud);
+  const killed = slashNumbers(enemies, fin, () => enemies.slash(x, z, f, range, half, (fin ? 2 : 1) * purse.power), bud);
   if (killed.length) sfx.hit();
   killed.forEach(onKill);
   return any || hitAny;
@@ -412,8 +404,8 @@ function doSlam() {
   const p = knight.pos;
   sfx.heavy(); shake = Math.max(shake, 0.35);
   if (cave) {
-    const killed = slashNumbers(cave.enemies, true, () => cave!.enemies.slash(p.x, p.z, knight.facing, 2.4, Math.PI, 1));
-    for (const e of killed) { sfx.kill(); cave.puffs.emit(e.obj.position.x, e.obj.position.z, 12, e.radius * 1.5, 3); }
+    const killed = slashNumbers(cave.enemies, true, () => cave!.enemies.slash(p.x, p.z, knight.facing, 2.4, Math.PI, purse.power));
+    for (const e of killed) { sfx.kill(); loot(e.obj.position.x, e.obj.position.z, 1); cave.puffs.emit(e.obj.position.x, e.obj.position.z, 12, e.radius * 1.5, 3); }
     cave.puffs.emit(p.x, p.z, 18, 1.6, 2);
     return;
   }
@@ -442,9 +434,9 @@ function tickWave(dt: number) {
   wave.update(dt, knight.bladePoint(waveTip), p.x, p.y, p.z, knight.facing, (x, z, f, range, half, power) => {
     const fin = power >= 1;
     if (cave) {
-      const killed = slashNumbers(cave.enemies, fin, () => cave!.enemies.slash(x, z, f, range, half, fin ? 2 : 1));
+      const killed = slashNumbers(cave.enemies, fin, () => cave!.enemies.slash(x, z, f, range, half, (fin ? 2 : 1) * purse.power));
       if (killed.length) sfx.hit();
-      for (const e of killed) { sfx.kill(); cave!.puffs.emit(e.obj.position.x, e.obj.position.z, 12, e.radius * 1.5, 3); }
+      for (const e of killed) { sfx.kill(); loot(e.obj.position.x, e.obj.position.z, 1); cave!.puffs.emit(e.obj.position.x, e.obj.position.z, 12, e.radius * 1.5, 3); }
       cave.sparkles.emit(x, z, 4, 0.8, 1.5);
       return;
     }
@@ -452,6 +444,63 @@ function tickWave(dt: number) {
     map.restoreCircle(x, z, 0.9 + 0.6 * power);
     if (strike(x, z, f, range, half, fin, false)) gain(0.08);
     if (shrine.slashVines(x, z, f, range, half)) { sfx.hit(); if (!shrine.vines.length) banner('The vines are gone!'); }
+  });
+}
+
+const bag = () => { $('shards').textContent = `${purse.shards}`; $('tonics').textContent = `${purse.tonics}/${MAX_TONICS}`; };
+/** Oren's wares, applied the moment they change hands. */
+function bought(w: Ware) {
+  bag();
+  sfx.heart(); sfx.chain(1);
+  if (w.id === 'ember') ult.energy = 1;
+  else if (w.id === 'boots') knight.swift = purse.stride;
+  else if (w.id === 'charm') { knight.maxHearts++; knight.hearts = knight.maxHearts; }
+  else if (w.id === 'sketch') world.wakeAll();
+  $('shopSay').textContent = { tonic: 'Bitter going down, sweet after.', ember: 'Careful. It wants to be used.', sketch: 'I walked every line of it myself.', boots: 'They belonged to no one slow.', charm: 'It will beat along with yours.', whet: 'Now let the Blight feel the sun.' }[w.id]!;
+}
+function openShop() {
+  if (state !== 'play') return;
+  state = 'shop'; knight.block(false); knight.moving = false; keys.clear();
+  if (locked()) document.exitPointerLock();
+  talk(null); $('prompt').textContent = '';
+  $('shopSay').textContent = purse.shards ? 'Shards of the Blight? I can turn those into something kinder.' : 'Fell the Blight and bring me the shards it leaves behind.';
+  shop.show();
+}
+function closeShop() { if (state !== 'shop') return; shop.hide(); state = 'play'; lockMouse(); }
+/** Shards left by something slain. */
+function loot(x: number, z: number, n: number) { purse.shards += n; ui.number(x, 1.2, z, `+${n} shard${n > 1 ? 's' : ''}`, 'shard'); }
+function drinkTonic() {
+  if (!purse.tonics) { ui.number(knight.pos.x, 2.4, knight.pos.z, 'No tonics', 'note'); return; }
+  if (knight.hearts >= knight.maxHearts) { ui.number(knight.pos.x, 2.4, knight.pos.z, 'Already full', 'note'); return; }
+  purse.tonics--;
+  const n = Math.min(2, knight.maxHearts - knight.hearts);
+  knight.hearts += n; sfx.heart();
+  ui.number(knight.pos.x, 2.2, knight.pos.z, `+${n * HP_PER_HEART}`, 'heal');
+  (cave ? cave.sparkles : sparkles).emit(knight.pos.x, knight.pos.z, 18, 0.9, 3);
+}
+
+/** A guardian's entrance: the fight holds its breath while it wakes. */
+const seen = new Set<Boss>();
+function startBossIntro(b: Boss) {
+  if (state !== 'play') return;
+  seen.add(b);
+  wave.cancel(); knight.charging = 0; knight.block(false); knight.moving = false;
+  state = 'boss';
+  $('hud').style.opacity = '0';
+  const p = b.pos;
+  bossIntro.start(b, Math.atan2(knight.pos.x - p.x, knight.pos.z - p.z), {
+    cue(c) {
+      if (c === 'beat') sfx.thump();
+      else if (c === 'stir') { sfx.rumble(); shake = 0.3; for (let i = 0; i < 6; i++) { const a = b.facing + Math.PI + (i - 2.5) * 0.55; enemies.haz.erupt(p.x + Math.sin(a) * 2.8, p.z + Math.cos(a) * 2.8, 0.6, 4, 1.2); } /* behind it, clear of the lens */ puffs.emit(p.x, p.z, 24, 3, 2); }
+      else if (c === 'land') { sfx.ultImpact(); shake = 1.1; puffs.emit(p.x, p.z, 40, 5, 3); enemies.haz.wave(p.x, p.z, 10, () => {}); }
+      else if (c === 'slam') thud(p.x + Math.sin(b.facing) * 2, p.z + Math.cos(b.facing) * 2, true);
+      else { sfx.roar(); shake = 1; enemies.haz.wave(p.x, p.z, 14, () => {}); puffs.emit(p.x, p.z, 30, 3, 3); }
+    },
+    done() {
+      state = 'play'; $('hud').style.opacity = '';
+      knight.invuln = Math.max(knight.invuln, 1);
+      cam.yaw = Math.atan2(knight.pos.x - p.x, knight.pos.z - p.z); cam.pitch = 0.25; knight.facing = cam.yaw + Math.PI;
+    },
   });
 }
 
@@ -481,7 +530,7 @@ function doUlt() {
     blow(x, z) {
       shake = Math.max(shake, 0.4);
       if (cave) {
-        for (const e of slashNumbers(cave.enemies, true, () => cave!.enemies.slash(x, z, knight.facing, ULT_RANGE, Math.PI, 2))) { sfx.kill(); cave.puffs.emit(e.obj.position.x, e.obj.position.z, 12, e.radius * 1.5, 3); }
+        for (const e of slashNumbers(cave.enemies, true, () => cave!.enemies.slash(x, z, knight.facing, ULT_RANGE, Math.PI, 2 * purse.power))) { sfx.kill(); loot(e.obj.position.x, e.obj.position.z, 1); cave.puffs.emit(e.obj.position.x, e.obj.position.z, 12, e.radius * 1.5, 3); }
         return;
       }
       strike(x, z, knight.facing, ULT_RANGE, Math.PI, true, false);
@@ -516,8 +565,7 @@ function budTarget(x: number, z: number): BudTarget | null {
     if (d < best) { best = d; budT.x = tx; budT.z = tz; budT.r = r; found = true; }
   };
   for (const e of enemies.list) if (e.hp > 0) consider(e.obj.position.x, e.obj.position.z, e.radius);
-  if (husk.engaged) consider(husk.pos.x, husk.pos.z, 1.1);
-  if (heart.engaged) consider(heart.pos.x, heart.pos.z, 1.8);
+  for (const b of bosses) if (b.engaged) consider(b.pos.x, b.pos.z, 1.5);
   return found ? budT : null;
 }
 const budHit = (x: number, z: number, a: number) => { strike(x, z, a, 1.6, 0.7, false, true); };
@@ -543,8 +591,8 @@ function doDash() {
 }
 
 function blockers(b: Beacon): string | null {
-  if (b.zone === 'north' && husk.alive) return 'Defeat the Thorn Husk';
-  if (b.zone === 'west' && heart.alive) return 'Defeat the Blight Heart';
+  const g0 = GUARD[b.zone as 'north'];
+  if (g0?.alive) return `Defeat the ${g0.name}`;
   if (b.zone === 'west' && shrine.vines.length) return `Cut the blight vines (${shrine.vines.length} left)`;
   const g = enemies.count(b.zone);
   return g ? `Defeat the guardians (${g} left)` : null;
@@ -709,6 +757,7 @@ function interact() {
     const a = cave.interact(knight.pos);
     if (!a) return;
     if (a.exit) { fadeTo(leaveZone); return; }
+    if (a.shop) { sfx.chain(1); openShop(); return; }
     if (a.maxHeart) { knight.maxHearts++; caveSeed = true; shake = 0.3; }
     if (a.heal) knight.hearts = knight.maxHearts;
     if (a.sound === 'beacon') sfx.beacon(); else if (a.sound === 'heart') sfx.heart(); else if (a.sound === 'chime') sfx.chain(1);
@@ -843,13 +892,14 @@ function hud(promptText: string, dt = 0.016) {
   $('skBloom').classList.toggle('ready', buds.ready);
   $('skBloom').classList.toggle('none', !buds.count || !!cave);
   ui.skill('skUlt', 1 - ult.energy); $('skUlt').classList.toggle('ready', ult.ready);
+  bag();
   $('budCount').textContent = buds.count ? `${buds.count}` : '';
   // Boss bar: another boss's call wins, then the Blight Core, then the Thorn Husk.
   const core = enemies.core;
   if (cave) ui.boss(null);
   else if (bossOverride) ui.boss(bossOverride.name, bossOverride.frac, dt);
   else if (core) ui.boss('Blight Core', core.hp / core.maxHp, dt);
-  else ui.boss(husk.engaged ? 'Thorn Husk' : null, husk.hpFrac, dt);
+  else ui.boss(null);
   // Minimap: baked once per world, turns with the camera.
   const marks: MapMarker[] = [];
   if (cave) {
@@ -875,13 +925,12 @@ function overworldMarks(marks: MapMarker[]) {
     for (const n of ruins.nests) if (n.hp > 0) marks.push({ x: n.x, z: n.z, kind: 'nest' });
     for (const m of ruins.memories) if (!m.taken) marks.push({ x: m.x, z: m.z, kind: 'memory' });
     for (const e of enemies.list) marks.push({ x: e.obj.position.x, z: e.obj.position.z, kind: e.kind === 'core' ? 'boss' : 'enemy' });
-    if (husk.alive) marks.push({ x: husk.pos.x, z: husk.pos.z, kind: 'boss' });
-    if (heart.alive) marks.push({ x: heart.pos.x, z: heart.pos.z, kind: 'boss' });
+    for (const b of bosses) if (b.alive) marks.push({ x: b.pos.x, z: b.pos.z, kind: 'boss' });
   }
   return marks;
 }
 
-function hurtBy(list: Enemies, sp: Sparkles, x: number, z: number, e?: Enemy, boss: ThornHusk | BlightHeart | null = null) {
+function hurtBy(list: Enemies, sp: Sparkles, x: number, z: number, e?: Enemy, boss: Boss | null = null) {
   const r = knight.hurt(x, z);
   if (r === 'hit') { sfx.hurt(); shake = 0.35; ui.number(knight.pos.x, 2.2, knight.pos.z, `-${HP_PER_HEART}`, 'hurt'); }
   else if (r === 'block') { ui.number(knight.pos.x, 2.2, knight.pos.z, 'Block', 'note'); sfx.block(); shake = 0.12; sp.emit(knight.pos.x + knight.dirX * 0.8, knight.pos.z + knight.dirZ * 0.8, 6, 0.6, 1.5); }
@@ -891,7 +940,7 @@ function hurtBy(list: Enemies, sp: Sparkles, x: number, z: number, e?: Enemy, bo
     sp.emit(knight.pos.x + knight.dirX * 0.9, knight.pos.z + knight.dirZ * 0.9, 18, 1.2, 2.5);
     if (e && list.parried(e, knight.pos.x, knight.pos.z)) { sfx.kill(); if (list === enemies) onKill(e); else sp.emit(e.obj.position.x, e.obj.position.z, 20, 1, 3); }
     boss?.stagger(2.2);
-    banner(boss === husk ? 'Parry! The Husk reels!' : boss === heart ? 'Parry! The Heart is exposed!' : 'Parry!');
+    banner(boss ? `Parry! ${boss.name} reels!` : 'Parry!');
   }
 }
 
@@ -918,21 +967,15 @@ function update(dt: number) {
   tickWave(dt);
   if (knight.dashTime > 0) sparkles.emit(knight.pos.x, knight.pos.z, 2, 0.6, 1.2);
 
-  const onHurt = (x: number, z: number, e?: Enemy, boss: ThornHusk | BlightHeart | null = null) => hurtBy(enemies, sparkles, x, z, e, boss);
+  const onHurt = (x: number, z: number, e?: Enemy, boss: Boss | null = null) => hurtBy(enemies, sparkles, x, z, e, boss);
   enemies.update(dt, knight, map, onHurt);
-  if (husk.update(dt, knight, map, (x, z) => onHurt(x, z, undefined, husk))) {
-    sfx.rumble();
-    shake = Math.max(shake, 0.45);
-    const hp = husk.pos;
-    fx.ring(hp.x + Math.sin(husk.facing) * 1.6, hp.z + Math.cos(husk.facing) * 1.6, 3, 0xff5a6a, 0.4);
-    puffs.emit(hp.x + Math.sin(husk.facing) * 1.6, hp.z + Math.cos(husk.facing) * 1.6, 16, 1.5, 2.5);
+  for (const b of bosses) {
+    if (b.alive && !seen.has(b) && (b.engaged || (b.dormant && Math.hypot(knight.pos.x - b.pos.x, knight.pos.z - b.pos.z) < 9.5))) { startBossIntro(b); return; }
+    b.update(dt, knight, map, (x, z) => onHurt(x, z, undefined, b));
   }
-  if (husk.engaged && !huskSeen) { huskSeen = true; sfx.boss(); banner('A Thorn Husk guards the north beacon!'); }
-  heart.update(dt, knight, map, (x, z) => onHurt(x, z, undefined, heart));
   growBuds();
   buds.update(dt, performance.now() / 1000, knight.pos.x, knight.pos.z, knight.facing, budTarget, budHit);
-  if (heart.engaged && !heartSeen) { heartSeen = true; sfx.boss(); banner('The Blight Heart awakens in the dead grove!'); }
-  bossBar(heart.engaged ? heart.name : null, heart.hpFrac);
+  { const b = bosses.find((q) => q.engaged); bossBar(b ? b.name : null, b?.hpFrac); }
   tryAwaken(false);
 
   roamTimer -= dt;
@@ -988,14 +1031,15 @@ function updateCamera(dt: number) {
     camera.lookAt(look);
     return;
   }
-  if (state === 'ult') {
+  if (state === 'ult' || state === 'boss') {
+    const S = state === 'ult' ? ult : bossIntro;
     shake = Math.max(0, shake - dt);
-    if (ult.cut) camera.position.copy(ult.camPos); else camera.position.lerp(ult.camPos, 1 - Math.exp(-dt * 16));
+    if (S.cut) camera.position.copy(S.camPos); else camera.position.lerp(S.camPos, 1 - Math.exp(-dt * 16));
     if (!cave) camera.position.y = Math.max(camera.position.y, groundHeight(camera.position.x, camera.position.z) + 0.35);
     const j = shake * 0.3;
-    look.copy(ult.camLook); look.x += (Math.random() - 0.5) * j; look.y += (Math.random() - 0.5) * j;
+    look.copy(S.camLook); look.x += (Math.random() - 0.5) * j; look.y += (Math.random() - 0.5) * j;
     camera.lookAt(look);
-    if (camera.fov !== ult.fov) { camera.fov = ult.fov; camera.updateProjectionMatrix(); }
+    if (camera.fov !== S.fov) { camera.fov = S.fov; camera.updateProjectionMatrix(); }
     return;
   }
   if (state === 'vista' && vista) {
@@ -1042,7 +1086,8 @@ renderer.setAnimationLoop(() => {
   if (hitStop > 0) { hitStop -= dt; dt *= 0.06; }
 
   if (state === 'play') update(dt);
-  if (state === 'intro') { time += dt; merge.update(dt); knight.update(dt, map); }
+  if (state === 'intro') { time += dt; merge.update(dt); if (enemies.core) enemies.poseCore(dt); knight.update(dt, map); }
+  if (state === 'boss') { time += dt; bossIntro.update(dt); enemies.haz.update(dt, null); knight.update(dt, map); }
   if (state === 'vista') { time += dt; vistaT += dt; knight.update(dt, map); if (vistaT >= WORLD.sweep + 0.4) endVista(); }
   if (state === 'ult') { time += dt; knight.invuln = 1; knight.update(dt, cave ?? map); ult.update(dt, knight, camera); }
   if (knight.wpose?.footfall && knight.running && !cave && state === 'play') puffs.emit(knight.pos.x, knight.pos.z, 1, 0.3, 0.6);
@@ -1081,4 +1126,4 @@ renderer.setAnimationLoop(() => {
 });
 
 // Dev-only handles for play-testing from the console.
-if (import.meta.env.DEV) Object.assign(window, { knight, map, enemies, shrine, renderer, scene, visuals, husk, heart, buds, ult, doUlt, doSlash, swordTrail, wave, releaseWave, tickWave, cam, ui, bossBar, ruins, merge, fx, sparkles, puffs, world, worldMap, openMap, closeMap, startVista, startIntro: () => startIntro(), zones: { enterCave, enterVillage, leaveZone, interact, get cave() { return cave; } } });
+if (import.meta.env.DEV) Object.assign(window, { knight, map, enemies, shrine, renderer, scene, visuals, husk, heart, warden, bosses, bossIntro, startBossIntro, buds, ult, doUlt, purse, shop, openShop, closeShop, doSlash, swordTrail, wave, releaseWave, tickWave, cam, ui, bossBar, ruins, merge, fx, sparkles, puffs, world, worldMap, openMap, closeMap, startVista, startIntro: () => startIntro(), zones: { enterCave, enterVillage, leaveZone, interact, get cave() { return cave; } } });

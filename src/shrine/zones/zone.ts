@@ -9,6 +9,8 @@ export interface ZoneAction {
   exit?: boolean;
   heal?: boolean;
   maxHeart?: boolean;
+  /** Open the trade window. */
+  shop?: boolean;
   banner?: string;
   /** Dialogue line to show: speaker and text. */
   talk?: { who: string; text: string };

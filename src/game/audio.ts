@@ -61,6 +61,8 @@ export class Sfx {
   ultLeap() { this.tone(260, 0.8, 'sine', 0.22, 1500); this.seq([1175, 1480, 1760, 2349], 0.1, 0.7, 'sine', 0.13); }
   ultDive() { this.tone(2600, 0.2, 'sawtooth', 0.09, 160); }
   ultImpact() { this.tone(70, 1.8, 'sine', 0.6, 28); this.tone(120, 0.6, 'sawtooth', 0.3, 40); this.tone(48, 1.2, 'square', 0.16, 30); this.seq([1047, 1319, 1568, 2093], 0.07, 1.2, 'sine', 0.14); }
+  roar() { this.tone(95, 1.5, 'sawtooth', 0.34, 42); this.tone(143, 1.2, 'square', 0.14, 55); this.tone(310, 0.9, 'sawtooth', 0.07, 90); this.tone(48, 1.7, 'sine', 0.4, 30); }
+  thump() { this.tone(62, 0.35, 'sine', 0.55, 34); this.tone(58, 0.3, 'sine', 0.35, 32, (this.ctx?.currentTime ?? 0) + 0.2); }
   private warnAt = 0;
   /** Enemy wind-up cue; overlapping cues are dropped. */
   warn() { const t = performance.now(); if (t - this.warnAt < 140) return; this.warnAt = t; this.tone(620, 0.16, 'triangle', 0.11, 980); this.tone(1240, 0.1, 'sine', 0.05, 1500); }

@@ -26,6 +26,7 @@
     <div id="prompt"></div>
     <div id="talk" class="hidden"><b id="talkWho"></b><p id="talkText"></p><small>E to continue</small></div>
     <div id="hpbar"><span class="who">Wren &middot; Eco-Knight</span><div class="bar"><b id="hpLag"></b><i id="hpFill"></i></div><span id="hpText">500 / 500</span></div>
+    <div id="bag"><span title="Blight shards"><svg viewBox="0 0 24 24"><path d="M12 2l5 7-5 13L7 9z"/></svg><b id="shards">0</b></span><span title="Honeyroot Tonic"><svg viewBox="0 0 24 24" class="t"><path d="M9 2h6v4l3 5v9a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2v-9l3-5z"/></svg><b id="tonics">0/3</b><kbd>T</kbd></span></div>
     <div id="skills">
       <div class="sk" id="skBloom"><svg viewBox="0 0 24 24"><path d="M12 21c-4-2-7-5.5-7-9.5C5 8 8 6 12 3c4 3 7 5 7 8.5 0 4-3 7.5-7 9.5z"/><circle cx="12" cy="12" r="2.6" fill="#ffe28a"/></svg><span id="budCount" class="cnt"></span><kbd>Q</kbd></div>
       <div class="sk" id="skUlt"><svg viewBox="0 0 24 24"><path d="M12 1.5c2.6 4 3.4 8.4 2.2 13h-4.4C8.600 9.900 9.400 5.500 12 1.500z"/><path d="M7.500 15.500h9v1.800h-3.300v4.700h-2.400v-4.700H7.500z"/><path d="M4 12c.2-3 1.400-5.300 3.600-7-.6 2.600-.5 5 .2 7.600zM20 12c-.2-3-1.400-5.300-3.600-7 .6 2.600.5 5-.2 7.600z"/></svg><kbd>R</kbd></div>
@@ -36,16 +37,25 @@
       <div class="sk big" id="skSlash"><svg viewBox="0 0 24 24"><path d="M19 3l2 2-11 11-2-2z"/><path d="M6 14l4 4-2 2-1-1-2 2-2-2 2-2-1-1z"/></svg><kbd>LMB</kbd></div>
     </div>
     <div id="dmg"></div>
-    <div id="hint">WASD move &middot; Shift run &middot; Mouse look (Esc frees the mouse) &middot; E interact &middot; Q Glimmerbuds &middot; hold F sword wave &middot; R ultimate &middot; M world map &middot; N mute</div>
+    <div id="hint">WASD move &middot; Shift run &middot; Mouse look (Esc frees the mouse) &middot; E interact &middot; Q Glimmerbuds &middot; hold F sword wave &middot; R ultimate &middot; T tonic &middot; M world map &middot; N mute</div>
   </div>
 
   <div id="ultCut"><p><small>Wren's ultimate</small>Verdant Judgment</p><span>Space skip</span></div>
   <div id="ultFlash"></div>
+  <div id="bossCut"><p><b></b><small></small></p><span>Space skip</span></div>
+
+  <div id="shop" class="hidden">
+    <header><div><small>Druid trader</small><h3>Oren</h3></div><p>Your shards <b id="shopPurse">0</b></p></header>
+    <p id="shopSay"></p>
+    <ol id="shopList"></ol>
+    <footer>W / S choose &middot; E trade<button id="shopClose">Esc &middot; Leave</button></footer>
+  </div>
 
   <div id="worldmap" class="hidden">
     <canvas id="wmCanvas"></canvas>
     <div id="wmTitle"><small>World Map</small>Verdant Reach<p id="wmGoal"></p></div>
     <div id="wmPanel" class="hidden"><small id="wmKind"></small><h3 id="wmName"></h3><p id="wmText"></p><button id="wmGo" class="hidden">Travel</button></div>
+    <nav id="wmPlaces"><button id="wmPlacesBtn" aria-expanded="true">Places</button><ol id="wmPlaceList"></ol></nav>
     <ul id="wmLegend">
       <li><canvas data-icon="stoneOn"></canvas>Seedstone (travel)</li>
       <li><canvas data-icon="stone"></canvas>Dormant Seedstone</li>
@@ -82,6 +92,7 @@
         <li>You have 5 hearts. Pink seeds heal you.</li>
         <li><b>Sword wave:</b> hold <b>F</b> to gather light into your blade, release to fling a crescent that cuts through the Blight and heals the ground it crosses. Full charge hits harder.</li>
         <li><b>Ultimate:</b> your hits also fill the blade icon. When it glows, press <b>R</b> for <b>Verdant Judgment</b>, a leaping strike that hits everything around you (Space skips the scene).</li>
+        <li><b>Trading:</b> slain Blight leaves shards (guardians leave 8). Spend them with <b>Oren</b>, the druid in the ruins of Mossbrook, where nothing hunts you. <b>T</b> drinks a tonic.</li>
         <li><b>Glimmerbuds:</b> heal the forest and seed-pod friends sprout and follow you. Your hits fill <b>Bloom</b>; when full, press <b>Q</b> to send them at the Blight.</li>
         <li><b>E</b> by the cave mouth or the village gate enters a new area. The village well heals you.</li>
         <li><b>World map:</b> press <b>M</b>. Walk up to a <b>Seedstone</b> to awaken it, then click it on the map to travel there. Press <b>E</b> on a golden-eye viewpoint to reveal the lands around it. <b>N</b> mutes the sound.</li>

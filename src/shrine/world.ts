@@ -133,6 +133,9 @@ export class World {
     s.rune.visible = on;
   }
 
+  /** Wakes and reveals everything (Oren's sketch). */
+  wakeAll() { for (const s of this.stones) { this.setAwake(s, true); this.revealed.add(s.region); } }
+
   /** Call each overworld frame. Reports a region change and a woken stone (the object is reused). */
   tick(x: number, z: number): WorldEvent {
     const ev = this.ev;

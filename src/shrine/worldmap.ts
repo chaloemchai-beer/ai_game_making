@@ -32,7 +32,7 @@ const INFO: Record<Icon, [string, string, number]> = {
   beacon: ['Ancient Beacon', 'Still smothered by the Blight. Awaken all three to open the way to the Ancient Tree.', 0],
   beaconOn: ['Ancient Beacon', 'Awakened. Its light holds the Blight back.', 0],
   cave: ['Rootbound Hollow', 'A cave under the roots. Something glows deep inside.', 0],
-  village: ['Ruins of Mossbrook', 'An abandoned village. Its well still heals.', 0],
+  village: ['Ruins of Mossbrook', 'An abandoned village where nothing hunts. Oren the druid trades here, and the well still heals.', 0],
   view: ['Viewpoint', 'Take in the view to reveal the lands around it.', 0],
   relic: ['Sunstone', 'Sealed behind black thorns until every Blight Nest is gone.', 1.5],
   nest: ['Blight Nest', 'Breeds slimes. Destroy it.', 1.5],
@@ -89,6 +89,7 @@ export class WorldMap {
     $('wmIn').addEventListener('click', () => this.zoomBy(1.4));
     $('wmOut').addEventListener('click', () => this.zoomBy(1 / 1.4));
     $('wmGo').addEventListener('click', () => this.go());
+    $('wmPlacesBtn').addEventListener('click', () => $('wmPlaceList').classList.toggle('shut'));
     for (const el of document.querySelectorAll<HTMLCanvasElement>('#wmLegend canvas')) {
       const g = el.getContext('2d')!;
       el.width = el.height = 48; g.translate(24, 24); g.scale(1.5, 1.5);
@@ -117,6 +118,8 @@ export class WorldMap {
       this.pins.push({ x: st.x, z: st.z, icon, title: name, text: INFO[icon][1], stone: st });
     }
     $('wmGoal').textContent = v.goal.text;
+    this.listPlaces();
+    $('wmPlaceList').classList.toggle('shut', innerWidth < innerHeight * 1.25);
     $('worldmap').classList.remove('hidden');
     this.resize();
     this.select(null);
@@ -159,8 +162,23 @@ export class WorldMap {
 
   private sx(x: number) { return innerWidth / 2 + (x - this.cx) * this.s; }
   private sy(z: number) { return innerHeight / 2 + (z - this.cz) * this.s; }
+  /** Every place Wren can walk into, in travel order, with what is known of it. */
+  private listPlaces() {
+    const v = this.view!, ol = $('wmPlaceList');
+    ol.innerHTML = '';
+    const row = (name: string, note: string, seen: boolean, pick: () => void) => {
+      const li = document.createElement('li'), i = document.createElement('i');
+      li.textContent = name; i.textContent = note; li.append(i); li.classList.toggle('seen', seen);
+      li.addEventListener('click', pick); ol.append(li);
+    };
+    const go = (p: Pin) => () => { this.zoom = Math.max(this.zoom, 1.8); this.cx = p.x; this.cz = p.z; this.fit(); this.select(p); };
+    for (const p of this.pins.filter((q) => q.stone)) { const on = v.revealed.has(p.stone!.region); row(p.title, p.stone!.awake ? 'Travel' : on ? 'Visited' : 'Not visited', on, go(p)); }
+    for (const p of this.pins.filter((q) => q.icon === 'cave' || q.icon === 'village')) row(p.title, p.icon === 'village' ? 'Trader' : 'Cave', true, go(p));
+    for (const p of this.pins.filter((q) => q.icon === 'view')) row(p.title, 'Viewpoint', v.views.some((w) => w.used && w.x === p.x && w.z === p.z), go(p));
+  }
+
   private open_(x: number, z: number) { return this.view!.revealed.has(REGIONS.find((r) => r.inside(x, z))!.id); }
-  private shown(p: Pin) { return this.zoom >= INFO[p.icon][2] && this.open_(p.x, p.z); }
+  private shown(p: Pin) { return INFO[p.icon][2] ? this.zoom >= INFO[p.icon][2] && this.open_(p.x, p.z) : true; }
 
   private pick(mx: number, my: number) {
     let best: Pin | null = null, bd = 20;
@@ -278,7 +296,7 @@ export class WorldMap {
     for (let k = 0; k < a.length; k++) {
       const x = k % FN, z = (k / FN) | 0, v = 150 + (noise2(x * 0.1, z * 0.1) * 0.65 + noise2(x * 0.3 + 5, z * 0.3) * 0.35) * 70;
       const rim = Math.min(x, FN - 1 - x, z, FN - 1 - z) - noise2(x * 0.25 + 3, z * 0.25) * 5;
-      d[k * 4] = v; d[k * 4 + 1] = v + 10; d[k * 4 + 2] = v + 22; d[k * 4 + 3] = a[k] * 250 * Math.min(1, Math.max(0, rim / 3));
+      d[k * 4] = v; d[k * 4 + 1] = v + 10; d[k * 4 + 2] = v + 22; d[k * 4 + 3] = a[k] * 118 * Math.min(1, Math.max(0, rim / 3));
     }
     g.putImageData(img, 0, 0);
   }
@@ -302,7 +320,6 @@ export class WorldMap {
       const x = this.sx(q.x), y = this.sy(q.z), p = (t * 0.6) % 1;
       g.strokeStyle = `rgba(255,214,110,${1 - p})`; g.lineWidth = 3; g.beginPath(); g.arc(x, y, 15 + p * 17, 0, 7); g.stroke();
       g.fillStyle = 'rgba(255,214,110,.28)'; g.beginPath(); g.arc(x, y, 21, 0, 7); g.fill();
-      if (!this.open_(q.x, q.z)) { g.save(); g.translate(x, y); badge(g, 'beacon', 12); g.restore(); } // goals show through the cloud
     }
     for (const p of this.pins) {
       if (!this.shown(p)) continue;
@@ -330,9 +347,9 @@ export class WorldMap {
   private label(r: Region, on: boolean) {
     const g = this.g, [lx, lz] = LABEL[r.id], x = this.sx(lx), y = this.sy(lz), fs = Math.max(11, Math.min(24, this.s * 2.3));
     g.font = `${on ? 700 : 600} ${on ? fs : fs * 0.8}px 'Palatino Linotype', Palatino, Georgia, serif`;
-    const text = on ? r.name : 'Unexplored';
+    const text = r.name;
     g.lineJoin = 'round'; g.lineWidth = 4;
-    g.strokeStyle = on ? 'rgba(52,44,34,.72)' : 'rgba(60,74,88,.35)'; g.fillStyle = on ? '#fffaf0' : 'rgba(240,246,250,.85)';
+    g.strokeStyle = on ? 'rgba(52,44,34,.72)' : 'rgba(60,74,88,.55)'; g.fillStyle = on ? '#fffaf0' : 'rgba(240,246,250,.9)';
     g.strokeText(text, x, y); g.fillText(text, x, y);
   }
 

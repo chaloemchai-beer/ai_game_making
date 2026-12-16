@@ -1,5 +1,7 @@
 import * as THREE from 'three';
-import { getSlime, slimeMaterial, CORE_ORBIT } from './enemies';
+import { getSlime, slimeMaterial, slimeBody, CORE_ORBIT } from './enemies';
+import { gait, sample, type Rig } from './rig';
+import { CRAWL_OUT, IDLE, LUNGE } from './monstermoves';
 
 /**
  * Boss intro: misshapen slimes claw out of the ground around the Ancient Tree, shamble in, climb
@@ -8,7 +10,7 @@ import { getSlime, slimeMaterial, CORE_ORBIT } from './enemies';
 const T = { rise: 0.6, walk: 3.8, climb: 5.6, fuse: 6.5, end: 8.6 };
 const N = 14;
 
-interface Spawnling { mesh: THREE.Group; mat: THREE.MeshStandardMaterial; a: number; r: number; delay: number; base: THREE.Vector3; tilt: number }
+interface Spawnling { rig: Rig | null; mesh: THREE.Group; mat: THREE.MeshStandardMaterial; a: number; r: number; delay: number; base: THREE.Vector3; tilt: number }
 
 export interface MergeHooks {
   puff(x: number, z: number, n: number): void;
@@ -65,7 +67,7 @@ export class SlimeMerge {
       // Each one malformed: lopsided, stretched or squat, twisted, some with a second body half-absorbed.
       const mat = slimeMaterial(a, 0x5a2a7a, 0xb8a0c8);
       mat.transparent = true;
-      const mesh = new THREE.Group(), body = new THREE.Mesh(a.geo, mat);
+      const mesh = new THREE.Group(), rig = slimeBody(mat), body = rig ? new THREE.Group().add(rig.model) : new THREE.Mesh(a.geo, mat);
       body.scale.set(0.7 + rnd() * 0.8, 0.55 + rnd() * 0.75, 0.7 + rnd() * 0.7);
       body.rotation.z = (rnd() - 0.5) * 0.7;
       body.castShadow = true;
@@ -82,7 +84,7 @@ export class SlimeMerge {
       const base = new THREE.Vector3(this.c.x + Math.sin(ang) * r, 0, this.c.z + Math.cos(ang) * r);
       mesh.position.set(base.x, -2, base.z);
       this.scene.add(mesh);
-      this.items.push({ mesh, mat, a: ang, r, delay: rnd() * 1.2, base, tilt: (rnd() - 0.5) * 0.5 });
+      this.items.push({ rig, mesh, mat, a: ang, r, delay: rnd() * 1.2, base, tilt: (rnd() - 0.5) * 0.5 });
     }
     hooks.rumble();
     this.update(0);
@@ -100,6 +102,12 @@ export class SlimeMerge {
 
     for (const s of this.items) {
       const m = s.mesh, local = t - s.delay;
+      if (s.rig) { // clawing out of the soil, shambling in, then climbing over each other
+        if (local < T.rise) sample(CRAWL_OUT, Math.max(0, local / T.rise) * 0.9, s.rig.want);
+        else if (t < T.walk + 0.6) { s.rig.want.set(IDLE); gait(s.rig.want, local * 5 + s.a, 1, 0.42, 0.5); }
+        else sample(LUNGE, 0.55 + ((t * 0.5 + s.a) % 0.2), s.rig.want);
+        s.rig.update(dt, 12);
+      }
       // Rise out of the ground with a puff of soil.
       if (local < T.rise) {
         const k = ease(local / T.rise);
@@ -129,13 +137,12 @@ export class SlimeMerge {
     if (!this.merged && t >= T.fuse) {
       this.merged = true;
       this.boss = h.merge();
-      this.boss.position.set(this.c.x, 2.4, this.c.z);
+      this.boss.position.set(this.c.x, 0, this.c.z);
       this.boss.scale.setScalar(0.01);
     }
     if (this.boss) {
       const k = ease((t - T.fuse) / 0.9);
       this.boss.scale.setScalar(Math.max(0.01, k * (1 + Math.sin(t * 7) * 0.05 * (1 - k))));
-      this.boss.rotation.y += dt * 0.6;
     }
 
     // Camera: wide establishing orbit, push in as they pile up, then a low shot up at the Core.

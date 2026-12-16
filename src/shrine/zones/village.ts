@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { Merchant } from '../merchant';
 import { Enemies } from '../enemies';
 import { Sparkles } from '../../game/effects';
 import type { MapMarker } from '../hud';
@@ -26,6 +27,9 @@ const HOUSES: (Spot & { tint: number })[] = [
 const WELL: Spot = { x: 3, z: -1, r: 1.5 };
 const TREE: Spot = { x: -4.5, z: 0.5, r: 1.6 };
 
+/** Oren's stall, beside the road just inside the gate. */
+const STALL: Spot = { x: 5.2, z: 8.6, r: 1.15 }, STALL_FACE = -1.25;
+
 const makeRnd = (seed: number) => () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
 const hash = (x: number, z: number) => { const s = Math.sin(x * 127.1 + z * 311.7) * 43758.5453; return s - Math.floor(s); };
 
@@ -35,12 +39,12 @@ const YARD_TREES: Spot[] = (() => {
   for (let i = 0; out.length < 6 && i < 600; i++) {
     const a = r() * Math.PI * 2, d = 8 + r() * 6.5, x = Math.sin(a) * d, z = Math.cos(a) * d;
     if (Math.abs(x) < 3.6 && z > 0) continue; // the road stays clear
-    if ([...HOUSES, WELL, TREE, ...out].some((s) => Math.hypot(x - s.x, z - s.z) < s.r + 2)) continue;
+    if ([...HOUSES, WELL, TREE, STALL, ...out].some((s) => Math.hypot(x - s.x, z - s.z) < s.r + 2)) continue;
     out.push({ x, z, r: 0.75 });
   }
   return out;
 })();
-const SOLIDS: Spot[] = [...HOUSES, WELL, TREE, ...YARD_TREES];
+const SOLIDS: Spot[] = [...HOUSES, WELL, TREE, STALL, ...YARD_TREES];
 
 /** Signed distance to open ground (negative = walkable). */
 function openDist(x: number, z: number) {
@@ -122,6 +126,7 @@ export class VillageZone implements Zone {
   private notes: Note[] = [];
   private leaves: THREE.Points;
   private drank = false;
+  private merchant: Merchant;
   private rnd = makeRnd(11);
   // Shared parts, flushed to InstancedMeshes once everything is placed.
   private wall = new Batch(up0(stoneGeometry(new THREE.BoxGeometry(1, 1, 1, 4, 4, 2), 0.035, 3, 0.62)), new THREE.MeshLambertMaterial({ vertexColors: true }));
@@ -164,6 +169,7 @@ export class VillageZone implements Zone {
     this.leaves = new THREE.Points(g, new THREE.PointsMaterial({ map: softDot('rgba(255,255,255,1)', 'rgba(255,255,255,0)'), color: 0xc8b060, size: 0.28, transparent: true, opacity: 0.8, depthWrite: false }));
     s.add(this.leaves);
 
+    this.merchant = new Merchant(s, STALL.x, STALL.z, STALL_FACE);
     this.enemies = new Enemies(s); // nothing hunts here any more
     this.sparkles = new Sparkles(s, 0xb6ff6a, 200);
     this.puffs = new Sparkles(s, 0xa89a7c, 120, 0.4);
@@ -188,7 +194,10 @@ export class VillageZone implements Zone {
   private nearWell(p: THREE.Vector3) { return Math.hypot(p.x - WELL.x, p.z - WELL.z) < WELL.r + 1.2; }
   private nearGate(p: THREE.Vector3) { return Math.hypot(p.x - GATE.x, p.z - GATE.z) < 2.8; }
 
+  private nearStall(p: THREE.Vector3) { return Math.hypot(p.x - STALL.x, p.z - STALL.z) < 3.4; }
+
   prompt(p: THREE.Vector3) {
+    if (this.nearStall(p)) return 'Press E to trade with Oren';
     const n = this.nearest(p);
     if (n) return `Press E to examine ${n.name.replace(/^A /, 'the ').replace(/^a /, 'the ')}`;
     if (this.nearWell(p)) return 'Press E to drink from the old well';
@@ -197,6 +206,7 @@ export class VillageZone implements Zone {
   }
 
   interact(p: THREE.Vector3): ZoneAction | null {
+    if (this.nearStall(p)) return { shop: true, sound: 'chime' };
     const n = this.nearest(p);
     if (n) {
       const text = n.lines[n.i % n.lines.length];
@@ -215,17 +225,18 @@ export class VillageZone implements Zone {
 
   objective() {
     const read = this.notes.filter((n) => n.read).length;
-    if (!this.drank) return 'An abandoned village. Drink from the old well to heal';
+    if (!this.drank) return 'No Blight here. Trade shards with Oren, or drink from the old well to heal';
     return read < this.notes.length ? `Search the ruins for what the villagers left (${read}/${this.notes.length})` : 'Nothing left here but roots. Head back out';
   }
 
   markers(): MapMarker[] {
-    const m: MapMarker[] = [{ x: GATE.x, z: GATE.z, kind: 'exit' }, { x: WELL.x, z: WELL.z, kind: 'well' }];
+    const m: MapMarker[] = [{ x: GATE.x, z: GATE.z, kind: 'exit' }, { x: WELL.x, z: WELL.z, kind: 'well' }, { x: STALL.x, z: STALL.z, kind: 'trader' }];
     for (const n of this.notes) if (!n.read) m.push({ x: n.x, z: n.z, kind: 'memory' });
     return m;
   }
 
-  update(dt: number, t: number) {
+  update(dt: number, t: number, kp: THREE.Vector3) {
+    this.merchant.update(dt, t, kp);
     const p = this.leaves.geometry.attributes.position as THREE.BufferAttribute, a = p.array as Float32Array;
     for (let i = 0; i < a.length / 3; i++) {
       a[i * 3] += (Math.sin(t * 0.9 + i) * 0.5 + 0.25) * dt;
@@ -243,7 +254,7 @@ export class VillageZone implements Zone {
     this.puffs.update(dt);
   }
 
-  dispose() { disposeScene(this.scene); }
+  dispose() { this.merchant.dispose(); disposeScene(this.scene); }
 
   // ---- builders ----
 

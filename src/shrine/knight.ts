@@ -59,6 +59,8 @@ export class Knight {
   wpose: WrenPose | null = null;
   /** Seconds into the ultimate, or -1; main drives it and the pose layer follows. */
   ultT = -1;
+  /** Speed multiplier from gear. */
+  swift = 1;
   private vx = 0; private vz = 0; private prevFace = Math.PI;
   private prevX = 0; private prevZ = 0;
   private head: THREE.Bone | null = null;
@@ -287,7 +289,7 @@ export class Knight {
       const k = Math.min(1, this.dashTime / ROLL_T * 1.6); // ease out at the end of the roll
       vx = this.rollX * ROLL_SPEED * k; vz = this.rollZ * ROLL_SPEED * k;
     } else if (this.moving) {
-      const speed = this.blocking ? WALK_SPEED * 0.45 : this.running ? RUN_SPEED : WALK_SPEED;
+      const speed = (this.blocking ? WALK_SPEED * 0.45 : this.running ? RUN_SPEED : WALK_SPEED) * this.swift;
       const slow = this.slashT > 0 ? 0.4 : this.charging > 0 ? 0.35 : 1;
       vx = (dx / len) * speed * slow; vz = (dz / len) * speed * slow;
     }
