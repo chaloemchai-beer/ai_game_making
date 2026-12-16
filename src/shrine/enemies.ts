@@ -8,9 +8,10 @@ import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { Rig, gait, sample, type Track } from './rig';
 import { IDLE, READY, RUN, HURT, LUNGE, claws, leap, CRAWL_OUT, FALL_BACK, burst, smash, ROAR } from './monstermoves';
 import { Hazards } from './hazards';
+import { Spitter, boltTime, makeBolt, onSpitter, spitterMaterial } from './spitter';
 
 export type Kind = 'slime' | 'wisp' | 'core';
-export type Zone = 'west' | 'north' | 'east' | 'hub' | 'roam' | 'boss' | 'mere';
+export type Zone = 'west' | 'north' | 'east' | 'hub' | 'roam' | 'boss' | 'mere' | 'camp';
 
 /** Slime attacks: seconds of wind-up (aim locked), of danger, and until it can act again. */
 interface SlimeMove { track: Track; wind: number; strike: number; end: number }
@@ -19,7 +20,7 @@ const MOVES: Record<'lunge' | 'claw' | 'leap', SlimeMove> = {
   claw: { track: claws(0.48, 0.3), wind: 0.48, strike: 0.34, end: 1.55 },
   leap: { track: leap(0.6, 0.5), wind: 0.6, strike: 0.5, end: 1.95 },
 };
-const LUNGE_SPEED = 13, WISP_WIND = 0.52;
+const LUNGE_SPEED = 13, WISP_WIND = 0.6;
 /** Core attacks, by the moment they land. */
 const CORE = { ring: { track: burst(0.95), hit: 0.95, end: 1.7 }, smash: { track: smash(1.05), hit: 1.05, end: 2.2 }, call: { track: ROAR, hit: 0.85, end: 1.9 } };
 const MAX_ATTACKERS = 2, SPACING = 1.5;
@@ -31,10 +32,12 @@ const HOT = new THREE.Color(0xff1a3c);
 export interface Enemy {
   kind: Kind; zone: Zone; obj: THREE.Group; mat: THREE.MeshStandardMaterial; blob: THREE.Mesh;
   hp: number; maxHp: number; radius: number; home: { x: number; z: number };
-  flash: number; timer: number; t: number; hopT: number; rig: Rig | null;
+  flash: number; timer: number; t: number; hopT: number; rig: Rig | null; fly: Spitter | null; shots: number;
   /** Current attack and seconds into it. */
   move: 'lunge' | 'claw' | 'leap' | 'ring' | 'smash' | 'call'; mt: number; tx: number; tz: number; turns: number;
   vx: number; vz: number; age: number;
+  /** Ground height under it, already included in obj.position.y. */
+  gy: number;
   phase: Phase; pt: number; face: number; roam: number; stride: number; landed: boolean;
 }
 
@@ -45,8 +48,6 @@ const wispGeo = new THREE.IcosahedronGeometry(0.5, 1);
 const coreGeo = new THREE.IcosahedronGeometry(1.8, 1);
 const eyeGeo = new THREE.SphereGeometry(0.09, 6, 6);
 const eyeMat = new THREE.MeshBasicMaterial({ color: 0xffd0ff });
-const orbGeo = new THREE.SphereGeometry(0.28, 10, 8);
-const orbMat = new THREE.MeshStandardMaterial({ color: 0x3a1050, emissive: 0xb040ff, emissiveIntensity: 1.2 });
 const blobGeo = new THREE.CircleGeometry(1, 18);
 const blobMat = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.3, depthWrite: false });
 const EMISSIVE: Record<Kind, number> = { slime: 0x8a62a8, wisp: 0x5a2a7a, core: 0xa050c0 };
@@ -142,7 +143,7 @@ export class Enemies {
   static onWarn: () => void = () => {};
   readonly haz: Hazards;
   /** Slain slimes play their fall before they dissolve. */
-  private fallen: { obj: THREE.Group; blob: THREE.Mesh; mat: THREE.MeshStandardMaterial; rig: Rig; t: number }[] = [];
+  private fallen: { obj: THREE.Group; blob: THREE.Mesh; mat: THREE.MeshStandardMaterial; rig: Rig | null; fly: Spitter | null; t: number; gy: number }[] = [];
   private hit: (x: number, z: number, e?: Enemy) => void = () => {};
   /** Dust and shake for heavy landings. */
   onThud: (x: number, z: number, big: boolean) => void = () => {};
@@ -150,6 +151,16 @@ export class Enemies {
     this.haz = new Hazards(scene);
     // Slimes spawned before the model arrived switch over once it loads.
     onSlime(() => { for (const e of this.list) if (e.kind !== 'wisp') this.dress(e); });
+    onSpitter(() => { for (const e of this.list) if (e.kind === 'wisp') this.wing(e); });
+  }
+
+  /** Gives a shooter its winged body. */
+  private wing(e: Enemy) {
+    if (e.fly) return;
+    e.obj.clear(); e.mat.dispose();
+    e.mat = spitterMaterial(EMISSIVE.wisp);
+    e.fly = new Spitter(e.mat);
+    e.obj.add(e.fly.model);
   }
 
   /** Puts the slime model on a slime (or a giant lumpy one on the Core). */
@@ -207,17 +218,19 @@ export class Enemies {
     const hp = kind === 'core' ? 24 : 2;
     this.list.push({
       kind, zone, obj, mat, blob, hp, maxHp: hp, radius: kind === 'core' ? 1.8 : 0.6, home: { x, z },
-      flash: 0, timer: 1 + Math.random() * 2, t: Math.random() * 10, hopT: 0, vx: 0, vz: 0, age: 0, rig: null, move: 'lunge', mt: 0, tx: 0, tz: 0, turns: 0,
-      phase: 'move', pt: 0, face: Math.random() * 6.28, roam: NaN, stride: Math.random() * 6, landed: false,
+      flash: 0, timer: 1 + Math.random() * 2, t: Math.random() * 10, hopT: 0, vx: 0, vz: 0, age: 0, rig: null, fly: null, shots: 0, move: 'lunge', mt: 0, tx: 0, tz: 0, turns: 0,
+      gy: 0, phase: 'move', pt: 0, face: Math.random() * 6.28, roam: NaN, stride: Math.random() * 6, landed: false,
     });
-    if (kind !== 'wisp') this.dress(this.list[this.list.length - 1]);
+    const last = this.list[this.list.length - 1];
+    if (kind !== 'wisp') this.dress(last); else onSpitter(() => { if (this.list.includes(last)) this.wing(last); });
   }
 
   count(zone: Zone) { return this.list.filter((e) => e.zone === zone).length; }
   get core() { return this.list.find((e) => e.kind === 'core'); }
 
   private shoot(x: number, z: number, angle: number, speed: number) {
-    const obj = new THREE.Mesh(orbGeo, orbMat);
+    const obj = makeBolt();
+    obj.rotation.y = angle;
     obj.position.set(x, 1.1, z);
     this.scene.add(obj);
     this.orbs.push({ obj, vx: Math.sin(angle) * speed, vz: Math.cos(angle) * speed, life: 3.5 });
@@ -285,7 +298,6 @@ export class Enemies {
     e.obj.rotation.y = e.face;
     const R = e.rig;
     if (!R) return;
-    e.obj.visible = d < 48;
     if (d > 34) return; // too far into the fog for the pose to read
     if (e.age < 0.9) { sample(CRAWL_OUT, e.age, R.want); p.y = -1.3 * (1 - Math.min(1, e.age / 0.7)) ** 2; }
     else if (e.phase === 'stun') { R.want.set(HURT); R.want[36] = Math.sin(e.t * 30) * 0.06; }
@@ -311,6 +323,37 @@ export class Enemies {
       if (!map.walkable(e.tx, e.tz)) { e.tx = p.x; e.tz = p.z; }
       this.haz.add({ shape: 'circle', x: e.tx, z: e.tz, r: 1.5, delay: m.wind + m.strike, hit, owner: e, boom: () => this.onThud(e.tx, e.tz, false) });
     }
+  }
+
+  /** A spitter: keeps its distance on the wing, then holds, swells and fires. Alternates a quick aimed pair with
+   *  a fan of three; backs off in a hop if Wren gets under it. */
+  private spitter(e: Enemy, dt: number, map: Ground, dx: number, dz: number, d: number, aggro: boolean) {
+    const p = e.obj.position, look = Math.atan2(dx, dz);
+    let mx = 0, mz = 0;
+    if (e.phase === 'wind') {
+      e.pt -= dt;
+      const fan = e.turns % 2 === 1, at = [0, 0.16]; // seconds after the wind-up that each bolt of the pair leaves
+      if (fan) { if (e.pt <= 0 && e.shots === 0) { e.shots = 1; for (const o of [-0.3, 0, 0.3]) this.shoot(p.x, p.z, e.face + o, 7); e.fly?.jolt(); } }
+      else while (e.shots < at.length && e.pt <= -at[e.shots]) { this.shoot(p.x, p.z, e.face, 9.5); e.shots++; e.fly?.jolt(0.8); }
+      if (e.pt < -0.34) { e.phase = 'move'; e.timer = 1.7 + Math.random() * 0.9; e.turns++; }
+    } else if (aggro) {
+      const want = d > 8 ? 1 : d < 4.5 ? -1.5 : 0, side = Math.sin(e.t * 0.7 + e.home.x) > 0 ? 1 : -1;
+      mx = (dx / d) * want - (dz / d) * side * 0.8; mz = (dz / d) * want + (dx / d) * side * 0.8;
+      e.face += Math.atan2(Math.sin(look - e.face), Math.cos(look - e.face)) * Math.min(1, dt * 6);
+      if (e.timer <= 0 && d < 13) { e.phase = 'wind'; e.pt = WISP_WIND; e.face = look; e.shots = 0; Enemies.onWarn(); }
+    } else {
+      const a = e.t * 0.5 + e.home.z, tx = e.home.x + Math.cos(a) * 2 - p.x, tz = e.home.z + Math.sin(a) * 2 - p.z;
+      mx = tx * 0.4; mz = tz * 0.4;
+      if (Math.hypot(mx, mz) > 0.05) e.face += Math.atan2(Math.sin(Math.atan2(mx, mz) - e.face), Math.cos(Math.atan2(mx, mz) - e.face)) * Math.min(1, dt * 3);
+    }
+    const k = Math.min(1, dt * 4);
+    e.vx += (mx * 3 - e.vx) * k; e.vz += (mz * 3 - e.vz) * k;
+    slide(map, p, e.vx * dt, e.vz * dt);
+    p.y = 1.55 + Math.sin(e.t * 1.9) * 0.22;
+    e.obj.rotation.y = e.face;
+    const fwd = (e.vx * Math.sin(e.face) + e.vz * Math.cos(e.face)) / 3, across = (e.vx * Math.cos(e.face) - e.vz * Math.sin(e.face)) / 3;
+    e.obj.rotation.z = -across * 0.3;
+    e.fly?.update(dt, e.t, e.phase === 'wind' && e.pt > 0 ? 1 - e.pt / WISP_WIND : 0, Math.max(0, Math.min(1, fwd)));
   }
 
   private attackers() {
@@ -393,9 +436,11 @@ export class Enemies {
     for (let i = this.fallen.length - 1; i >= 0; i--) {
       const f = this.fallen[i];
       f.t += dt;
-      sample(FALL_BACK, f.t, f.rig.want); f.rig.update(dt, 24);
+      if (f.rig) { sample(FALL_BACK, f.t, f.rig.want); f.rig.update(dt, 24); }
+      f.fly?.update(dt, f.t, 0, 0, true);
       const k = Math.max(0, (f.t - 0.7) / 0.5);
-      f.obj.position.y = -k * 0.5; f.obj.scale.setScalar(Math.max(0.01, 1 - k * 0.6));
+      f.obj.position.y = f.fly ? f.gy + Math.max(0.35, 1.5 - f.t * f.t * 9) - k * 0.6 : f.gy - k * 0.5;
+      if (f.fly) f.obj.rotation.z = Math.min(1.1, f.t * 3.2); f.obj.scale.setScalar(Math.max(0.01, 1 - k * 0.6));
       f.mat.emissiveIntensity = Math.max(0, 1 - f.t);
       f.blob.scale.setScalar(Math.max(0.01, 0.7 * (1 - k)));
       if (k >= 1) { this.scene.remove(f.obj, f.blob); f.mat.dispose(); this.fallen.splice(i, 1); }
@@ -405,7 +450,8 @@ export class Enemies {
   /** Moves everything; calls hit(x, z) when something touches the knight. */
   update(dt: number, knight: Knight, map: Ground, hit: (x: number, z: number, e?: Enemy) => void) {
     const kp = knight.pos;
-    this.hit = hit;
+    this.hit = hit; boltTime.value += dt;
+    this.haz.ground = map.height ? (x, z) => map.height!(x, z) : null;
     this.haz.update(dt, knight);
     this.tickFallen(dt);
     for (const e of this.list) {
@@ -413,27 +459,16 @@ export class Enemies {
       e.flash = Math.max(0, e.flash - dt);
       const p = e.obj.position;
       const dx = kp.x - p.x, dz = kp.z - p.z, d = Math.hypot(dx, dz) || 1;
+      if (d > 58 && e.kind !== 'core') { e.obj.visible = e.blob.visible = false; continue; } // out of sight, asleep
+      e.obj.visible = e.blob.visible = true;
+      p.y -= e.gy; // poses below work from ground level
       const aggro = d < (e.zone === 'roam' ? 14 : 9);
 
       if (e.kind === 'slime') {
         this.slime(e, dt, map, dx, dz, d, aggro, kp);
         map.polluteCircle(p.x, p.z, 1.0, dt * 0.5);
       } else if (e.kind === 'wisp') {
-        p.y = 1.5 + Math.sin(e.t * 2.5) * 0.25;
-        if (aggro) {
-          const want = d > 6 ? 1 : d < 4 ? -1 : 0;
-          const side = Math.sin(e.t * 0.8);
-          const mx = (dx / d) * want - (dz / d) * side, mz = (dz / d) * want + (dx / d) * side;
-          // Holds still and brightens for a moment, aim locked, before each shot.
-          if (e.phase === 'wind') {
-            e.pt -= dt;
-            if (e.pt <= 0) { e.phase = 'move'; e.timer = 2.4; this.shoot(p.x, p.z, e.face, 6); }
-          } else {
-            slide(map, p, mx * 2.6 * dt, mz * 2.6 * dt);
-            if (e.timer <= 0) { e.phase = 'wind'; e.pt = WISP_WIND; e.face = Math.atan2(dx, dz); Enemies.onWarn(); }
-          }
-        } else e.phase = 'move';
-        e.obj.rotation.y += dt * (e.phase === 'wind' ? 9 : 1.5);
+        this.spitter(e, dt, map, dx, dz, d, aggro);
         map.polluteCircle(p.x, p.z, 1.4, dt * 0.35);
       } else {
         this.coreAct(e, dt, map, dx, dz, d);
@@ -442,13 +477,15 @@ export class Enemies {
 
       const grow = Math.min(1, e.age * 3);
       if (e.kind !== 'slime') e.obj.scale.setScalar(grow);
-      e.blob.position.set(p.x, 0.04, p.z);
+      e.gy = e.kind === 'core' ? 0 : map.height?.(p.x, p.z) ?? 0;
+      p.y += e.gy;
+      e.blob.position.set(p.x, e.gy + 0.05, p.z);
       e.blob.scale.setScalar(e.radius * (e.kind === 'wisp' ? 0.8 : 1.2) * grow);
       // Wind-up glow: the body heats from its own violet to a hot crimson.
       const wind = e.kind === 'core' ? CORE[e.move as 'ring']?.hit ?? 1 : MOVES[e.move as 'lunge']?.wind ?? 1;
       const warn = e.phase === 'wind' ? (e.kind === 'wisp' ? 1 - Math.max(0, e.pt) / WISP_WIND : Math.min(1, e.mt / wind)) : e.phase === 'strike' ? 1 : 0;
-      if (e.flash > 0) e.mat.emissive.setHex(0xffffff); else e.mat.emissive.setHex(EMISSIVE[e.kind]).lerp(HOT, warn);
-      e.mat.emissiveIntensity = (e.obj.userData.dressed ? 0.85 : 0.7) + warn * 1.6;
+      if (e.flash > 0) e.mat.emissive.setHex(0xffffff); else e.mat.emissive.setHex(EMISSIVE[e.kind]).lerp(HOT, warn * (e.fly ? 0.45 : 0.8));
+      e.mat.emissiveIntensity = (e.obj.userData.dressed || e.fly ? 0.85 : 0.7) + warn * (e.fly ? 0.35 : 1.1);
 
       // Slimes hurt only during the strike itself; brushing past one is harmless. The Core's body always burns.
       if (e.kind === 'core') { if (d < e.radius + 0.5) hit(p.x, p.z, e); }
@@ -460,6 +497,7 @@ export class Enemies {
       const o = this.orbs[i], p = o.obj.position;
       o.life -= dt;
       p.x += o.vx * dt; p.z += o.vz * dt;
+      p.y = (map.height?.(p.x, p.z) ?? 0) + 1.1;
       const off = !map.walkable(p.x, p.z) && o.life < 3;
       if (Math.hypot(kp.x - p.x, kp.z - p.z) < 0.7) { hit(p.x, p.z); o.life = 0; }
       if (o.life <= 0 || off) {
@@ -485,13 +523,14 @@ export class Enemies {
     const killed: Enemy[] = [];
     for (let i = this.list.length - 1; i >= 0; i--) {
       const e = this.list[i], p = e.obj.position;
-      if (e.kind === 'wisp' && p.y > 2.2) continue;
+      if (e.kind === 'wisp' && p.y - e.gy > 2.2) continue;
       if (!inFan(p.x, p.z, e.radius)) continue;
       e.hp -= dmg;
       e.flash = 0.12;
+      e.fly?.jolt(1.2);
       if (e.kind !== 'core') {
         const dx = p.x - x, dz = p.z - z, d = Math.hypot(dx, dz) || 1;
-        e.phase = e.kind === 'slime' ? 'stun' : 'move'; e.pt = 0.36; this.haz.cancel(e); if (e.kind === 'slime') p.y = 0; e.vx = (dx / d) * 9; e.vz = (dz / d) * 9;
+        e.phase = e.kind === 'slime' ? 'stun' : 'move'; e.pt = 0.36; this.haz.cancel(e); if (e.kind === 'slime') p.y = e.gy; e.vx = (dx / d) * 9; e.vz = (dz / d) * 9;
       }
       if (e.hp <= 0) { this.remove(i); killed.push(e); }
     }
@@ -505,7 +544,7 @@ export class Enemies {
     e.flash = 0.25;
     this.haz.cancel(e);
     if (e.kind === 'core') { e.phase = 'move'; e.mt = 0; }
-    if (e.kind === 'slime') { p.y = 0; e.phase = 'stun'; e.pt = 1.3; e.vx = (dx / d) * 13; e.vz = (dz / d) * 13; }
+    if (e.kind === 'slime') { p.y = e.gy; e.phase = 'stun'; e.pt = 1.3; e.vx = (dx / d) * 13; e.vz = (dz / d) * 13; }
     e.timer = Math.max(e.timer, e.kind === 'core' ? 0.8 : 1.6);
     e.hp -= 1;
     if (e.hp <= 0) { this.remove(i); return true; }
@@ -516,9 +555,9 @@ export class Enemies {
     const e = this.list[i];
     this.haz.cancel(e);
     this.list.splice(i, 1);
-    if (e.kind === 'slime' && e.rig && !now) {
-      e.obj.position.y = 0; e.mat.emissive.setHex(0xffffff);
-      this.fallen.push({ obj: e.obj, blob: e.blob, mat: e.mat, rig: e.rig, t: 0 });
+    if ((e.rig || e.fly) && e.kind !== 'core' && !now) {
+      e.obj.position.y = e.gy; e.mat.emissive.setHex(0xffffff);
+      this.fallen.push({ obj: e.obj, blob: e.blob, mat: e.mat, rig: e.rig, fly: e.fly, t: 0, gy: e.gy });
       return;
     }
     this.scene.remove(e.obj, e.blob);

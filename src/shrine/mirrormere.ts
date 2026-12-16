@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { NOISE_GLSL, useNoise } from './forest';
+import { NOISE_GLSL, surface, useNoise } from './forest';
 import { cards, puffTexture } from './scenery';
 import { LAKE, MERE, MERE_BELLS, noise2, shapeDist } from './map';
 
@@ -234,7 +234,7 @@ export class Mirrormere {
       k.add(new THREE.TorusGeometry(len / 2 - 0.45, 0.4, 5, 12, Math.PI), T(mx, 8.2, mz, 1, 0.7, 1.2, 0, ya), PALE, false);
       k.add(new THREE.BoxGeometry(len + 0.2, 0.7, 1.7), T(mx, 10, mz, 1, 1, 1, 0, ya), TRIM, false);
     }
-    const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
+    const mat = surface('plaster');
     k.build(mat, sc);
     glass.build(new THREE.MeshBasicMaterial({ vertexColors: true }), sc, false);
 
@@ -267,7 +267,8 @@ export class Mirrormere {
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setIndex(idx); g.computeVertexNormals();
-    sc.add(new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide })));
+    const rockM = surface('rock'); rockM.side = THREE.DoubleSide;
+    sc.add(new THREE.Mesh(g, rockM));
 
     // Curtains of water, broken by buttresses of rock.
     const fp: number[] = [], fu: number[] = [], fi: number[] = [], M = 120;

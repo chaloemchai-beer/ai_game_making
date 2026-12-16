@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { surface } from './forest';
 import { OLD_TOWN, groundHeight, noise2 } from './map';
 
 /**
@@ -50,7 +51,7 @@ export class Ruins {
 
     const geo = mergeGeometries(parts, false)!;
     for (const p of parts) p.dispose();
-    const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
+    const mat = surface('plaster');
     const mesh = new THREE.Mesh(geo, mat);
     mesh.castShadow = true; mesh.receiveShadow = true;
     this.group.add(mesh);

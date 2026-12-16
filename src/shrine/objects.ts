@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { DarkTree } from './blighted';
-import { SPOTS, type ShrineMap } from './map';
+import { SPOTS, type ShrineMap, groundHeight } from './map';
 import { stoneMaterial, stoneGeometry, NOISE_GLSL, useNoise } from './forest';
 
 const std = (color: number, extra: THREE.MeshStandardMaterialParameters = {}) => new THREE.MeshStandardMaterial({ color, flatShading: true, ...extra });
@@ -228,7 +228,7 @@ export class Life {
 
   dropHeart(x: number, z: number) {
     const obj = new THREE.Mesh(this.heartGeo, this.heartMat);
-    obj.position.set(x, 0.5, z);
+    obj.position.set(x, groundHeight(x, z) + 0.5, z);
     this.scene.add(obj);
     this.hearts.push({ obj, t: 0 });
   }
@@ -256,7 +256,7 @@ export class Life {
       const h = this.hearts[i];
       h.t += dt;
       h.obj.rotation.y += dt * 3;
-      h.obj.position.y = 0.5 + Math.sin(h.t * 4) * 0.12;
+      h.obj.position.y = groundHeight(h.obj.position.x, h.obj.position.z) + 0.5 + Math.sin(h.t * 4) * 0.12;
       if (Math.hypot(h.obj.position.x - kp.x, h.obj.position.z - kp.z) < 1 || h.t > 15) {
         if (h.t <= 15) got++;
         this.scene.remove(h.obj);

@@ -52,6 +52,8 @@ export class Hazards {
   private sp = Array.from({ length: N_SPIKE }, () => ({ x: 0, z: 0, t: 9, h: 1, tx: 0, tz: 0, ry: 0 })); private spN = 0; private spOn = false;
   private rocks: Rock[] = [];
   private m = new THREE.Matrix4(); private q = new THREE.Quaternion(); private e = new THREE.Euler(); private v = new THREE.Vector3(); private s = new THREE.Vector3();
+  /** Ground height, where it isn't flat. */
+  ground: ((x: number, z: number) => number) | null = null;
   /** A thrown boulder landed. */
   onBurst: HitFn = () => {};
 
@@ -84,7 +86,13 @@ export class Hazards {
       u.uS.value = SHAPE[z.shape]; u.uHalf.value = z.half ?? 1; u.uK.value = 0; u.uA.value = 1;
       mesh.scale.set(line ? (z.w ?? 1) / 2 : z.r, 1, line ? z.r / 2 : z.r);
       mesh.rotation.y = yaw;
-      mesh.position.set(z.x + (line ? Math.sin(yaw) * z.r / 2 : 0), 0.07, z.z + (line ? Math.cos(yaw) * z.r / 2 : 0));
+      const cx = z.x + (line ? Math.sin(yaw) * z.r / 2 : 0), cz = z.z + (line ? Math.cos(yaw) * z.r / 2 : 0), gh = this.ground;
+      mesh.position.set(cx, 0.07, cz);
+      if (gh) { // lie along the slope
+        const e = 0.8, nx = gh(cx - e, cz) - gh(cx + e, cz), nz = gh(cx, cz - e) - gh(cx, cz + e);
+        mesh.position.y = gh(cx, cz) + 0.08;
+        mesh.quaternion.setFromUnitVectors(this.v.set(0, 1, 0), this.s.set(nx, e * 2, nz).normalize()).multiply(this.q.setFromAxisAngle(this.v.set(0, 1, 0), yaw));
+      }
       mesh.visible = true;
     }
     this.live.push({ ...z, t: 0, mesh });

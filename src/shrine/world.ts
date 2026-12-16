@@ -14,12 +14,16 @@ export const WORLD = {
   sweep: 5.5,      // s, viewpoint camera sweep (the last third holds on the Ancient Tree)
 };
 
-export type RegionId = 'hollow' | 'dawn' | 'ashen' | 'thorn' | 'river' | 'rusted' | 'moss' | 'mere';
+export type RegionId = 'hollow' | 'dawn' | 'ashen' | 'thorn' | 'river' | 'rusted' | 'moss' | 'mere' | 'frost' | 'weald' | 'downs' | 'march';
 export interface Region { id: RegionId; name: string; sub: string; label: [number, number]; inside: (x: number, z: number) => boolean }
 
 /** First match wins, so the hub claims its rim and Dawnroot takes whatever is left. */
 export const REGIONS: Region[] = [
   { id: 'hollow', name: 'Heartwood Hollow', sub: 'Where the Ancient Tree sleeps', label: [-2.5, 5.5], inside: (x, z) => Math.hypot(x + 2.5, z) < 15.5 },
+  { id: 'frost', name: 'Frostveil Ridge', sub: 'Where the old winter never left', label: [-30, -80], inside: (x, z) => z < -50 && x < 15 },
+  { id: 'weald', name: 'Greywatch Weald', sub: 'Standing stones older than the shrine', label: [-76, 0], inside: (x, z) => x < -50 && z < 62 },
+  { id: 'downs', name: 'Sunfall Downs', sub: 'Open fields no one harvests', label: [-26, 84], inside: (x, z) => z > 62 && x < 15 },
+  { id: 'march', name: 'Amberfell March', sub: 'A battlefield gone to bracken', label: [58, -50], inside: (x, z) => x > 15 && (z < -16 || x > 68 || z > 66) },
   { id: 'moss', name: 'Mossbrook Trail', sub: 'The road to a village that is gone', label: [-26, -17], inside: (x, z) => x < -18 && z < -9.5 },
   { id: 'thorn', name: 'Thornspire Heights', sub: 'Cliffs above the falling river', label: [0, -30], inside: (_x, z) => z < -12 },
   { id: 'ashen', name: 'Ashen Grove', sub: 'The wood the Blight burned grey', label: [-28, -4], inside: (x, z) => x < -12 && z < 11 },
@@ -37,7 +41,7 @@ export interface Viewpoint { name: string; x: number; z: number; yaw0: number; y
 /** [region, x, z, facing of the arrival spot]. Each sits at the edge of open ground, off the main paths. */
 const STONES: [RegionId, number, number, number][] = [
   ['hollow', -6, 9.5, 0.4], ['dawn', -3, 28, 1.2], ['ashen', -20.5, -5, -2.2], ['thorn', 5, -20.5, -2.4],
-  ['river', 22.5, 5, 2.4], ['rusted', -21, 44.5, -2.2], ['moss', -28.2, -21.2, 1.6], ['mere', 32.2, 21.4, 1.1],
+  ['river', 22.5, 5, 2.4], ['rusted', -21, 44.5, -2.2], ['moss', -28.2, -21.2, 1.6], ['mere', 32.2, 21.4, 1.1], ['frost', -22, -58, 2.6], ['weald', -62, 2, -1.6], ['downs', -16, 67, 0.3], ['march', 44, -20, 2.4],
 ];
 /** [name, x, z, yaw at start, yaw at end, regions revealed]. Yaw 0 looks south (+z), PI looks north. */
 const VIEWS: [string, number, number, number, number, RegionId[]][] = [

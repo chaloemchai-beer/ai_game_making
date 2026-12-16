@@ -6,7 +6,7 @@ import { Effects, Sparkles } from '../game/effects';
 import { Sfx } from '../game/audio';
 import { ShrineMap, SPOTS, GAP, groundHeight, OLD_TOWN } from './map';
 import { Knight, SLASH_RANGE, SLASH_HALF } from './knight';
-import { SwordWave, WAVE_CD } from './swordwave';
+import { SwordWave, WAVE, WAVE_CD, type WaveHooks } from './swordwave';
 import { Enemies, type Enemy } from './enemies';
 import { Shrine, Life, type Beacon } from './objects';
 import { Visuals } from './visuals';
@@ -24,6 +24,7 @@ import { buildCaveMouth, CAVE_MOUTH } from './zones/cavemouth';
 import { SwordTrail } from './swordtrail';
 import { Ruins } from './ruins';
 import { SlimeMerge } from './slimemerge';
+import { Wild, type Camp } from './wild';
 import { Mirrormere } from './mirrormere';
 import { Ultimate, ULT_RANGE } from './ultimate';
 import { ULT } from './wrenmoves';
@@ -71,11 +72,14 @@ buildVillageGate(scene);
 const ruins = new Ruins(scene);
 const merge = new SlimeMerge(scene);
 const mere = new Mirrormere(scene);
+const wild = new Wild(scene);
+fx.impact.ground = groundHeight; sparkles.ground = puffs.ground = groundHeight;
 const ult = new Ultimate(scene);
 let hitStop = 0; // seconds the action hangs after a heavy blow
 const buds = new Glimmerbuds(scene, groundHeight);
 let budBase = 0, budHint = false;
 const ui = new Hud();
+ui.ground = (x, z) => (cave ? 0 : groundHeight(x, z));
 const world = new World(scene);
 const worldMap = new WorldMap();
 let bossOverride: { name: string; frac: number } | null = null;
@@ -153,11 +157,11 @@ addEventListener('keydown', (e) => {
     if (e.code === 'KeyQ') commandBuds();
     if (e.code === 'KeyR') doUlt();
     if (e.code === 'KeyT') drinkTonic();
-    if (e.code === 'KeyF' && !fading && knight.canCharge && wave.start()) sfx.orb();
+    if (e.code === 'KeyF') waveKey(true);
   }
   if (e.code === 'Space') e.preventDefault();
 });
-addEventListener('keyup', (e) => { keys.delete(e.code); if (e.code === 'KeyF') releaseWave(); });
+addEventListener('keyup', (e) => { keys.delete(e.code); if (e.code === 'KeyF') waveKey(false); });
 addEventListener('blur', () => keys.clear());
 // Mouse look: click the game to capture the mouse, Esc to release.
 const cam = { yaw: 0, pitch: 0.32, lastMouse: -99, fwdHeld: false };
@@ -249,7 +253,7 @@ function startGame() {
   enemies.clear();
   if (bossIntro.active) bossIntro.stop();
   for (const b of bosses) b.clear();
-  wave.clear(); knight.charging = 0;
+  wave.clear(); waveWant = 'no'; knight.charging = 0;
   life.clear();
   fx.clear();
   sparkles.clear();
@@ -270,7 +274,7 @@ function startGame() {
   armorHint = false;
   // Old town: slimes nest among the wrecks, a wisp guards the relic.
   ruins.reset();
-  mere.reset();
+  mere.reset(); wild.reset(); camped.clear();
   for (const [x, z] of [[26, 36], [27.5, 39.6], [49.5, 29.4], [50, 32.8], [39.6, 47.6], [42.6, 48.4]]) enemies.spawn('slime', x, z, 'mere');
   enemies.spawn('wisp', 44.5, 36, 'mere');
   for (const [x, z] of [[-30, 24], [-21, 22.6], [-26, 31], [-34, 26.5], [-24, 45], [-15, 48], [-30, 51.5]]) enemies.spawn('slime', x, z, 'roam');
@@ -364,7 +368,7 @@ function doStrike(step: number) {
 function strike(x: number, z: number, f: number, range: number, half: number, fin: boolean, bud: boolean): boolean {
   let any = false;
   for (const b of bosses) {
-    const h = b.slash(x, z, f, range, half, bud ? 0.5 : purse.power);
+    const h = b.slash(x, z, f, range, half, bud ? 0.5 : purse.power * (byWave ? 0.45 : 1));
     if (!h) continue;
     any = true;
     if (!bud) sfx.hit();
@@ -443,36 +447,68 @@ function doSlam() {
   if (strike(p.x, p.z, knight.facing, 2.4, Math.PI, true, false)) gain(0.15);
 }
 
-/** F released: a strong enough charge throws a crescent of light that cuts and heals along its path. */
-function releaseWave() {
-  if (!wave.armed || state !== 'play') { wave.cancel(); knight.charging = 0; return; }
-  const power = wave.release(knight.waveCut());
+/** F. Tap for one crescent, hold for three; pressing early in a swing is remembered. */
+let waveWant: 'no' | 'hold' | 'tap' = 'no';
+function throwWave() {
+  aimAssist(WAVE.seekRange, 1.35);
+  const heavy = wave.release(knight.waveCut());
   startTrail(1);
-  sfx.slash(); sfx.heavy();
-  if (power >= 1) sfx.dash();
-  shake = Math.max(shake, 0.15 + 0.15 * power);
+  sfx.slash();
+  if (heavy) { sfx.heavy(); sfx.dash(); visuals.kick(0.3); }
+  shake = Math.max(shake, heavy ? 0.3 : 0.12);
 }
-
-/** Charge aura and flying waves; call after knight.update so the aura sits on this frame's blade. */
-function tickWave(dt: number) {
-  if (wave.held && !(knight.falling <= 0 && knight.dashTime <= 0 && !knight.blocking && knight.airY <= 0 && knight.slashCd <= 0)) wave.cancel();
-  knight.charging = wave.held ? Math.max(0.01, wave.charge) : 0;
-  if (wave.justFull) { sfx.heart(); fx.ring(knight.pos.x, knight.pos.z, 1.6, 0xb6ff8a, 0.3); }
-  const p = knight.pos;
-  wave.update(dt, knight.bladePoint(waveTip), p.x, p.y, p.z, knight.facing, (x, z, f, range, half, power) => {
+/** Turns Wren toward the nearest foe within `r` and `arc` of where the camera looks, else along the view. */
+function aimAssist(r: number, arc: number) {
+  const view = cam.yaw + Math.PI;
+  let to = view;
+  if (nearestFoe(r)) { const a = Math.atan2(foe.x - knight.pos.x, foe.z - knight.pos.z); if (Math.abs(Math.atan2(Math.sin(a - view), Math.cos(a - view))) < arc) to = a; }
+  knight.facing = to;
+}
+const waveHooks: WaveHooks = {
+  ground: (x, z) => (cave ? 0 : groundHeight(x, z)),
+  seek(x, z, f, r) {
+    let best = r, at: number | null = null;
+    const see = (tx: number, tz: number) => { const d = Math.hypot(tx - x, tz - z), a = Math.atan2(tx - x, tz - z); if (d > 1 && d < best && Math.abs(Math.atan2(Math.sin(a - f), Math.cos(a - f))) < 0.9) { best = d; at = a; } };
+    for (const e of (cave ? cave.enemies : enemies).list) see(e.obj.position.x, e.obj.position.z);
+    if (!cave) for (const b of bosses) if (b.alive) see(b.pos.x, b.pos.z);
+    return at;
+  },
+  strike(x, z, f, range, half, power) {
     const fin = power >= 1;
     if (cave) {
       const killed = slashNumbers(cave.enemies, fin, () => cave!.enemies.slash(x, z, f, range, half, (fin ? 2 : 1) * purse.power));
       if (killed.length) sfx.hit();
       for (const e of killed) { sfx.kill(); loot(e.obj.position.x, e.obj.position.z, 1); cave!.puffs.emit(e.obj.position.x, e.obj.position.z, 12, e.radius * 1.5, 3); }
-      cave.sparkles.emit(x, z, 4, 0.8, 1.5);
       return;
     }
-    sparkles.emit(x, z, 5, 1, 1.6);
+    fx.impact.billow(x, z, fin ? 2 : 1, 0.6, 0x9a927c, 0.5, 0.22);
     map.restoreCircle(x, z, 0.9 + 0.6 * power);
-    if (strike(x, z, f, range, half, fin, false)) gain(0.08);
+    byWave = true;
+    if (strike(x, z, f, range, half, fin, false)) gain(0.05);
+    byWave = false;
     if (shrine.slashVines(x, z, f, range, half)) { sfx.hit(); if (!shrine.vines.length) banner('The vines are gone!'); }
-  });
+  },
+};
+/** True while a crescent is dealing damage: it passes through a guardian several times, so each pass counts for less. */
+let byWave = false;
+
+/** Charge aura and flying crescents; call after knight.update so the aura sits on this frame's blade. */
+function tickWave(dt: number) {
+  if (waveWant !== 'no' && wave.ready && knight.canCharge) {
+    wave.start();
+    if (waveWant === 'tap') { waveWant = 'no'; throwWave(); } else sfx.orb();
+  }
+  if (wave.held && (knight.falling > 0 || knight.dashTime > 0 || knight.blocking)) { wave.cancel(); waveWant = 'no'; }
+  if (wave.held) { const to = cam.yaw + Math.PI; knight.facing += Math.atan2(Math.sin(to - knight.facing), Math.cos(to - knight.facing)) * Math.min(1, dt * 12); }
+  knight.charging = wave.held ? Math.max(0.01, wave.charge) : 0;
+  if (wave.justFull) { sfx.heart(); fx.ring(knight.pos.x, knight.pos.z, 1.5, 0x9a7a3a, 0.3); }
+  const p = knight.pos;
+  wave.update(dt, knight.bladePoint(waveTip), p.x, p.y, p.z, knight.facing, waveHooks);
+}
+function waveKey(down: boolean) {
+  if (down) { if (state === 'play' && !fading && wave.cd < 0.35) waveWant = 'hold'; return; }
+  if (wave.held) { waveWant = 'no'; if (state === 'play') throwWave(); else wave.cancel(); }
+  else if (waveWant === 'hold') waveWant = 'tap';
 }
 
 const bag = () => { $('shards').textContent = `${purse.shards}`; $('tonics').textContent = `${purse.tonics}/${MAX_TONICS}`; };
@@ -750,6 +786,7 @@ function prompt(): string {
   const mem = ruins.nearMemory(p.x, p.z);
   if (mem) return `Press E to pick up the ${mem.name}`;
   { const b = mere.near(p.x, p.z); if (b) return bellGuards(b) ? 'The Blight has silenced this bell. Clear its guards first' : 'Press E to ring the Tide Bell'; }
+  { const c = wild.nearChest(p.x, p.z); if (c) return wild.locked(c) ? 'Sealed until the camp is cleared' : 'Press E to open the chest'; }
   if (nearMouth()) return 'Press E to enter Rootbound Hollow';
   if (nearGate()) return 'Press E to enter the ruins of Mossbrook';
   { const v = world.nearView(p.x, p.z); if (v) return `Press E to take in the view from ${v.name}`; }
@@ -822,11 +859,36 @@ function interact() {
     banner('Sunstone found! Max HP up');
     talk({ who: 'Sunstone', text: 'A warm stone from the old world. The people here built towers of grey stone and iron carts... and the Blight grew from what they left behind.' });
   }
-  else if (ringBell()) return;
+  else if (ringBell() || openChest()) return;
   else if (nearMouth()) fadeTo(enterCave);
   else if (nearGate()) fadeTo(enterVillage);
   else if (world.nearView(knight.pos.x, knight.pos.z)) startVista(world.nearView(knight.pos.x, knight.pos.z)!);
   else tryAwaken(true);
+}
+
+/** Monsters of each woken camp; the camp is cleared when none are left. */
+const camped = new Map<Camp, Enemy[]>();
+function tickWild(dt: number) {
+  wild.update(dt, time, knight.pos.x, knight.pos.z);
+  const c = wild.tick(knight.pos.x, knight.pos.z);
+  if (c) {
+    const from = enemies.list.length;
+    for (let i = 0; i < c.n + c.spitters; i++) { const a = (i / (c.n + c.spitters)) * 6.283, r = 3 + (i % 2) * 1.6; enemies.spawn(i < c.n ? 'slime' : 'wisp', c.x + Math.cos(a) * r, c.z + Math.sin(a) * r, 'camp'); }
+    camped.set(c, enemies.list.slice(from));
+  }
+  for (const [k, list] of camped) if (k.state === 'awake' && !list.some((e) => enemies.list.includes(e))) {
+    k.state = 'cleared'; camped.delete(k);
+    sfx.chain(1); banner('Camp cleared'); fx.ring(k.x, k.z, 7, 0x9fd88a, 0.9);
+  }
+}
+function openChest() {
+  const c = wild.nearChest(knight.pos.x, knight.pos.z);
+  if (!c || wild.locked(c)) return false;
+  c.open = true; sfx.heart(); sfx.chain(1);
+  sparkles.emit(c.x, c.z, 24, 0.8, 3.5, groundHeight(c.x, c.z) + 0.6);
+  loot(c.x, c.z, c.shards);
+  if (c.tonic && purse.tonics < MAX_TONICS) { purse.tonics++; ui.number(c.x, 2.1, c.z, '+1 tonic', 'heal'); }
+  return true;
 }
 
 /** Monsters still standing round a Tide Bell. */
@@ -873,11 +935,12 @@ function fadeTo(swap: () => void, ms = 380) {
 }
 
 function placeKnight(x: number, z: number, facing: number) {
-  knight.pos.set(x, 0, z);
-  knight.lastSafe.set(x, 0, z);
+  const gy = cave ? 0 : groundHeight(x, z);
+  knight.pos.set(x, gy, z); knight.gy = gy;
+  knight.lastSafe.set(x, gy, z);
   knight.facing = facing;
   cam.yaw = facing + Math.PI;
-  camera.position.set(x + Math.sin(cam.yaw) * 6, 3, z + Math.cos(cam.yaw) * 6);
+  camera.position.set(x + Math.sin(cam.yaw) * 6, gy + 3, z + Math.cos(cam.yaw) * 6);
 }
 
 /** Where Wren reappears in the overworld when leaving a zone: a step in front of its door, facing away. */
@@ -907,7 +970,7 @@ function leaveZone() {
   cave.dispose();
   cave = null;
   talk(null);
-  visuals.setScene(null); fx.setScene(scene);
+  visuals.setScene(null); fx.setScene(scene, groundHeight);
   $('hud').classList.remove('zone');
   const e = exitSpot(id);
   placeKnight(e.x, e.z, e.facing);
@@ -974,6 +1037,7 @@ function overworldMarks(marks: MapMarker[]) {
     for (const b of shrine.beacons) marks.push({ x: b.x, z: b.z, kind: b.awake ? 'beaconOn' : 'beacon' });
     marks.push({ x: CAVE_MOUTH.x, z: CAVE_MOUTH.z, kind: 'cave' }, { x: VILLAGE_GATE.x, z: VILLAGE_GATE.z, kind: 'village' });
     if (!ruins.relicTaken) marks.push({ x: OLD_TOWN.relic.x, z: OLD_TOWN.relic.z, kind: 'relic' });
+    for (const c of wild.camps) if (c.state !== 'cleared') marks.push({ x: c.x, z: c.z, kind: 'camp' });
     for (const b of mere.bells) if (!b.rung) marks.push({ x: b.x, z: b.z, kind: 'bell' });
     for (const n of ruins.nests) if (n.hp > 0) marks.push({ x: n.x, z: n.z, kind: 'nest' });
     for (const m of ruins.memories) if (!m.taken) marks.push({ x: m.x, z: m.z, kind: 'memory' });
@@ -1042,6 +1106,7 @@ function update(dt: number) {
   ruins.update(time, dt);
   ruins.blockCage(knight.pos);
   mere.update(dt, time, knight.pos.x, knight.pos.z);
+  tickWild(dt);
   const nest = ruins.tickNests(dt, knight.pos.x, knight.pos.z);
   if (nest && enemies.list.length < 16 && !enemies.core) {
     const a = Math.random() * Math.PI * 2;
@@ -1120,7 +1185,7 @@ function updateCamera(dt: number) {
   const s = Math.sin(cam.yaw), c = Math.cos(cam.yaw), cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
   const shoulder = finale ? 0 : 0.7; // offset to the camera's right
   if (finale) focus.set(0, 11, 0);
-  else focus.set(knight.pos.x + c * shoulder, Math.max(0, knight.pos.y) + 1.6, knight.pos.z - s * shoulder);
+  else focus.set(knight.pos.x + c * shoulder, knight.pos.y + 1.6, knight.pos.z - s * shoulder);
   // Pull the camera in when a tree trunk stands between it and the knight (horizontal distance).
   if (!finale) dist = (cave ? cave.cameraLimit(focus.x, focus.z, s, c, dist * cp) : visuals.cameraLimit(focus.x, focus.z, s, c, dist * cp)) / Math.max(0.2, cp);
   camPos.set(focus.x + s * cp * dist, focus.y + sp * dist, focus.z + c * cp * dist);
@@ -1186,4 +1251,4 @@ renderer.setAnimationLoop(() => {
 });
 
 // Dev-only handles for play-testing from the console.
-if (import.meta.env.DEV) Object.assign(window, { knight, map, enemies, shrine, renderer, scene, visuals, husk, heart, warden, bosses, bossIntro, startBossIntro, buds, ult, doUlt, purse, shop, openShop, closeShop, doSlash, swordTrail, wave, releaseWave, tickWave, cam, ui, bossBar, ruins, merge, mere, fx, sparkles, puffs, world, worldMap, openMap, closeMap, startVista, startIntro: () => startIntro(), zones: { enterCave, enterVillage, leaveZone, interact, get cave() { return cave; } } });
+if (import.meta.env.DEV) Object.assign(window, { knight, map, enemies, shrine, renderer, scene, visuals, husk, heart, warden, bosses, bossIntro, startBossIntro, buds, ult, doUlt, purse, shop, openShop, closeShop, doSlash, swordTrail, wave, waveKey, tickWave, cam, ui, bossBar, ruins, merge, mere, wild, groundHeight, fx, sparkles, puffs, world, worldMap, openMap, closeMap, startVista, startIntro: () => startIntro(), zones: { enterCave, enterVillage, leaveZone, interact, get cave() { return cave; } } });

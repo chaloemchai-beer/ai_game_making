@@ -1,11 +1,11 @@
-import { noise2, inRavine, inLake, lakeDist, LAKE, groundHeight, pathAmount, shapeDist, walkDist, OLD_TOWN, LANDMARK_CLEAR, DEAD_GROVE } from './map';
+import { noise2, inRavine, inLake, lakeDist, LAKE, groundHeight, pathAmount, shapeDist, trailDist, OPEN, CAMPS, OLD_TOWN, LANDMARK_CLEAR, DEAD_GROVE } from './map';
 import type { MapMarker } from './hud';
 import { REGIONS, type Region, type RegionId, type Seedstone, type Viewpoint } from './world';
 
 /** Full-screen world map (M): a painted relief of Verdant Reach you can drag and zoom, round badge icons,
  *  cloud over unexplored regions, a card for whatever is selected and a legend.
  *  The painting is baked once in small slices while the title screen is up; opening only composites it. */
-const X0 = -50, Z0 = -50, SIZE = 112, PX = 4, N = SIZE * PX, FN = SIZE;
+const X0 = -OPEN - 8, Z0 = -OPEN - 8, SIZE = (OPEN + 8) * 2, PX = 3, N = SIZE * PX, FN = 160, FS = SIZE / FN;
 const $ = (id: string) => document.getElementById(id)!;
 
 /** World area the painting covers: x0, z0, size. */
@@ -23,7 +23,7 @@ export interface MapView {
   travel: (s: Seedstone) => void;
 }
 
-type Icon = 'stone' | 'stoneOn' | 'beacon' | 'beaconOn' | 'cave' | 'village' | 'view' | 'relic' | 'nest' | 'memory' | 'boss' | 'bell';
+type Icon = 'stone' | 'stoneOn' | 'beacon' | 'beaconOn' | 'cave' | 'village' | 'view' | 'relic' | 'nest' | 'memory' | 'boss' | 'bell' | 'camp';
 interface Pin { x: number; z: number; icon: Icon; title: string; text: string; stone?: Seedstone }
 /** Name, description and the zoom from which the icon shows (small finds stay hidden on the overview). */
 const INFO: Record<Icon, [string, string, number]> = {
@@ -38,15 +38,16 @@ const INFO: Record<Icon, [string, string, number]> = {
   nest: ['Blight Nest', 'Breeds slimes. Destroy it.', 1.5],
   memory: ['Lost Memory', 'A keepsake of the world before.', 1.5],
   bell: ['Tide Bell', 'Ring all three to wake the Heart of the Mere.', 0],
+  camp: ['Blight Camp', 'Clear it out to unlock its chest.', 0],
   boss: ['Blight Core', 'The heart of the Blight.', 0],
 };
 /** Painted ground per region: open land, then forest. */
 const PAINT: Record<RegionId, [number, number, number, number, number, number]> = {
   hollow: [214, 205, 178, 98, 112, 104], dawn: [232, 214, 160, 132, 146, 88], ashen: [196, 188, 186, 118, 112, 118],
-  thorn: [206, 214, 214, 92, 118, 122], river: [204, 220, 188, 92, 136, 112], rusted: [222, 190, 152, 136, 126, 90], moss: [190, 208, 160, 84, 120, 84], mere: [226, 226, 212, 84, 130, 134],
+  thorn: [206, 214, 214, 92, 118, 122], river: [204, 220, 188, 92, 136, 112], rusted: [222, 190, 152, 136, 126, 90], moss: [190, 208, 160, 84, 120, 84], frost: [232, 238, 244, 172, 190, 204], weald: [190, 198, 178, 98, 120, 100], downs: [226, 214, 150, 148, 152, 84], march: [228, 198, 148, 164, 128, 78], mere: [226, 226, 212, 84, 130, 134],
 };
 const LABEL: Record<RegionId, [number, number]> = {
-  hollow: [-2.5, -9], dawn: [4, 37], ashen: [-30, 6.5], thorn: [0, -41], river: [29, 12.5], rusted: [-25, 38], moss: [-27, -29], mere: [39.5, 43.5],
+  hollow: [-2.5, -9], dawn: [4, 37], ashen: [-30, 6.5], thorn: [0, -41], river: [29, 12.5], rusted: [-25, 38], moss: [-27, -29], mere: [39.5, 43.5], frost: [-30, -88], weald: [-76, 14], downs: [-26, 92], march: [58, -62],
 };
 
 export class WorldMap {
@@ -106,7 +107,7 @@ export class WorldMap {
   open(v: MapView) {
     while (this.row < N) this.paintRow();
     this.view = v;
-    this.zoom = 1; this.cx = X0 + SIZE / 2; this.cz = Z0 + SIZE / 2;
+    this.zoom = 1.7; this.cx = v.px; this.cz = v.pz;
     this.pins = [];
     for (const m of v.markers) {
       if (!(m.kind in INFO) || m.kind === 'stone' || m.kind === 'stoneOn' || m.kind === 'view' || m.kind === 'boss') continue;
@@ -148,7 +149,7 @@ export class WorldMap {
 
   private zoomBy(k: number, mx = innerWidth / 2, my = innerHeight / 2) {
     const wx = this.cx + (mx - innerWidth / 2) / this.s, wz = this.cz + (my - innerHeight / 2) / this.s;
-    this.zoom = Math.min(4, Math.max(1, this.zoom * k));
+    this.zoom = Math.min(6, Math.max(1, this.zoom * k));
     this.fit();
     this.cx = wx - (mx - innerWidth / 2) / this.s; this.cz = wz - (my - innerHeight / 2) / this.s; // keep the point under the cursor
     this.fit();
@@ -172,7 +173,7 @@ export class WorldMap {
       li.textContent = name; i.textContent = note; li.append(i); li.classList.toggle('seen', seen);
       li.addEventListener('click', pick); ol.append(li);
     };
-    const go = (p: Pin) => () => { this.zoom = Math.max(this.zoom, 1.8); this.cx = p.x; this.cz = p.z; this.fit(); this.select(p); };
+    const go = (p: Pin) => () => { this.zoom = Math.max(this.zoom, 2.6); this.cx = p.x; this.cz = p.z; this.fit(); this.select(p); };
     for (const p of this.pins.filter((q) => q.stone)) { const on = v.revealed.has(p.stone!.region); row(p.title, p.stone!.awake ? 'Travel' : on ? 'Visited' : 'Not visited', on, go(p)); }
     for (const p of this.pins.filter((q) => q.icon === 'cave' || q.icon === 'village')) row(p.title, p.icon === 'village' ? 'Trader' : 'Cave', true, go(p));
     for (const p of this.pins.filter((q) => q.icon === 'view')) row(p.title, 'Viewpoint', v.views.some((w) => w.used && w.x === p.x && w.z === p.z), go(p));
@@ -213,7 +214,7 @@ export class WorldMap {
       // Region tint, sampled a little off the pixel so neighbouring colours melt instead of meeting in a line.
       const jx = (noise2(x * 0.2, z * 0.2) - 0.5) * 7, jz = (noise2(x * 0.2 + 31, z * 0.2) - 0.5) * 7;
       const P = PAINT[REGIONS.find((r) => r.inside(x + jx, z + jz))!.id];
-      const n = noise2(x * 0.5, z * 0.5), fine = noise2(x * 2.2 + 9, z * 2.2), h = groundHeight(x, z), wd = walkDist(x, z, false);
+      const n = noise2(x * 0.5, z * 0.5), fine = noise2(x * 2.2 + 9, z * 2.2), h = groundHeight(x, z), wd = trailDist(x, z, false);
       const up = j ? this.h0[i] : h, relief = Math.max(-0.28, Math.min(0.28, ((h - (i ? left : h)) + (h - up)) * -0.55));
       left = h; this.h0[i] = h;
       let r: number, g: number, b: number;
@@ -271,6 +272,7 @@ export class WorldMap {
       for (let i = 0; i <= 40; i++) { const a = (i / 40) * Math.PI * 2, r = 6.6 * k * (1 + 0.1 * Math.sin(a * 7) + 0.05 * Math.sin(a * 13)), q = k === 1 ? 0.7 : 0; g.lineTo(Math.cos(a) * r + q, Math.sin(a) * r + q); }
       g.fill();
     }
+    for (const [x, z] of CAMPS) { g.strokeStyle = 'rgba(70,40,60,.8)'; g.lineWidth = 0.6; g.setLineDash([1.2, 0.8]); g.beginPath(); g.arc(x, z, 7.6, 0, 7); g.stroke(); g.setLineDash([]); }
     // Mirrormere: falls along the far shore, the rotunda, and drowned roofs.
     g.strokeStyle = 'rgba(255,255,255,.85)'; g.lineWidth = 1.3; g.setLineDash([1.1, 0.7]); g.beginPath(); g.arc(LAKE.x, LAKE.z, LAKE.r + 0.3, -0.95, 2.2); g.stroke(); g.setLineDash([]);
     g.strokeStyle = '#8a8470'; g.lineWidth = 0.7; g.beginPath(); g.arc(LAKE.x, LAKE.z, 5.2, 0, 7); g.stroke(); g.fillStyle = '#4fc3d8'; g.beginPath(); g.arc(LAKE.x, LAKE.z, 2.2, 0, 7); g.fill();
@@ -289,7 +291,7 @@ export class WorldMap {
     this.fogKey = key;
     let a = new Float32Array(FN * FN), b = new Float32Array(FN * FN);
     for (let j = 0; j < FN; j++) for (let i = 0; i < FN; i++) {
-      const x = X0 + i + 0.5, z = Z0 + j + 0.5, jx = (noise2(x * 0.16, z * 0.16) - 0.5) * 8, jz = (noise2(x * 0.16 + 31, z * 0.16) - 0.5) * 8;
+      const x = X0 + (i + 0.5) * FS, z = Z0 + (j + 0.5) * FS, jx = (noise2(x * 0.16, z * 0.16) - 0.5) * 8, jz = (noise2(x * 0.16 + 31, z * 0.16) - 0.5) * 8;
       a[j * FN + i] = revealed.has(REGIONS.find((r) => r.inside(x + jx, z + jz))!.id) ? 0 : 1;
     }
     for (let pass = 0; pass < 2; pass++) {
@@ -303,7 +305,7 @@ export class WorldMap {
     const g = this.fog.getContext('2d')!, img = g.createImageData(FN, FN), d = img.data;
     for (let k = 0; k < a.length; k++) {
       const x = k % FN, z = (k / FN) | 0, v = 150 + (noise2(x * 0.1, z * 0.1) * 0.65 + noise2(x * 0.3 + 5, z * 0.3) * 0.35) * 70;
-      const rim = Math.min(x, FN - 1 - x, z, FN - 1 - z) - noise2(x * 0.25 + 3, z * 0.25) * 5;
+      const rim = Math.min(x, FN - 1 - x, z, FN - 1 - z) * FS - noise2(x * 0.25 + 3, z * 0.25) * 5;
       d[k * 4] = v; d[k * 4 + 1] = v + 10; d[k * 4 + 2] = v + 22; d[k * 4 + 3] = a[k] * 118 * Math.min(1, Math.max(0, rim / 3));
     }
     g.putImageData(img, 0, 0);
@@ -353,7 +355,7 @@ export class WorldMap {
   }
 
   private label(r: Region, on: boolean) {
-    const g = this.g, [lx, lz] = LABEL[r.id], x = this.sx(lx), y = this.sy(lz), fs = Math.max(11, Math.min(24, this.s * 2.3));
+    const g = this.g, [lx, lz] = LABEL[r.id], x = this.sx(lx), y = this.sy(lz), fs = Math.max(11, Math.min(24, this.s * 3));
     g.font = `${on ? 700 : 600} ${on ? fs : fs * 0.8}px 'Palatino Linotype', Palatino, Georgia, serif`;
     const text = r.name;
     g.lineJoin = 'round'; g.lineWidth = 4;
@@ -370,7 +372,7 @@ export class WorldMap {
   }
 }
 
-const RING: Partial<Record<Icon, string>> = { stoneOn: '#63e6da', stone: '#9aa3b2', beacon: '#d3a2ff', beaconOn: '#8dffc8', view: '#ffd77a', bell: '#7fe6ff', nest: '#e0526e', relic: '#ffd36a', memory: '#e9dcc0' };
+const RING: Partial<Record<Icon, string>> = { stoneOn: '#63e6da', stone: '#9aa3b2', beacon: '#d3a2ff', beaconOn: '#8dffc8', view: '#ffd77a', bell: '#7fe6ff', camp: '#e0526e', nest: '#e0526e', relic: '#ffd36a', memory: '#e9dcc0' };
 /** Round map badge, centred on the origin: dark disc, coloured rim, white glyph. */
 function badge(g: CanvasRenderingContext2D, icon: Icon, r: number) {
   g.save();

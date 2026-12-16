@@ -1,157 +1,138 @@
 import * as THREE from 'three';
 
-/** Charged sword wave: hold to gather light into the blade, release to fling a crescent that cuts along its path. */
-export const WAVE_CD = 3.5;
-const CHARGE_T = 1.1;   // seconds to full charge
-const MIN_CHARGE = 0.35; // releasing earlier fizzles
-const SPEED = 19, MAX_D = 15, SEG = 2.2; // a hit sector every SEG units of flight
-const IN_R = 0.85, OUT_R = 2.3, HALF = 1.1; // crescent radii and half arc (radians)
-const MID = (IN_R + OUT_R) / 2;
-const N = 56; // aura motes
+/**
+ * F, Crescent Wave. Tap: one crescent leaves at once. Hold (0.7 s to full): three larger ones in a fan. Either way
+ * they seek what stands ahead, so there is nothing to line up and no way to fizzle.
+ */
+export const WAVE = {
+  cooldown: 2.4, full: 0.7,
+  /** Held at least this share of a full charge, the release counts as charged. */
+  heavy: 0.85,
+  speed: 24, range: 18, step: 1.6, fan: 0.3, seek: 2.6, seekRange: 12, reach: 2.1,
+};
+export const WAVE_CD = WAVE.cooldown;
+const IN = 0.9, OUT = 2.5, HALF = 1.15, MID = (IN + OUT) / 2, N_AURA = 46;
+const NOISE = `float h(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+  float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }`;
 
-const glowTex = (() => {
-  const c = document.createElement('canvas'); c.width = c.height = 64;
-  const g = c.getContext('2d')!, r = g.createRadialGradient(32, 32, 0, 32, 32, 32);
-  r.addColorStop(0, 'rgba(255,255,255,1)'); r.addColorStop(0.25, 'rgba(220,255,190,.8)'); r.addColorStop(1, 'rgba(120,255,120,0)');
-  g.fillStyle = r; g.fillRect(0, 0, 64, 64);
-  return new THREE.CanvasTexture(c);
-})();
-
-interface Wave { mesh: THREE.Mesh; mat: THREE.ShaderMaterial; x: number; z: number; f: number; d: number; next: number; power: number; on: boolean }
+interface Crescent { mesh: THREE.Mesh; ghost: THREE.Mesh; u: Record<string, THREE.IUniform>; x: number; z: number; f: number; d: number; next: number; power: number; on: boolean; roll: number }
+export interface WaveHooks {
+  /** A stretch of flight with a sector to strike. */
+  strike(x: number, z: number, f: number, range: number, half: number, power: number): void;
+  /** Bearing of the nearest target ahead of (x, z, f), or null. */
+  seek(x: number, z: number, f: number, range: number): number | null;
+  ground(x: number, z: number): number;
+}
 
 export class SwordWave {
-  /** 0..1 while the key is held. */
-  charge = 0;
-  held = false;
-  cd = 0;
+  charge = 0; held = false; cd = 0;
   /** True for one update when the charge tops out. */
   justFull = false;
-  private pendT = 0; private pendPower = 0;
-  private aura: THREE.Points; private apos: Float32Array; private aseed: Float32Array;
-  private glow: THREE.Sprite;
-  private waves: Wave[] = [];
-  private t = 0;
+  private pend: { t: number; power: number } | null = null;
+  private list: Crescent[] = []; private t = 0;
+  private aura: THREE.Points; private apos = new Float32Array(N_AURA * 3); private seed = new Float32Array(N_AURA * 3);
+  private lane: THREE.Mesh; private laneU = { uK: { value: 0 }, uT: { value: 0 } };
 
   constructor(scene: THREE.Scene) {
+    for (let i = 0; i < N_AURA * 3; i++) this.seed[i] = Math.random();
     const g = new THREE.BufferGeometry();
-    this.apos = new Float32Array(N * 3);
-    this.aseed = new Float32Array(N * 3);
-    for (let i = 0; i < N; i++) { this.aseed[i * 3] = Math.random(); this.aseed[i * 3 + 1] = Math.random() * Math.PI * 2; this.aseed[i * 3 + 2] = Math.random() * 2 - 1; }
     g.setAttribute('position', new THREE.BufferAttribute(this.apos, 3));
-    this.aura = new THREE.Points(g, new THREE.PointsMaterial({ map: glowTex, color: 0xb8ff8a, size: 0.16, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+    const c = document.createElement('canvas'); c.width = c.height = 32;
+    const x = c.getContext('2d')!, r = x.createRadialGradient(16, 16, 0, 16, 16, 16);
+    r.addColorStop(0, '#fff'); r.addColorStop(0.3, 'rgba(210,255,190,.7)'); r.addColorStop(1, 'rgba(120,255,120,0)'); x.fillStyle = r; x.fillRect(0, 0, 32, 32);
+    this.aura = new THREE.Points(g, new THREE.PointsMaterial({ map: new THREE.CanvasTexture(c), color: 0x9be07a, size: 0.11, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
     this.aura.frustumCulled = false; this.aura.visible = false;
-    this.glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xc8ff9a, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
-    this.glow.visible = false;
-    scene.add(this.aura, this.glow);
 
-    // Standing ")" crescent facing the flight direction (+z), its tips swept back. Built once, shared by the pool.
-    const geo = new THREE.RingGeometry(IN_R, OUT_R, 32, 2, -HALF, HALF * 2);
-    geo.translate(-MID, 0, 0);
-    const gp = geo.attributes.position;
-    for (let i = 0; i < gp.count; i++) gp.setZ(i, -0.35 * gp.getY(i) ** 2);
-    for (let i = 0; i < 2; i++) {
+    // Aim: faint chevrons running out along the ground while F is held.
+    this.lane = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 11).rotateX(-Math.PI / 2).translate(0, 0, 6.4), new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, uniforms: this.laneU, blending: THREE.AdditiveBlending,
+      vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      fragmentShader: `uniform float uK, uT; varying vec2 vUv; void main(){ float x = abs(vUv.x - 0.5) * 2.0, y = 1.0 - vUv.y, v = fract(y * 6.0 + x * 0.55 - uT * 1.6);
+        float a = smoothstep(0.0, 0.25, v) * smoothstep(0.5, 0.3, v) * smoothstep(1.0, 0.75, x) * smoothstep(1.0, 0.3, y) * smoothstep(0.0, 0.1, y) + smoothstep(0.06, 0.0, abs(x - 0.92)) * smoothstep(1.0, 0.2, y) * 0.5;
+        gl_FragColor = vec4(mix(vec3(0.25, 0.6, 0.2), vec3(0.9, 0.75, 0.3), step(0.99, uK)) * a * 0.55 * uK, 1.0); }`,
+    }));
+    this.lane.visible = false; this.lane.renderOrder = 2;
+    scene.add(this.aura, this.lane);
+
+    const geo = new THREE.RingGeometry(IN, OUT, 48, 4, -HALF, HALF * 2); geo.translate(-MID, 0, 0);
+    const p = geo.attributes.position;
+    for (let i = 0; i < p.count; i++) p.setZ(i, -0.34 * p.getY(i) ** 2);
+    for (let i = 0; i < 6; i++) {
+      const u = { uT: { value: 0 }, uA: { value: 1 }, uP: { value: 0 } };
       const mat = new THREE.ShaderMaterial({
-        uniforms: { uFade: { value: 1 }, uTime: { value: 0 } },
+        uniforms: u, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
         vertexShader: 'varying vec3 vL; void main(){ vL = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-        fragmentShader: `uniform float uFade; uniform float uTime; varying vec3 vL;
-          void main(){
-            float r = length(vL.xy + vec2(${MID.toFixed(2)}, 0.0)), t = clamp((r - ${IN_R.toFixed(2)}) / ${(OUT_R - IN_R).toFixed(2)}, 0.0, 1.0);
-            float a = atan(vL.y, vL.x + ${MID.toFixed(2)}) / ${HALF.toFixed(2)};
-            float ends = pow(max(0.0, 1.0 - a * a), 1.4);
-            float core = exp(-pow((t - 0.8) * 5.0, 2.0));
-            float streak = 0.65 + 0.35 * sin(t * 34.0 + a * 4.0 - uTime * 18.0);
-            float alpha = (0.75 * smoothstep(0.0, 0.8, t) * streak * smoothstep(1.0, 0.88, t) + 1.2 * core) * ends * uFade;
-            vec3 col = mix(vec3(0.25, 1.0, 0.3), vec3(0.85, 1.0, 0.6), core);
-            gl_FragColor = vec4(col * alpha, alpha);
-          }`,
-        transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+        // A white cutting edge; behind it, pressure torn into filaments that stream off the back.
+        fragmentShader: `uniform float uT, uA, uP; varying vec3 vL; ${NOISE}
+          void main(){ vec2 c = vL.xy + vec2(${MID.toFixed(2)}, 0.0); float k = clamp((length(c) - ${IN.toFixed(2)}) / ${(OUT - IN).toFixed(2)}, 0.0, 1.0), a = atan(c.y, c.x) / ${HALF.toFixed(2)};
+            float ends = pow(max(0.0, 1.0 - a * a), 0.8), edgeAt = 0.93 - a * a * 0.12;
+            float q = n(vec2(a * 9.0, k * 2.6 + uT * 5.0)) * 0.6 + n(vec2(a * 26.0, k * 5.0 + uT * 9.0)) * 0.4;
+            float edge = smoothstep(0.07, 0.0, abs(k - edgeAt)), body = smoothstep(0.0, edgeAt, k) * step(k, edgeAt) * smoothstep(0.28, 0.75, q + k * 0.35);
+            vec3 col = mix(vec3(0.16, 0.62, 0.2), vec3(0.85, 0.62, 0.2), uP * 0.65);
+            gl_FragColor = vec4((col * body * 0.42 + (col * 0.5 + 0.4) * edge * 0.7) * ends * uA, 1.0); }`,
       });
-      const mesh = new THREE.Mesh(geo, mat);
-      mesh.visible = false; mesh.frustumCulled = false;
-      scene.add(mesh);
-      this.waves.push({ mesh, mat, x: 0, z: 0, f: 0, d: 0, next: 0, power: 0, on: false });
+      const mesh = new THREE.Mesh(geo, mat), ghost = new THREE.Mesh(geo, mat);
+      for (const m of [mesh, ghost]) { m.visible = false; m.frustumCulled = false; m.renderOrder = 6; scene.add(m); }
+      this.list.push({ mesh, ghost, u, x: 0, z: 0, f: 0, d: 0, next: 0, power: 0, on: false, roll: 0 });
     }
   }
 
-  get ready() { return this.cd <= 0 && !this.held && this.pendT <= 0; }
-  /** Charged enough to throw a wave on release. */
-  get armed() { return this.held && this.charge >= MIN_CHARGE; }
-
+  get ready() { return this.cd <= 0 && !this.held && !this.pend; }
   start() { if (!this.ready) return false; this.held = true; this.charge = 0; return true; }
   cancel() { this.held = false; this.charge = 0; }
-
-  /** Ends the charge. Returns the wave power (0 if it fizzled); the wave leaves after `delay` (the cut's strike frame). */
+  /** Ends the hold; the crescents leave after `delay`. Returns true for a charged release. */
   release(delay: number) {
-    if (!this.held) return 0;
-    const p = this.charge;
+    const heavy = this.charge >= WAVE.heavy;
     this.cancel();
-    if (p < MIN_CHARGE) return 0;
-    this.pendT = Math.max(0.01, delay); this.pendPower = p; this.cd = WAVE_CD;
-    return p;
+    this.pend = { t: Math.max(0.01, delay), power: heavy ? 1 : 0.5 };
+    this.cd = WAVE.cooldown;
+    return heavy;
   }
 
-  /** `tip` is the blade point the aura gathers into; x/y/z/f is Wren's current position and facing.
-   *  `onSeg` fires once per stretch of flight with a sector to hit: origin, facing, reach, half angle, power. */
-  update(dt: number, tip: THREE.Vector3, x: number, y: number, z: number, f: number,
-    onSeg: (x: number, z: number, f: number, range: number, half: number, power: number) => void) {
-    this.t += dt;
-    this.cd = Math.max(0, this.cd - dt);
-    this.justFull = false;
-    if (this.held) {
-      const was = this.charge;
-      this.charge = Math.min(1, this.charge + dt / CHARGE_T);
-      this.justFull = was < 1 && this.charge >= 1;
-    }
-    // Aura: motes spiral in toward the blade, faster and denser as the charge builds.
+  private launch(x: number, z: number, f: number, power: number, roll: number) {
+    const w = this.list.find((q) => !q.on) ?? this.list[0];
+    Object.assign(w, { x: x + Math.sin(f) * 0.8, z: z + Math.cos(f) * 0.8, f, d: 0, next: 0, power, on: true, roll });
+    w.mesh.visible = w.ghost.visible = true; w.u.uP.value = power >= 1 ? 1 : 0;
+  }
+
+  /** `tip`: where the light gathers on the blade; x, y, z, f: Wren. */
+  update(dt: number, tip: THREE.Vector3, x: number, y: number, z: number, f: number, hk: WaveHooks) {
+    this.t += dt; this.cd = Math.max(0, this.cd - dt); this.justFull = false;
+    if (this.held) { const was = this.charge; this.charge = Math.min(1, this.charge + dt / WAVE.full); this.justFull = was < 1 && this.charge >= 1; }
     const c = this.held ? this.charge : 0;
-    this.aura.visible = this.glow.visible = c > 0;
-    if (c > 0) {
-      const n = Math.floor(N * (0.3 + 0.7 * c));
-      for (let i = 0; i < N; i++) {
-        const o = i * 3;
-        if (i >= n) { this.apos[o] = tip.x; this.apos[o + 1] = -99; this.apos[o + 2] = tip.z; continue; }
-        const life = (this.aseed[o] + this.t * (0.9 + 1.2 * c)) % 1; // 0 = far, 1 = arrived
-        const rad = (1 - life) * (1.1 + 0.5 * c), ang = this.aseed[o + 1] + life * 5;
-        this.apos[o] = tip.x + Math.cos(ang) * rad;
-        this.apos[o + 1] = tip.y + this.aseed[o + 2] * rad * 0.7 + (1 - life) * 0.3;
-        this.apos[o + 2] = tip.z + Math.sin(ang) * rad;
+    this.aura.visible = c > 0.1; this.lane.visible = c > 0.1;
+    if (c > 0.1) {
+      for (let i = 0; i < N_AURA; i++) {
+        const o = i * 3, life = (this.seed[o] + this.t * (1.1 + c)) % 1, r = (1 - life) ** 1.5 * 1.5, a = this.seed[o + 1] * 6.28 + life * 4, on = i < N_AURA * c;
+        this.apos[o] = tip.x + Math.cos(a) * r; this.apos[o + 1] = on ? tip.y + (this.seed[o + 2] - 0.5) * 2 * r : -99; this.apos[o + 2] = tip.z + Math.sin(a) * r;
       }
       this.aura.geometry.attributes.position.needsUpdate = true;
-      const full = c >= 1, pulse = 1 + 0.15 * Math.sin(this.t * (full ? 26 : 12));
-      this.glow.position.copy(tip);
-      this.glow.scale.setScalar((0.3 + 0.6 * c) * pulse * (full ? 1.2 : 1));
-      (this.glow.material as THREE.SpriteMaterial).opacity = 0.5 + 0.5 * c;
+      this.lane.position.set(x, y + 0.12, z); this.lane.rotation.y = f;
+      this.laneU.uK.value = c; this.laneU.uT.value = this.t;
     }
-    // Launch on the strike frame of the cut.
-    if (this.pendT > 0) {
-      this.pendT -= dt;
-      if (this.pendT <= 0) {
-        const w = this.waves.find((v) => !v.on) ?? this.waves[0];
-        Object.assign(w, { x, z, f, d: 0.6, next: 0.6, power: this.pendPower, on: true });
-        w.mesh.position.set(x, y + 1.3, z);
-        w.mesh.rotation.set(0, f, 0.45); // a slight diagonal, like the cut that threw it
-        w.mesh.visible = true;
-      }
+    if (this.pend && (this.pend.t -= dt) <= 0) {
+      const p = this.pend.power; this.pend = null;
+      if (p >= 1) for (const k of [0, -1, 1]) this.launch(x, z, f + k * WAVE.fan, 1, 0.3 - k * 0.75);
+      else this.launch(x, z, f, p, 0.4);
     }
-    for (const w of this.waves) {
+    for (const w of this.list) {
       if (!w.on) continue;
-      w.d += SPEED * dt;
-      const sx = Math.sin(w.f), sz = Math.cos(w.f);
-      w.mesh.position.x = w.x + sx * w.d; w.mesh.position.z = w.z + sz * w.d;
-      w.mesh.scale.setScalar((0.9 + 0.4 * w.power) * (1 + w.d / MAX_D * 0.6));
-      w.mat.uniforms.uTime.value = this.t;
-      w.mat.uniforms.uFade.value = Math.min(1, (MAX_D - w.d) / 3) * (0.7 + 0.3 * w.power);
-      while (w.next < w.d && w.next < MAX_D) {
-        onSeg(w.x + sx * w.next, w.z + sz * w.next, w.f, SEG, Math.PI * 0.45, w.power);
-        w.next += SEG;
-      }
-      if (w.d >= MAX_D) { w.on = false; w.mesh.visible = false; }
+      const to = hk.seek(w.x, w.z, w.f, WAVE.seekRange);
+      if (to !== null) w.f += Math.max(-1, Math.min(1, Math.atan2(Math.sin(to - w.f), Math.cos(to - w.f)) * 4)) * WAVE.seek * dt;
+      const go = WAVE.speed * dt, sx = Math.sin(w.f), sz = Math.cos(w.f);
+      w.x += sx * go; w.z += sz * go; w.d += go;
+      const k = w.d / WAVE.range, s = (w.power >= 1 ? 1.15 : 0.85) * (0.6 + 0.4 * Math.min(1, w.d / 2)) * (1 + k * 0.35), gy = hk.ground(w.x, w.z) + 1.15;
+      w.mesh.position.set(w.x, gy, w.z); w.mesh.rotation.set(0, w.f, w.roll, 'YXZ'); w.mesh.scale.setScalar(s);
+      w.ghost.position.set(w.x - sx * 0.9, gy, w.z - sz * 0.9); w.ghost.rotation.copy(w.mesh.rotation); w.ghost.scale.setScalar(s * 0.86);
+      w.u.uT.value = this.t; w.u.uA.value = Math.min(1, (1 - k) * 4);
+      while (w.next <= w.d) { hk.strike(w.x, w.z, w.f, WAVE.reach, 1.5, w.power); w.next += WAVE.step; }
+      if (k >= 1) { w.on = w.mesh.visible = w.ghost.visible = false; }
     }
   }
 
   clear() {
-    this.cancel(); this.cd = 0; this.pendT = 0;
-    for (const w of this.waves) { w.on = false; w.mesh.visible = false; }
-    this.aura.visible = this.glow.visible = false;
+    this.cancel(); this.cd = 0; this.pend = null;
+    for (const w of this.list) w.on = w.mesh.visible = w.ghost.visible = false;
+    this.aura.visible = this.lane.visible = false;
   }
 }

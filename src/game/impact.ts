@@ -14,8 +14,8 @@ const HASH = `float h21(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p
   float fb(vec2 p){ return vn(p) * 0.55 + vn(p * 2.1 + 7.3) * 0.3 + vn(p * 4.3 + 1.7) * 0.15; }`;
 const r1 = () => Math.random() * 2 - 1;
 
-interface Bit { p: THREE.Vector3; v: THREE.Vector3; t: number; life: number; s: number; spin: number }
-const bits = (n: number): Bit[] => Array.from({ length: n }, () => ({ p: new THREE.Vector3(), v: new THREE.Vector3(), t: 1, life: 0, s: 1, spin: 0 }));
+interface Bit { p: THREE.Vector3; v: THREE.Vector3; t: number; life: number; s: number; spin: number; floor: number }
+const bits = (n: number): Bit[] => Array.from({ length: n }, () => ({ p: new THREE.Vector3(), v: new THREE.Vector3(), t: 1, life: 0, s: 1, spin: 0, floor: 0 }));
 
 export class Impact {
   readonly root = new THREE.Group();
@@ -28,6 +28,8 @@ export class Impact {
   private m = new THREE.Matrix4(); private q = new THREE.Quaternion(); private e = new THREE.Euler(); private s = new THREE.Vector3(); private x = new THREE.Vector3(); private y = new THREE.Vector3(); private z = new THREE.Vector3();
   private c = new THREE.Color(); private on = { spark: false, rock: false, dust: false };
   private cam = new THREE.Vector3();
+  /** Ground height (flat zones leave it at 0). */
+  ground: (x: number, z: number) => number = () => 0;
 
   constructor() {
     const add = { transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide } as const;
@@ -99,7 +101,10 @@ export class Impact {
   /** Sparks off a struck target, sprayed mostly along (dx, dz). */
   spray(x: number, y: number, z: number, dx: number, dz: number, n: number, speed: number, color: number) {
     this.c.setHex(color);
+    const floor = this.ground(x, z);
+    y += floor;
     for (let i = 0; i < n; i++) {
+      this.sparks[this.iSpark % N_SPARK].floor = floor;
       const j = this.iSpark++ % N_SPARK, b = this.sparks[j], v = speed * (0.35 + Math.random() * 0.9), k = 0.75 + Math.random() * 0.5;
       b.p.set(x + r1() * 0.15, y + r1() * 0.2, z + r1() * 0.15);
       b.v.set(dx * 0.75 + r1() * 0.7, 0.15 + Math.random() * 0.75, dz * 0.75 + r1() * 0.7).normalize().multiplyScalar(v);
@@ -115,7 +120,7 @@ export class Impact {
     this.c.setHex(color);
     for (let i = 0; i < n; i++) {
       const j = this.iDust++ % N_DUST, b = this.dust[j], a = (i / n) * 6.283 + Math.random() * 0.8, v = r * (1.2 + Math.random() * 1.4);
-      b.p.set(x + Math.cos(a) * r * 0.2, 0.2 + Math.random() * 0.2, z + Math.sin(a) * r * 0.2);
+      b.p.set(x + Math.cos(a) * r * 0.2, this.ground(x, z) + 0.2 + Math.random() * 0.2, z + Math.sin(a) * r * 0.2);
       b.v.set(Math.cos(a) * v, lift * (0.4 + Math.random()), Math.sin(a) * v);
       b.t = 0; b.life = 0.6 + Math.random() * 0.55; b.s = (0.5 + Math.random() * 0.45) * (0.45 + r * 0.34); b.spin = Math.random();
       this.dustA.setXYZ(j, 0, b.spin, opacity); this.dustC.setXYZ(j, this.c.r, this.c.g, this.c.b);
@@ -128,11 +133,12 @@ export class Impact {
   shatter(x: number, z: number, r: number, color = 0xff8a3a, dust = 0x8f8272) {
     const k = this.cracks[this.iCrack++ % N_CRACK];
     k.t = 0; k.life = 2.6 + r * 0.25; k.u.uK.value = 0; k.u.uSeed.value = Math.random() * 40; (k.u.uCol.value as THREE.Color).setHex(color);
-    k.m.position.set(x, 0.065 + (this.iCrack % N_CRACK) * 0.001, z); k.m.rotation.y = Math.random() * 6; k.m.scale.setScalar(r); k.m.visible = true;
+    const floor = this.ground(x, z);
+    k.m.position.set(x, floor + 0.065 + (this.iCrack % N_CRACK) * 0.001, z); k.m.rotation.y = Math.random() * 6; k.m.scale.setScalar(r); k.m.visible = true;
     const n = Math.min(26, Math.round(5 + r * 4));
     for (let i = 0; i < n; i++) {
       const b = this.rocks[this.iRock++ % N_ROCK], a = Math.random() * 6.283, d = Math.random() * r * 0.5;
-      b.p.set(x + Math.cos(a) * d, 0.1, z + Math.sin(a) * d);
+      b.floor = floor; b.p.set(x + Math.cos(a) * d, floor + 0.1, z + Math.sin(a) * d);
       b.v.set(Math.cos(a) * (1 + Math.random() * r * 1.1), 3 + Math.random() * (2.5 + r), Math.sin(a) * (1 + Math.random() * r * 1.1));
       b.t = 0; b.life = 1.3 + Math.random() * 0.9; b.s = (0.09 + Math.random() ** 2 * 0.3) * (0.6 + r * 0.14); b.spin = r1() * 14;
     }
@@ -144,7 +150,7 @@ export class Impact {
   cut(x: number, y: number, z: number, size: number, tilt: number, color: number) {
     const k = this.cuts[this.iCut++ % N_CUT];
     k.t = 0; k.life = 0.2; k.u.uK.value = 0; (k.u.uCol.value as THREE.Color).setHex(color);
-    k.m.position.set(x, y, z); k.m.scale.set(size, size * 0.16, 1); k.m.userData.tilt = tilt; k.m.visible = true;
+    k.m.position.set(x, y + this.ground(x, z), z); k.m.scale.set(size, size * 0.16, 1); k.m.userData.tilt = tilt; k.m.visible = true;
     k.m.lookAt(this.cam); k.m.rotateZ(tilt);
   }
 
@@ -156,7 +162,7 @@ export class Impact {
         if (b.t >= b.life) { this.sparkM.setMatrixAt(i, this.m.makeScale(0, 0, 0)); continue; }
         any = true; b.t += dt;
         b.v.y -= 15 * dt; b.v.multiplyScalar(Math.exp(-dt * 1.4)); b.p.addScaledVector(b.v, dt);
-        if (b.p.y < 0.04 && b.v.y < 0) { b.p.y = 0.04; b.v.y *= -0.4; b.v.x *= 0.65; b.v.z *= 0.65; }
+        if (b.p.y < b.floor + 0.04 && b.v.y < 0) { b.p.y = b.floor + 0.04; b.v.y *= -0.4; b.v.x *= 0.65; b.v.z *= 0.65; }
         const k = 1 - b.t / b.life, sp = b.v.length() || 1;
         this.y.copy(b.v).divideScalar(sp); this.z.copy(this.cam).sub(b.p); this.x.crossVectors(this.y, this.z).normalize(); this.z.crossVectors(this.x, this.y);
         this.m.makeBasis(this.x.multiplyScalar(b.s * (0.4 + k)), this.y.multiplyScalar(Math.min(0.9, 0.05 + sp * 0.055) * (0.3 + 0.7 * k)), this.z).setPosition(b.p);
@@ -170,7 +176,7 @@ export class Impact {
         const b = this.rocks[i];
         if (b.t >= b.life) { this.rockM.setMatrixAt(i, this.m.makeScale(0, 0, 0)); continue; }
         any = true; b.t += dt; b.v.y -= 20 * dt; b.p.addScaledVector(b.v, dt);
-        const rest = b.s * 0.3;
+        const rest = b.floor + b.s * 0.3;
         if (b.p.y < rest && b.v.y < 0) { b.p.y = rest; b.v.y *= -0.32; b.v.x *= 0.5; b.v.z *= 0.5; b.spin *= 0.4; if (Math.abs(b.v.y) < 0.6) b.v.y = 0; }
         const k = Math.min(1, (b.life - b.t) / 0.35), a = b.t * b.spin;
         this.rockM.setMatrixAt(i, this.m.compose(b.p, this.q.setFromEuler(this.e.set(a, i, a * 0.7)), this.s.setScalar(b.s * k)));

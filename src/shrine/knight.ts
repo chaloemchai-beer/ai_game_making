@@ -62,6 +62,8 @@ export class Knight {
   ultT = -1;
   /** Speed multiplier from gear. */
   swift = 1;
+  /** Ground level under her feet. */
+  gy = 0;
   private vx = 0; private vz = 0; private prevFace = Math.PI;
   private prevX = 0; private prevZ = 0;
   private head: THREE.Bone | null = null;
@@ -177,7 +179,7 @@ export class Knight {
   }
 
   /** Can she start gathering a sword wave right now? */
-  get canCharge() { return this.falling <= 0 && this.dashTime <= 0 && !this.blocking && this.airY <= 0 && this.slashCd <= 0; }
+  get canCharge() { return this.falling <= 0 && this.dashTime <= 0 && !this.blocking && this.airY <= 0 && this.slashCd <= 0.12; }
 
   /** The release cut that throws the sword wave (the first combo swing, without its damage). */
   waveCut() {
@@ -292,7 +294,7 @@ export class Knight {
       vx = this.rollX * ROLL_SPEED * k; vz = this.rollZ * ROLL_SPEED * k;
     } else if (this.moving) {
       const speed = (this.blocking ? WALK_SPEED * 0.45 : this.running ? RUN_SPEED : WALK_SPEED) * this.swift;
-      const slow = this.slashT > 0 ? 0.4 : this.charging > 0 ? 0.35 : 1;
+      const slow = this.slashT > 0 ? 0.4 : this.charging > 0 ? 0.72 : 1;
       vx = (dx / len) * speed * slow; vz = (dz / len) * speed * slow;
     }
     // Feet push off and brake over a few frames, so starts, stops and turns carry weight.
@@ -342,13 +344,13 @@ export class Knight {
       this.airY += this.vy * dt;
       if (this.airY <= 0) { this.airY = 0; this.vy = 0; this.landed = true; if (this.airSlashed) this.slam = true; this.airSlashed = false; this.airSlashT = 0; this.wpose?.land(this.slam ? 1 : 0.6); }
     } else if (this.dashTime <= 0) {
-      if (map.walkable(p.x, p.z)) this.lastSafe.set(p.x, 0, p.z);
+      if (map.walkable(p.x, p.z)) this.lastSafe.set(p.x, map.height?.(p.x, p.z) ?? 0, p.z);
       else this.falling = 0.7;
     }
 
     this.obj.rotation.y = this.facing;
     this.bob += dt * (this.moving ? 14 : 3);
-    if (this.falling <= 0) p.y = this.airY > 0 ? this.airY : this.moving && !this.model ? Math.abs(Math.sin(this.bob)) * 0.12 : 0;
+    if (this.falling <= 0) { this.gy += ((map.height?.(p.x, p.z) ?? 0) - this.gy) * Math.min(1, dt * 22); p.y = this.gy + (this.airY > 0 ? this.airY : this.moving && !this.model ? Math.abs(Math.sin(this.bob)) * 0.12 : 0); }
     if (this.mixer) {
       const busy = ['Slash', 'Slash2', 'Slash3', 'Parry', 'Roll', 'RollBack'].includes(this.cur) && this.acts[this.cur].isRunning();
       if (!busy && this.airY > 0) { if (this.cur !== 'Jump') this.play('Jump', 0.1); } else

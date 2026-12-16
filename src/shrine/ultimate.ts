@@ -38,7 +38,7 @@ export class Ultimate {
   private hooks: UltHooks | null = null;
   private camera: THREE.Camera | null = null;
   private ui = document.getElementById('ultCut')!;
-  private x = 0; private z = 0; private yaw = 0; private cap = 99;
+  private x = 0; private z = 0; private gy = 0; private yaw = 0; private cap = 99;
 
   constructor(scene: THREE.Scene) {
     const add = { transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide } as const;
@@ -160,7 +160,7 @@ export class Ultimate {
     this.t = 0; this.shot = -1; this.said = 0; this.blows = 0;
     this.x = k.pos.x; this.z = k.pos.z; this.yaw = k.facing; this.cap = ceiling;
     scene.add(this.root);
-    this.root.position.set(this.x, 0, this.z); this.root.rotation.y = 0;
+    this.gy = k.gy; this.root.position.set(this.x, this.gy, this.z); this.root.rotation.y = 0;
     this.spikes.rotation.y = this.yaw;
     const stage = (o: THREE.Object3D) => o.layers.enable(STAGE);
     k.obj.traverse(stage); this.root.traverse(stage); extras.forEach((o) => o.traverse(stage));
@@ -231,7 +231,7 @@ export class Ultimate {
     const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw), rx = -fz, rz = fx, P = this.camPos, L = this.camLook;
     const shot = t < ULT.vow ? 0 : t < ULT.leap ? 1 : t < ULT.hit ? 2 : 3;
     this.cut = shot !== this.shot; this.shot = shot;
-    const put = (v: THREE.Vector3, f: number, r: number, y: number) => v.set(this.x + fx * f + rx * r, y, this.z + fz * f + rz * r);
+    const put = (v: THREE.Vector3, f: number, r: number, y: number) => v.set(this.x + fx * f + rx * r, this.gy + y, this.z + fz * f + rz * r);
     if (shot === 0) { // slow push in on her face behind the raised blade
       const k = ease(t / ULT.vow);
       put(P, 2.5 - 1.15 * k, 0.75 - 0.35 * k, 1.35 + 0.15 * k); put(L, 0, 0.04, 1.28 + 0.14 * k); this.fov = 40 - 6 * k;

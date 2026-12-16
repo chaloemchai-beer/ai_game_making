@@ -11,6 +11,10 @@ const MOODS: Record<RegionId, Mood> = {
   river: { dead: 0x558a92, live: 0xa8ecec, near: 18, far: 95, sun: 0xfff0d0, power: 2.8, sky: 0xd8fbf6, air: 0x9ffcf0, drift: [0, 0.22, 0.2], size: 0.045 },
   rusted: { dead: 0x9c7257, live: 0xf0d4a8, near: 14, far: 85, sun: 0xffbe80, power: 3, sky: 0xffe2c4, air: 0xe8bc8a, drift: [0.9, 0.02, 0.25], size: 0.035 },
   mere: { dead: 0x7dbbd6, live: 0xb4e8ff, near: 26, far: 125, sun: 0xfff0d2, power: 2.7, sky: 0xc8e8fb, air: 0xcdf8ff, drift: [0.15, 0.3, 0.1], size: 0.05 },
+  frost: { dead: 0x8fa6bd, live: 0xcfe6f7, near: 20, far: 120, sun: 0xe6f0ff, power: 2.7, sky: 0xdceaff, air: 0xffffff, drift: [0.7, -1.1, 0.3], size: 0.05 },
+  weald: { dead: 0x77847f, live: 0xbdd6cf, near: 14, far: 105, sun: 0xe2ead6, power: 2.3, sky: 0xd6e4dc, air: 0xd8e8c8, drift: [0.2, 0.05, 0.2], size: 0.035 },
+  downs: { dead: 0xc2a36c, live: 0xffe2a8, near: 26, far: 135, sun: 0xffd590, power: 3.1, sky: 0xffeccb, air: 0xffe6a0, drift: [0.6, 0.12, 0.2], size: 0.035 },
+  march: { dead: 0xb08a6a, live: 0xf2d0a0, near: 22, far: 125, sun: 0xffc78a, power: 2.9, sky: 0xffe4c8, air: 0xe89a50, drift: [0.7, -0.35, 0.3], size: 0.05 },
   moss: { dead: 0x50705a, live: 0xa8d8a8, near: 8, far: 58, sun: 0xcdeabb, power: 1.9, sky: 0xd2eacb, air: 0xc8ff70, drift: [0.12, 0.08, 0.12], size: 0.07 },
 };
 
@@ -68,6 +72,12 @@ export class Atmosphere {
     scene.add(motes);
   }
 
+  shadows(on: boolean, size: number) {
+    const s = this.sun; if (!s) return;
+    s.castShadow = on;
+    if (s.shadow.mapSize.x !== size) { s.shadow.mapSize.set(size, size); s.shadow.map?.dispose(); s.shadow.map = null; }
+  }
+  get sunColor() { return this.sun!.color; }
   set region(id: RegionId) { this.to = MOODS[id]; }
 
   /** (x, z): where the shadow map should be centred. */

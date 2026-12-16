@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { fbm, noise2, RAVINE, FALL, DEAD_GROVE } from './map';
+import { NOISE_GLSL, useNoise } from './forest';
+import { OPEN, fbm, noise2, RAVINE, FALL, DEAD_GROVE } from './map';
 
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
 
@@ -73,13 +74,27 @@ export class Scenery {
     const fog = scene.fog as THREE.Fog;
     // Sky dome: horizon matches the fog, zenith deepens to blue as the world heals.
     this.sky = new THREE.ShaderMaterial({
-      uniforms: { uHorizon: { value: fog.color }, uZenith: { value: new THREE.Color() } },
+      uniforms: { uHorizon: { value: fog.color }, uZenith: { value: new THREE.Color() }, uSun: { value: new THREE.Color(0xffe0b0) }, uT: { value: 0 }, uK: { value: 0 }, uNoiseTex: { value: null } },
       vertexShader: 'varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-      fragmentShader: `uniform vec3 uHorizon; uniform vec3 uZenith; varying vec3 vP;
-        void main(){ float h = clamp(normalize(vP).y, 0.0, 1.0); gl_FragColor = vec4(mix(uHorizon, uZenith, pow(h, 0.6)), 1.0); }`,
+      fragmentShader: `uniform vec3 uHorizon, uZenith, uSun; uniform float uT, uK; varying vec3 vP; ${NOISE_GLSL}
+        float cl(vec2 p){ return dFbm(p) * 0.6 + dFbm(p * 2.7 + 3.1) * 0.28 + dNoise(p * 9.0) * 0.12; }
+        void main(){
+          vec3 d = normalize(vP), L = normalize(vec3(18.0, 34.0, 14.0)); float h = clamp(d.y, 0.0, 1.0), s = max(0.0, dot(d, L));
+          vec3 c = mix(uHorizon, uZenith, pow(h, 0.55));
+          c += uSun * (pow(s, 6.0) * 0.16 + pow(s, 48.0) * 0.35 + smoothstep(0.9988, 0.9994, s) * 6.0);
+          if (d.y > 0.015) { // two decks of cloud on a flat ceiling, lit from the sun's side
+            vec2 p = d.xz / (d.y + 0.12); float far = smoothstep(0.015, 0.16, d.y);
+            float a = cl(p * 1.15 + uT * vec2(0.006, 0.004)), b = cl((p + L.xz * 0.16) * 1.15 + uT * vec2(0.006, 0.004)), cover = mix(0.43, 0.5, uK);
+            float m = smoothstep(cover, cover + 0.2, a), lit = clamp(0.62 + (a - b) * 5.0, 0.0, 1.0);
+            vec3 cc = mix(mix(uHorizon, uZenith, 0.35) * 0.82, mix(uHorizon, vec3(1.0), 0.6) + uSun * 0.16, lit) + uSun * pow(s, 10.0) * 0.4;
+            c = mix(c, cc, m * far * 0.92);
+            float wisp = smoothstep(0.5, 0.85, dFbm(p * vec2(0.5, 2.2) + uT * 0.004 + 20.0)); c = mix(c, mix(uHorizon, vec3(1.0), 0.5), wisp * far * 0.28 * (1.0 - m));
+          }
+          gl_FragColor = vec4(c, 1.0); }`,
       side: THREE.BackSide, depthWrite: false, fog: false,
     });
-    const dome = new THREE.Mesh(new THREE.SphereGeometry(220, 24, 12), this.sky);
+    useNoise(this.sky);
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(400, 32, 16), this.sky);
     dome.renderOrder = -1;
     dome.frustumCulled = false;
     dome.onBeforeRender = (_r, _s, cam) => dome.position.copy(cam.position);
@@ -91,11 +106,11 @@ export class Scenery {
       const a = (i / A) * Math.PI * 2, ca = Math.cos(a), sa = Math.sin(a);
       const ridge = 0.35 + 0.65 * fbm(ca * 2.2 + 7, sa * 2.2 + 3);
       for (let j = 0; j < R; j++) {
-        const t = j / (R - 1), r = 115 + t * 35;
+        const t = j / (R - 1), r = 185 + t * 60;
         const lump = Math.sin(t * Math.PI) * (0.75 + 0.5 * noise2(a * 9, t * 3));
-        const h = -2 + lump * ridge * 30 * (0.65 + 0.35 * noise2(a * 23, t * 5)); // stays inside the play camera's view
+        const h = -2 + lump * ridge * 62 * (0.65 + 0.35 * noise2(a * 23, t * 5)); // stays inside the play camera's view
         pos.push(ca * r, h, sa * r);
-        const snow = THREE.MathUtils.smoothstep(h, 17, 22), rock = THREE.MathUtils.smoothstep(h, 5, 12);
+        const snow = THREE.MathUtils.smoothstep(h, 30, 42), rock = THREE.MathUtils.smoothstep(h, 5, 12);
         const g = 0.6 + 0.4 * noise2(a * 30, h * 0.2);
         col.push(THREE.MathUtils.lerp(THREE.MathUtils.lerp(0.03, 0.12, rock), 0.85, snow) * g,
           THREE.MathUtils.lerp(THREE.MathUtils.lerp(0.07, 0.12, rock), 0.88, snow) * g,
@@ -120,20 +135,20 @@ export class Scenery {
     scene.add(mountains);
 
     // Far forest floor and low-poly treetops between the play forest and the mountains.
-    const ground = new THREE.Mesh(new THREE.RingGeometry(58, 145, 48, 1).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ color: 0x0c1a08 }));
+    const ground = new THREE.Mesh(new THREE.RingGeometry(OPEN + 26, 260, 48, 1).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ color: 0x0c1a08 }));
     ground.position.y = -0.8;
     scene.add(ground);
     const N = 650, cones = new THREE.InstancedMesh(new THREE.ConeGeometry(2.4, 9, 6).translate(0, 4.2, 0), new THREE.MeshLambertMaterial(), N);
     const m = new THREE.Matrix4(), p = new THREE.Vector3(), q = new THREE.Quaternion(), s = new THREE.Vector3(), c = new THREE.Color();
     for (let i = 0; i < N; i++) {
-      const a = Math.random() * Math.PI * 2, r = rand(72, 112), k = rand(0.45, 0.85);
+      const a = Math.random() * Math.PI * 2, r = rand(148, 190), k = rand(0.45, 0.85);
       cones.setMatrixAt(i, m.compose(p.set(Math.cos(a) * r, -1, Math.sin(a) * r), q, s.set(k, k * rand(0.8, 1.3), k)));
       cones.setColorAt(i, c.setRGB(rand(0.02, 0.05), rand(0.07, 0.13), rand(0.02, 0.04)));
     }
     scene.add(cones);
 
     const puff = puffTexture();
-    this.clouds = cards(28, (i) => { const a = (i / 28) * Math.PI * 2 + rand(-0.1, 0.1), r = rand(85, 125); return [Math.cos(a) * r, rand(14, 30), Math.sin(a) * r, rand(30, 48), rand(8, 13)]; }, puff, new THREE.Color(0xffffff));
+    this.clouds = cards(28, (i) => { const a = (i / 28) * Math.PI * 2 + rand(-0.1, 0.1), r = rand(150, 210); return [Math.cos(a) * r, rand(14, 30), Math.sin(a) * r, rand(30, 48), rand(8, 13)]; }, puff, new THREE.Color(0xffffff));
     this.mist = cards(26, () => { const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * DEAD_GROVE.r; return [DEAD_GROVE.x + Math.cos(a) * r, rand(0.6, 2.2), DEAD_GROVE.z + Math.sin(a) * r, rand(8, 13), rand(3, 4.5)]; }, puff, new THREE.Color(0x6f9e9a));
     this.spray = cards(14, () => [RAVINE.cx + rand(-2.2, 2.2), rand(-3, 0.5), FALL.z + rand(0.3, 2.5), rand(2.5, 4.5), rand(2, 3.5)], puff, new THREE.Color(0xe8f6ff));
     scene.add(this.clouds.mesh, this.mist.mesh, this.spray.mesh);
@@ -174,10 +189,11 @@ export class Scenery {
     scene.add(sheet);
   }
 
-  update(t: number, k: number, westK: number, horizon: THREE.Color) {
+  update(t: number, k: number, westK: number, horizon: THREE.Color, sun: THREE.Color) {
+    this.sky.uniforms.uT.value = t; this.sky.uniforms.uK.value = k; this.sky.uniforms.uSun.value.copy(sun);
     this.deadSky.copy(horizon).multiplyScalar(0.55);
     this.sky.uniforms.uZenith.value.copy(this.deadSky).lerp(this.liveSky, k);
-    this.clouds.u.uTime.value = t; this.clouds.u.uAlpha.value = THREE.MathUtils.smoothstep(k, 0.25, 0.85) * 0.9;
+    this.clouds.u.uTime.value = t; this.clouds.u.uAlpha.value = 0; this.clouds.mesh.visible = false; // the sky shader draws the clouds now
     this.mist.u.uTime.value = t; this.mist.u.uAlpha.value = 0.3 * (1 - THREE.MathUtils.smoothstep(westK, 0.2, 0.8));
     this.spray.u.uTime.value = t * 3; this.spray.u.uAlpha.value = 0.15 + 0.2 * k;
     this.haze.value = THREE.MathUtils.lerp(1, 0.42, THREE.MathUtils.smoothstep(k, 0.2, 0.9));

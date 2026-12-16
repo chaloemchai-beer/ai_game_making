@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
-import type { ShrineMap } from './map';
+import type { Ground } from './map';
 import type { Knight } from './knight';
 import type { Hazards } from './hazards';
 import { slide } from './collide';
@@ -51,7 +51,7 @@ export abstract class Boss {
   protected mats: THREE.MeshStandardMaterial[] = [];
   protected t = 0; protected st = 0; protected flash = 0; protected rest = 0;
   private walk = 0; private home = new THREE.Vector2(); private cur: Move | null = null; private last = '';
-  protected kx = 0; protected kz = 0; protected hit: HitFn = () => {}; protected map!: ShrineMap;
+  protected kx = 0; protected kz = 0; protected hit: HitFn = () => {}; protected map!: Ground;
 
   constructor(scene: THREE.Scene, protected haz: Hazards) { scene.add(this.obj); this.obj.visible = false; }
 
@@ -129,9 +129,11 @@ export abstract class Boss {
     this.cur.start();
   }
 
-  update(dt: number, knight: Knight, map: ShrineMap, hit: HitFn) {
+  update(dt: number, knight: Knight, map: Ground, hit: HitFn) {
     if (this.state === 'dead') return;
     this.t += dt; this.st += dt; this.flash = Math.max(0, this.flash - dt);
+    const all = map;
+    map = (map.arena ?? map) as Ground;
     this.map = map; this.hit = hit;
     const p = this.pos, kp = knight.pos, dx = kp.x - p.x, dz = kp.z - p.z, d = Math.hypot(dx, dz) || 1, R = this.rig;
     this.kx = kp.x; this.kz = kp.z;
@@ -179,7 +181,7 @@ export abstract class Boss {
     R?.update(dt, rate);
     this.look(dt);
     if (this.alive) map.polluteCircle(p.x, p.z, 1.4, dt * 0.45);
-    if (this.alive && d < this.radius + 0.35) { const k = (this.radius + 0.35 - d) / d; slide(map, kp, dx * k * 0.5, dz * k * 0.5); } // solid to walk into
+    if (this.alive && d < this.radius + 0.35) { const k = (this.radius + 0.35 - d) / d; slide(all, kp, dx * k * 0.5, dz * k * 0.5); } // solid to walk into
   }
 
   /** The introduction: same body, driven by the cutscene clock. */

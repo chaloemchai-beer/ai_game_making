@@ -98,7 +98,11 @@ export class Sparkles {
     scene.add(this.points);
   }
 
+  /** Ground height, where it isn't flat. */
+  ground: ((x: number, z: number) => number) | null = null;
+
   emit(x: number, z: number, count = 1, spread = 0.5, up = 2.5, y = 0.2) {
+    if (this.ground && y === 0.2) y += this.ground(x, z);
     for (let i = 0; i < count; i++) this.spawn(x + (Math.random() - 0.5) * spread, y, z + (Math.random() - 0.5) * spread,
       (Math.random() - 0.5) * 1.2, up * (0.6 + Math.random() * 0.8), (Math.random() - 0.5) * 1.2, 0.6 + Math.random() * 0.6);
   }
@@ -231,18 +235,19 @@ export class Effects {
   }
 
   /** Moves the effects into another scene (a zone such as the cave). */
-  setScene(scene: THREE.Scene) { scene.add(this.root); }
+  setScene(scene: THREE.Scene, ground?: (x: number, z: number) => number) { scene.add(this.root); this.impact.ground = ground ?? (() => 0); }
 
   ring(x: number, z: number, r: number, color: number, dur = 0.4) {
     const g = this.rings[this.ringNext];
     this.ringNext = (this.ringNext + 1) % this.rings.length;
-    g.mesh.position.set(x, 0.18, z);
+    const gy = this.impact.ground(x, z);
+    g.mesh.position.set(x, gy + 0.18, z);
     g.u.uColor.value.setHex(color);
     g.t = 0; g.dur = dur; g.r = r; g.mesh.visible = true;
     if (r >= 4) { // big moments also get a rising light pillar
       const p = this.pillars[this.pillarNext];
       this.pillarNext = (this.pillarNext + 1) % this.pillars.length;
-      p.mesh.position.set(x, 0, z);
+      p.mesh.position.set(x, gy, z);
       p.u.uColor.value.setHex(color);
       p.t = 0; p.dur = dur * 1.6; p.r = Math.min(3, r * 0.3); p.mesh.visible = true;
     }
@@ -255,6 +260,7 @@ export class Effects {
     if (big) this.impact.billow(x, z, 5, 0.8, 0x9a8c7c, 0.8, 0.35);
     const f = this.flares[this.flareNext];
     this.flareNext = (this.flareNext + 1) % this.flares.length;
+    y += this.impact.ground(x, z);
     f.s.position.set(x, y, z);
     f.m.color.setHex(color);
     f.t = 0; f.size = big ? 2.6 : 1.6; f.rot = Math.random() * Math.PI; f.s.visible = true;

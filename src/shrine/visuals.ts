@@ -8,10 +8,11 @@ import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { TILE, pathAmount, type ShrineMap } from './map';
 import { Forest, NOISE_GLSL, useNoise } from './forest';
 import { Scenery } from './scenery';
+import { WildGrass } from './wildgrass';
 import { Landmarks } from './landmarks';
 import { Atmosphere } from './mood';
 
-const CLUMPS_PER_TILE = 3;
+const CLUMPS_PER_TILE = 5;
 const BLADES = 6;
 
 /** One grass clump: a few tapered blades. aH = 0 at the root, 1 at the tip. */
@@ -20,7 +21,7 @@ function clumpGeometry() {
   for (let i = 0; i < BLADES; i++) {
     const a = (i / BLADES) * Math.PI + Math.random() * 0.5;
     const r = Math.random() * 0.22, ox = Math.cos(a * 2.3) * r, oz = Math.sin(a * 2.3) * r;
-    const w = 0.05 + Math.random() * 0.03, ht = 0.35 + Math.random() * 0.3;
+    const w = 0.026 + Math.random() * 0.016, ht = 0.32 + Math.random() * 0.26;
     const cx = Math.cos(a) * w, cz = Math.sin(a) * w, lean = (Math.random() - 0.5) * 0.15;
     pos.push(ox - cx, 0, oz - cz, ox + cx, 0, oz + cz, ox + lean, ht, oz + lean);
     h.push(0, 0, 1);
@@ -220,10 +221,13 @@ export class Visuals {
   private grass: Grass;
   private forest: Forest;
   private ambience: Ambience;
+  readonly wild: WildGrass;
   private scenery: Scenery;
   private landmarks: Landmarks;
   readonly air: Atmosphere;
   private composer: EffectComposer;
+  private target: THREE.WebGLRenderTarget;
+  private bloom!: UnrealBloomPass;
   private renderPass: RenderPass;
   private grade: ShaderPass;
   private shown = 0;
@@ -231,6 +235,7 @@ export class Visuals {
   private warmup = 4;
   private fast = 0;
   /** Highest pixel ratio we allow: device ratio, at most 2, and no more than ~2.4 MP rendered (≈1080p x1.15). */
+  private auto = true; private view = 1;
   private cap = Visuals.ratioCap();
   private ratio = this.cap;
 
@@ -257,8 +262,22 @@ export class Visuals {
     return rt.texture;
   }
 
+  /** Pixels rendered at most, and resolution scale, from the quality setting. */
+  private static budget = 2.4e6; private static scale = 1;
   private static ratioCap() {
-    return Math.max(0.6, Math.min(devicePixelRatio, 2, Math.sqrt(2.4e6 / Math.max(1, innerWidth * innerHeight))));
+    return Math.max(0.6, Math.min(devicePixelRatio, 2, Math.sqrt(Visuals.budget / Math.max(1, innerWidth * innerHeight)))) * Visuals.scale;
+  }
+
+  /** Applies a graphics preset. `auto` lets the resolution drop when frames run slow. */
+  setQuality(q: { level: 0 | 1 | 2; scale: number; auto: boolean; bloom: boolean; grass: number; shadows: boolean }) {
+    Visuals.budget = [1.3e6, 2.4e6, 4.2e6][q.level]; Visuals.scale = q.scale;
+    this.auto = q.auto; this.view = [0.62, 1, 1.25][q.level];
+    const samples = [0, 2, 4][q.level];
+    if (this.target.samples !== samples) { for (const t of [this.composer.renderTarget1, this.composer.renderTarget2]) { t.samples = samples; t.dispose(); } this.target.samples = samples; }
+    this.bloom.enabled = q.bloom;
+    this.wild.density = q.grass;
+    this.air.shadows(q.shadows, [1024, 2048, 3072][q.level]);
+    this.cap = Visuals.ratioCap(); this.applyRatio(this.cap);
   }
 
   constructor(private renderer: THREE.WebGLRenderer, private scene: THREE.Scene, private camera: THREE.PerspectiveCamera, map: ShrineMap) {
@@ -269,18 +288,20 @@ export class Visuals {
     SKY_ENV.tex = Visuals.skyEnv(renderer);
     this.forest = new Forest(scene, map);
     this.grass = new Grass(scene, map);
+    this.wild = new WildGrass(scene, this.forest.time, this.forest.global);
     this.ambience = new Ambience(scene);
     this.scenery = new Scenery(scene);
     this.landmarks = new Landmarks(scene);
     this.air = new Atmosphere(scene);
-    this.composer = new EffectComposer(renderer);
+    this.target = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 }); // smooth edges: the post chain bypasses the canvas's own antialiasing
+    this.composer = new EffectComposer(renderer, this.target);
     this.renderPass = new RenderPass(scene, camera);
     this.composer.addPass(this.renderPass);
     // Bloom is a soft glow, so it runs at half the render size (about a quarter of the cost).
-    const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth / 2, innerHeight / 2), 0.55, 0.5, 0.82);
+    const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth / 2, innerHeight / 2), 0.34, 0.62, 0.98);
     const bloomSize = bloom.setSize.bind(bloom);
     bloom.setSize = (w: number, h: number) => bloomSize(Math.max(1, Math.round(w / 2)), Math.max(1, Math.round(h / 2)));
-    this.composer.addPass(bloom);
+    this.composer.addPass(bloom); this.bloom = bloom;
     this.composer.addPass(new OutputPass());
     this.grade = new ShaderPass(GradeShader);
     this.composer.addPass(this.grade);
@@ -313,11 +334,12 @@ export class Visuals {
     const fog = this.scene.fog as THREE.Fog;
     fog.color.copy(this.scene.background as THREE.Color);
     fog.near = THREE.MathUtils.lerp(this.air.near, this.air.near + 30, k);
-    fog.far = THREE.MathUtils.lerp(this.air.far, this.air.far + 50, k);
+    fog.far = THREE.MathUtils.lerp(this.air.far, this.air.far + 50, k) * this.view;
     this.grade.uniforms.uRestore.value = k;
     this.grass.update(t);
-    this.forest.update(t, k);
-    this.scenery.update(t, k, this.forest.westK, this.air.dead);
+    this.forest.update(t, k, x, z, (fog.far + 12) * Math.min(1, this.view));
+    this.wild.update(x, z);
+    this.scenery.update(t, k, this.forest.westK, this.air.dead, this.air.sunColor);
     this.landmarks.update(t);
     this.ambience.update(t, k, this.camera);
   }
@@ -325,10 +347,10 @@ export class Visuals {
   /** Drops the render resolution quickly when frames run slow, and raises it again slowly when there is headroom. */
   private adaptResolution(dt: number) {
     const k = this.grade.uniforms.uKick; k.value = k.value < 0.004 ? 0 : k.value * Math.exp(-dt * 9);
-    if ((this.warmup -= dt) > 0 || dt > 0.25) return; // ignore tab switches and load hitches
+    if ((this.warmup -= dt) > 0 || dt > 0.25 || !this.auto) return; // ignore tab switches and load hitches
     this.slow = dt > 1 / 50 ? this.slow + dt : Math.max(0, this.slow - dt);
     this.fast = dt < 1 / 70 ? this.fast + dt : 0;
-    if (this.slow > 0.8 && this.ratio > 0.6) { this.slow = 0; this.fast = 0; this.applyRatio(Math.max(0.6, this.ratio - 0.15)); }
+    if (this.slow > 0.8 && this.ratio > 0.6 * Visuals.scale) { this.slow = 0; this.fast = 0; this.applyRatio(Math.max(0.6 * Visuals.scale, this.ratio - 0.15)); }
     else if (this.fast > 6 && this.ratio < this.cap) { this.fast = 0; this.applyRatio(Math.min(this.cap, this.ratio + 0.1)); }
   }
 

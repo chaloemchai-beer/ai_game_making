@@ -12,7 +12,7 @@ export function createScene(parent: HTMLElement) {
   scene.background = new THREE.Color();
   scene.fog = new THREE.Fog(0x000000, 45, 100);
 
-  const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.1, 250);
+  const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.1, 480);
   camera.position.set(0, 26, 36);
 
   scene.add(new THREE.HemisphereLight(0xe6f6ff, 0x4a3b2a, 1.3));

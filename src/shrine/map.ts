@@ -81,8 +81,34 @@ export const PROPS: { x: number; z: number; r: number }[] = [
   // Mirrormere: the Heart's basin, the rotunda's columns, the gate and the bells' posts.
   { x: 39.5, z: 35, r: 2.7 }, ...Array.from({ length: 8 }, (_, i) => { const a = (i / 8) * Math.PI * 2 + Math.PI / 8; return { x: 39.5 + Math.cos(a) * 5.2, z: 35 + Math.sin(a) * 5.2, r: 0.75 }; }),
   { x: 32.3, z: 16.2, r: 0.8 }, { x: 37.3, z: 16.2, r: 0.8 }, { x: 23.7, z: 38, r: 0.9 }, { x: 52.9, z: 31, r: 0.9 }, { x: 41, z: 51, r: 0.9 },
+  // Far landmarks and cliffs met off the trails.
+  { x: -9, z: 31, r: 1.7 }, { x: -31.5, z: -18.5, r: 2.7 }, { x: -42, z: -8, r: 4.6 }, { x: 4.6, z: 33.6, r: 4.4 }, { x: -15, z: -33, r: 2.2 }, { x: -11.5, z: -40, r: 1.6 }, { x: -18, z: -26, r: 1.4 }, { x: 7.5, z: -40.5, r: 1.9 },
+  { x: 41, z: 8, r: 1.3 }, { x: 41, z: -8, r: 1.3 }, { x: -43.5, z: 25, r: 4.9 }, { x: -26, z: -27.5, r: 2.6 },
   { x: SPOTS.west.x, z: SPOTS.west.z, r: 1 }, { x: SPOTS.north.x, z: SPOTS.north.z, r: 1 }, { x: SPOTS.east.x, z: SPOTS.east.z, r: 1 },
 ];
+/** The playable country is a square this far each way from the Ancient Tree; mountains close it off. */
+export const OPEN = 96;
+/** Blight camps: [x, z, slimes, spitters]. */
+export const CAMPS: [number, number, number, number][] = [
+  [-66, 30, 4, 1], [-72, -44, 4, 2], [-14, -62, 4, 1], [-58, -80, 3, 2], [-6, 74, 4, 1], [-62, 74, 5, 1], [50, -30, 4, 2], [80, -72, 4, 2], [82, 2, 5, 2],
+];
+/** Chests: [x, z, shards, has a tonic, guarding camp or -1]. */
+export const CHESTS: [number, number, number, number, number][] = [
+  [-66, 35.5, 6, 1, 0], [-72, -49.5, 8, 0, 1], [-14, -67.5, 6, 1, 2], [-58, -85.5, 8, 0, 3], [-6, 79.5, 6, 1, 4], [-62, 79.5, 8, 1, 5], [50, -35.5, 8, 1, 6], [80, -77.5, 10, 0, 7], [82, 7.5, 10, 1, 8],
+  [-78, -9.5, 4, 1, -1], [-40, 82, 4, 0, -1], [61, -47, 4, 1, -1], [-28, -70, 4, 0, -1], [-88, 88, 6, 1, -1], [88, -90, 6, 1, -1], [-90, -90, 6, 0, -1], [-50, 52, 3, 0, -1], [40, -12, 3, 1, -1],
+];
+/** Tree trunks and boulders, binned for quick lookup. Filled by the forest. */
+const BIN = 4, bins = new Map<number, number[]>();
+const binKey = (x: number, z: number) => Math.floor(x / BIN) * 4096 + Math.floor(z / BIN);
+export function addTrunk(x: number, z: number, r: number) { const k = binKey(x, z), b = bins.get(k); if (b) b.push(x, z, r); else bins.set(k, [x, z, r]); }
+function trunkDist(x: number, z: number) {
+  let d = 4;
+  for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
+    const b = bins.get(binKey(x + i * BIN, z + j * BIN));
+    if (b) for (let k = 0; k < b.length; k += 3) d = Math.min(d, Math.hypot(x - b[k], z - b[k + 1]) - b[k + 2]);
+  }
+  return d;
+}
 /** Body radius already counted into the box colliders below. */
 const BODY = 0.35;
 const boxDist = (u: number, v: number, hu: number, hv: number) => {
@@ -132,10 +158,27 @@ export function arenaDist(x: number, z: number) {
   return d;
 }
 
-/** Signed distance to the walkable area (negative inside). */
+const exact = (s: Shape, x: number, z: number) => {
+  if (s.k === 'c') return Math.hypot(x - s.x, z - s.z) - s.r;
+  const a = Math.max(s.x0 - x, x - s.x1), b = Math.max(s.z0 - z, z - s.z1);
+  return a > 0 && b > 0 ? Math.hypot(a, b) : Math.max(a, b);
+};
+/** Shapes that can be nearest anywhere in an 8 m cell, worked out once per cell. */
+const CELL8 = 8, nearShapes = new Map<number, Shape[]>();
+function shapesNear(x: number, z: number) {
+  const i = Math.floor(x / CELL8), j = Math.floor(z / CELL8), k = i * 4096 + j;
+  let l = nearShapes.get(k);
+  if (!l) {
+    const cx = (i + 0.5) * CELL8, cz = (j + 0.5) * CELL8, ds = SHAPES.map((s) => exact(s, cx, cz)), m = Math.min(...ds) + CELL8 * 1.42 + 1.7;
+    l = SHAPES.filter((_, n) => ds[n] <= m);
+    nearShapes.set(k, l);
+  }
+  return l;
+}
+/** Signed distance to the trails and clearings (negative inside). */
 export function shapeDist(x: number, z: number) {
   let d = Infinity;
-  for (const s of SHAPES) {
+  for (const s of shapesNear(x, z)) {
     if (s.k === 'c') d = Math.min(d, Math.hypot(x - s.x, z - s.z) - s.r);
     else {
       const dx = Math.max(s.x0 - x, 0, x - s.x1), dz = Math.max(s.z0 - z, 0, z - s.z1);
@@ -151,7 +194,7 @@ const SHOULDER = 1.2;
 function softDist(x: number, z: number) {
   const K = 1.6;
   let d = 1e3;
-  for (const s of SHAPES) {
+  for (const s of shapesNear(x, z)) {
     const e = s.k === 'c' ? Math.hypot(x - s.x, z - s.z) - s.r
       : boxDist(x - (s.x0 + s.x1) / 2, z - (s.z0 + s.z1) / 2, (s.x1 - s.x0) / 2, (s.z1 - s.z0) / 2);
     const h = Math.max(0, K - Math.abs(d - e)) / K;
@@ -159,8 +202,17 @@ function softDist(x: number, z: number) {
   }
   return d;
 }
-/** Signed distance to where actors may stand (negative = open): trails with a shoulder, minus ravine and solid objects. */
+/** Signed distance to where actors may stand: the whole country, less the gorge, the lake, the falls' cliffs and anything solid. */
 export function walkDist(x: number, z: number, bridge: boolean) {
+  const dx = Math.abs(x - RAVINE.cx), ld = lakeDist(x, z);
+  let d = Math.max(Math.abs(x) - OPEN, Math.abs(z) - OPEN, RAVINE.half - dx, Math.min(8.2 - dx, FALL.z + 1.6 - z), 0.3 - ld);
+  if (ld < 12) { const a = Math.atan2(z - LAKE.z, x - LAKE.x); if ((a < -1.6 ? a + 6.2832 : a) > -1.1 && a > -1.1 || a < -3.0) d = Math.max(d, 10.5 - ld); }
+  d = Math.min(d, shapeDist(x, z));
+  if (bridge) d = Math.min(d, boxDist(x - (GAP.x0 + GAP.x1) / 2, z - (GAP.z0 + GAP.z1) / 2, (GAP.x1 - GAP.x0) / 2 + 0.5, (GAP.z1 - GAP.z0) / 2));
+  return Math.max(d, -solidDist(x, z), -trunkDist(x, z));
+}
+/** The trails and clearings only (level ground): guardians keep to these. */
+export function trailDist(x: number, z: number, bridge: boolean) {
   const dx = Math.abs(x - RAVINE.cx);
   // No shoulder under the waterfall cliff.
   const k = Math.min(1, Math.max(0, (z - FALL.z - 1.5) / 3, dx - 7.5), Math.max(0, lakeDist(x, z) / 2));
@@ -194,13 +246,21 @@ export const FALL = { z: -24, top: 7.5, upperWater: 6.9 };
 /** View corridor north of the north arena: no trees, so the far mountains open up behind the beacon. */
 export const inVista = (x: number, z: number) => z < -35 && Math.abs(x + 2) < 4 + (-35 - z) * 0.75;
 
+const levels = new Map<number, number>();
+function campLevel(x: number, z: number) {
+  const k = x * 1000 + z;
+  let v = levels.get(k);
+  if (v === undefined) { levels.set(k, 3); v = 2.5 + (fbm(x * 0.021 + 7, z * 0.021) - 0.42) * 13 + sstep(-46, -84, z) * 6; levels.set(k, v); }
+  return v;
+}
 export function groundHeight(x: number, z: number) {
   const raw = shapeDist(x, z);
   if (raw <= 0) return 0;
-  const d = Math.max(0, raw - SHOULDER - 0.1); // the shoulder is level, hills start past it
+  const far = sstep(10, 42, raw), edge = sstep(OPEN - 8, OPEN + 14, Math.max(Math.abs(x), Math.abs(z)));
+  const d = Math.max(0, raw - SHOULDER - 0.1), north = sstep(-46, -84, z); // the shoulder is level, hills start past it
   const dx = Math.abs(x - RAVINE.cx);
   const plateau = sstep(FALL.z + 0.5, FALL.z - 1.5, z) * sstep(7.5, 3.5, dx) * FALL.top;
-  let h = Math.max(plateau, sstep(0, 12, d) * 3.5 + (fbm(x * 0.09, z * 0.09) - 0.5) * 3 * sstep(0, 6, d));
+  let h = Math.max(plateau, sstep(0, 12, d) * 3.5 + (fbm(x * 0.09, z * 0.09) - 0.5) * 3 * sstep(0, 6, d) + far * ((fbm(x * 0.021 + 7, z * 0.021) - 0.42) * (15 + north * 16) + north * 5) + edge * (20 + fbm(x * 0.05, z * 0.05) * 18));
   // The vista corridor sinks to a low meadow so the view runs out to the mountains.
   const vw = 4 + Math.max(0, -35 - z) * 0.75;
   const vista = sstep(-33, -38, z) * sstep(vw + 4, vw - 1, Math.abs(x + 2)) * sstep(0, 3, d);
@@ -208,6 +268,7 @@ export function groundHeight(x: number, z: number) {
   // The old town sits on a flat terrace (its blocks stay level; hills rise again past its edge).
   const tx = Math.max(-42 - x, 0, x + (z > 30 ? 1 : 10)), tz = Math.max(11 - z, 0, z - 58.5);
   h *= 1 - sstep(5, 0.5, Math.hypot(tx, tz)) * 0.94;
+  for (const [cx, cz] of CAMPS) { const c = Math.hypot(x - cx, z - cz); if (c < 16) h += (campLevel(cx, cz) - h) * sstep(16, 9, c); } // camps sit on levelled ground
   // Mirrormere's bed drops away from the causeways; its shore is level.
   const ld = lakeDist(x, z);
   if (ld < 5) h += (-0.12 - 2.6 * sstep(0.05, 0.9, raw) * sstep(0.6, -1.2, ld) - h) * sstep(5, 1, ld);
@@ -325,6 +386,10 @@ export interface Ground {
   dist(x: number, z: number): number;
   /** Open drops a roll may carry the knight into (the ravine). */
   canFall?(x: number, z: number): boolean;
+  /** Height of the ground (0 where a zone is flat). */
+  height?(x: number, z: number): number;
+  /** Where large guardians may go, if narrower than `dist`. */
+  arena?: Ground;
   polluteCircle(x: number, z: number, r: number, amount: number): void;
 }
 
@@ -399,6 +464,8 @@ export class ShrineMap implements Ground {
 
   dist(x: number, z: number) { return walkDist(x, z, this.bridgeOpen); }
   walkable(x: number, z: number) { return this.dist(x, z) < 0; }
+  height(x: number, z: number) { return groundHeight(x, z); }
+  readonly arena: Ground = { dist: (x, z) => trailDist(x, z, this.bridgeOpen), walkable: (x, z) => trailDist(x, z, this.bridgeOpen) < 0, polluteCircle: (x, z, r, a) => this.polluteCircle(x, z, r, a) };
   canFall(x: number, z: number) { return (inRavine(x, z) || inLake(x, z)) && !this.walkable(x, z); }
 
   openBridge() { this.bridgeOpen = true; this.bridge.visible = true; }
