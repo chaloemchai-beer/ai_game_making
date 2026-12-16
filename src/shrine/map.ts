@@ -83,6 +83,8 @@ const SHAPES: Shape[] = [
   rect(-14, 23.3, -5, 26.7), rect(-38, 21, -12.5, 29), rect(-28.5, 12.6, -23.5, 41),
   // South: plaza, old highway east to a road back up to the start clearing.
   rect(-34, 46, -5, 50), rect(-7, 29, -3, 50),
+  // Northwest: an overgrown trail from the west beacon up to the ruined Mossbrook gate.
+  rect(-27.6, -24, -24.4, -9.5), circle(-26, -22.4, 3.2),
 ];
 /** Distance from an arena's rim (negative inside). Clutter stays out past `pad`. */
 export function arenaDist(x: number, z: number) {

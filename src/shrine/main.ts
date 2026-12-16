@@ -524,7 +524,7 @@ function prompt(): string {
   const mem = ruins.nearMemory(p.x, p.z);
   if (mem) return `Press E to pick up the ${mem.name}`;
   if (nearMouth()) return 'Press E to enter Rootbound Hollow';
-  if (nearGate()) return 'Press E to enter Mossbrook Village';
+  if (nearGate()) return 'Press E to enter the ruins of Mossbrook';
   for (const b of shrine.beacons) {
     if (b.awake || Math.hypot(p.x - b.x, p.z - b.z) > 5) continue;
     return blockers(b) ?? 'Press E to awaken the beacon';
@@ -630,7 +630,8 @@ function placeKnight(x: number, z: number, facing: number) {
 
 /** Where Wren reappears in the overworld when leaving a zone: a step in front of its door, facing away. */
 function exitSpot(id: string) {
-  const d = id === 'village' ? VILLAGE_GATE : CAVE_MOUTH, hz = id === 'village' ? 0 : 25;
+  if (id === 'village') return { x: VILLAGE_GATE.x, z: VILLAGE_GATE.z + 2.4, facing: 0 }; // back down the trail
+  const d = CAVE_MOUTH, hz = 25;
   const dx = -d.x, dz = hz - d.z, l = Math.hypot(dx, dz);
   return { x: d.x + (dx / l) * 2.4, z: d.z + (dz / l) * 2.4, facing: Math.atan2(dx, dz) };
 }
