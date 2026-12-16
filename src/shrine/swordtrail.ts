@@ -6,23 +6,30 @@ const N = 40;
 const vert = /* glsl */ `
 attribute float aFade;
 attribute float aEdge;
+attribute float aTail;
 varying float vFade;
 varying float vEdge;
+varying float vTail;
 void main() {
-  vFade = aFade; vEdge = aEdge;
+  vFade = aFade; vEdge = aEdge; vTail = aTail;
   gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
 }`;
 const frag = /* glsl */ `
 uniform vec3 uCore;
 uniform vec3 uGlow;
 uniform float uPeak;
+uniform vec3 uTailCol;
 varying float vFade;
 varying float vEdge;
+varying float vTail;
 void main() {
-  // Bright at the blade edge, soft toward the hilt; fades along the trail.
+  // White-hot cutting edge over a colored body that shifts toward gold down the tail, with fine speed streaks.
   float e = smoothstep(0.0, 1.0, vEdge);
-  vec3 c = mix(uGlow, uCore, e * e);
-  gl_FragColor = vec4(c, uPeak * vFade * (0.15 + 0.85 * e));
+  float edge = pow(e, 10.0);
+  float streak = 0.72 + 0.28 * pow(abs(sin(vEdge * 23.0 + vTail * 9.0)), 3.0);
+  vec3 body = mix(uGlow, uTailCol, smoothstep(0.25, 1.0, vTail));
+  vec3 c = mix(body, uCore, e * e * 0.7) + vec3(1.0) * edge * 0.9;
+  gl_FragColor = vec4(c, uPeak * vFade * (0.12 + 0.88 * e) * streak + edge * vFade * 0.4);
 }`;
 
 /**
@@ -34,6 +41,7 @@ export class SwordTrail {
   readonly mesh: THREE.Mesh;
   private pos = new Float32Array(N * 2 * 3);
   private fade = new Float32Array(N * 2);
+  private tail = new Float32Array(N * 2);
   private base: THREE.Vector3[] = [];
   private tip: THREE.Vector3[] = [];
   private age = new Float32Array(N);
@@ -54,11 +62,12 @@ export class SwordTrail {
     this.geo.setAttribute('position', new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage));
     this.geo.setAttribute('aFade', new THREE.BufferAttribute(this.fade, 1).setUsage(THREE.DynamicDrawUsage));
     this.geo.setAttribute('aEdge', new THREE.BufferAttribute(edge, 1));
+    this.geo.setAttribute('aTail', new THREE.BufferAttribute(this.tail, 1).setUsage(THREE.DynamicDrawUsage));
     this.geo.setDrawRange(0, 0);
     this.mat = new THREE.ShaderMaterial({
       vertexShader: vert, fragmentShader: frag, transparent: true, depthWrite: false,
       side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
-      uniforms: { uCore: { value: new THREE.Color(0xf4ffe0) }, uGlow: { value: new THREE.Color(0x7ee06a) }, uPeak: { value: 0.9 } },
+      uniforms: { uCore: { value: new THREE.Color(0xf4ffe0) }, uGlow: { value: new THREE.Color(0x7ee06a) }, uTailCol: { value: new THREE.Color(0xffc860) }, uPeak: { value: 0.9 } },
     });
     this.mesh = new THREE.Mesh(this.geo, this.mat);
     this.mesh.frustumCulled = false;
@@ -94,9 +103,11 @@ export class SwordTrail {
       this.pos[o + 3] = t.x; this.pos[o + 4] = t.y; this.pos[o + 5] = t.z;
       const f = Math.max(0, 1 - this.age[i] / this.life), tail = 1 - i / (this.n - 1);
       this.fade[i * 2] = this.fade[i * 2 + 1] = f * f * (0.35 + 0.65 * tail);
+      this.tail[i * 2] = this.tail[i * 2 + 1] = 1 - tail;
     }
     (this.geo.attributes.position as THREE.BufferAttribute).needsUpdate = true;
     (this.geo.attributes.aFade as THREE.BufferAttribute).needsUpdate = true;
+    (this.geo.attributes.aTail as THREE.BufferAttribute).needsUpdate = true;
     this.geo.setDrawRange(0, (this.n - 1) * 6);
   }
 

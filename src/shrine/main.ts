@@ -49,7 +49,7 @@ const shrine = new Shrine(scene);
 const life = new Life(scene);
 const fx = new Effects(scene);
 const sparkles = new Sparkles(scene, 0xb6ff6a);
-const puffs = new Sparkles(scene, 0x8a5aa8, 300, 0.45);
+const puffs = new Sparkles(scene, 0x4a3458, 300, 0.45, 'smoke');
 const sfx = new Sfx();
 const wave = new SwordWave(scene);
 const waveTip = new THREE.Vector3();
@@ -296,7 +296,7 @@ function doStrike(step: number) {
   map.restoreFan(p.x, p.z, f, range, half);
   if (strike(p.x, p.z, f, range, half, fin, false)) buds.charge(fin ? 0.22 : 0.12);
   const cut = shrine.slashVines(p.x, p.z, f, range, half);
-  if (cut) { sfx.hit(); puffs.emit(p.x + knight.dirX * 2, p.z + knight.dirZ * 2, 12, 1, 2); if (!shrine.vines.length) banner('The vines are gone!'); }
+  if (cut) { sfx.hit(); fx.hit(p.x + knight.dirX * 2, 0.8, p.z + knight.dirZ * 2, 0xd8b0ff, fin); puffs.emit(p.x + knight.dirX * 2, p.z + knight.dirZ * 2, 12, 1, 2); if (!shrine.vines.length) banner('The vines are gone!'); }
 }
 
 /** One blade (or bud) strike from x, z toward f against the overworld bosses and enemies. True if it hurt anything. */
@@ -308,7 +308,7 @@ function strike(x: number, z: number, f: number, range: number, half: number, fi
     if (!bud) sfx.hit();
     const hp = husk.pos;
     if (hh === 'armor') ui.number(hp.x, 2.6, hp.z, 'Deflected', 'note');
-    else ui.number(hp.x, 2.8, hp.z, dmgText(fin, bud), fin ? 'crit' : '');
+    else { ui.number(hp.x, 2.8, hp.z, dmgText(fin, bud), fin ? 'crit' : ''); fx.hit(hp.x, 1.6, hp.z, fin ? 0xffd36a : 0xfff1b0, fin); }
     if (hh === 'armor') {
       fx.ring(hp.x, hp.z, 1.4, 0xffb070, 0.25);
       if (!armorHint && !bud) { armorHint = true; banner('Thorns deflect your blade! Strike its back.'); }
@@ -330,6 +330,7 @@ function strike(x: number, z: number, f: number, range: number, half: number, fi
     if (!bud) sfx.hit();
     const hp = heart.pos;
     ui.number(hp.x, 3.6, hp.z, bh === 'armor' ? 'Shrugged off' : dmgText(fin, bud), bh === 'armor' ? 'note' : fin ? 'crit' : '');
+    if (bh !== 'armor') fx.hit(hp.x, 2.2, hp.z, fin ? 0xffd36a : 0xfff1b0, fin);
     if (bh === 'armor') fx.ring(hp.x, hp.z, 1.8, 0xc060ff, 0.25);
     else puffs.emit(hp.x, hp.z, 8, 1, 2.5);
     if (bh === 'kill') {
@@ -347,6 +348,7 @@ function strike(x: number, z: number, f: number, range: number, half: number, fi
     any = true;
     if (!bud) sfx.hit();
     puffs.emit(n.x, n.z, 6, 0.8, 2);
+    fx.hit(n.x, 1.2, n.z, fin ? 0xffd36a : 0xfff1b0, fin);
     ui.number(n.x, 2.2, n.z, dmgText(fin, bud), fin ? 'crit' : '');
     if (n.hp <= 0) {
       sfx.chain(2); shake = Math.max(shake, 0.45);
@@ -373,7 +375,7 @@ function slashNumbers(list: Enemies, fin: boolean, run: () => Enemy[], bud = fal
   hitAny = false;
   for (const [e, hp0] of before) {
     const lost = hp0 - (killed.includes(e) ? 0 : e.hp);
-    if (lost > 0) { hitAny = true; ui.number(e.obj.position.x, 1.4 + e.radius, e.obj.position.z, bud ? dmgText(false, true) : `${dmgRoll(fin) * Math.min(lost, 2)}`, fin ? 'crit' : bud ? 'bud' : ''); }
+    if (lost > 0) { hitAny = true; fx.hit(e.obj.position.x, 0.6 + e.radius * 0.8, e.obj.position.z, bud ? 0xb6ff8a : fin ? 0xffd36a : 0xfff1b0, fin || killed.includes(e)); ui.number(e.obj.position.x, 1.4 + e.radius, e.obj.position.z, bud ? dmgText(false, true) : `${dmgRoll(fin) * Math.min(lost, 2)}`, fin ? 'crit' : bud ? 'bud' : ''); }
   }
   return killed;
 }
@@ -637,7 +639,7 @@ function enterZone(z: Zone) {
   cave = z;
   z.scene.add(knight.obj, swordTrail.mesh);
   placeKnight(z.spawn.x, z.spawn.z, z.spawn.facing);
-  visuals.setScene(z.scene);
+  visuals.setScene(z.scene); fx.setScene(z.scene);
   $('hud').classList.add('zone');
   $('objective').textContent = z.objective();
   banner(z.title);
@@ -652,7 +654,7 @@ function leaveZone() {
   cave.dispose();
   cave = null;
   talk(null);
-  visuals.setScene(null);
+  visuals.setScene(null); fx.setScene(scene);
   $('hud').classList.remove('zone');
   const e = exitSpot(id);
   placeKnight(e.x, e.z, e.facing);
@@ -890,4 +892,4 @@ renderer.setAnimationLoop(() => {
 });
 
 // Dev-only handles for play-testing from the console.
-if (import.meta.env.DEV) Object.assign(window, { knight, map, enemies, shrine, renderer, scene, visuals, husk, heart, buds, doSlash, swordTrail, wave, releaseWave, tickWave, cam, ui, bossBar, ruins, merge, startIntro: () => startIntro(), zones: { enterCave, enterVillage, leaveZone, interact, get cave() { return cave; } } });
+if (import.meta.env.DEV) Object.assign(window, { knight, map, enemies, shrine, renderer, scene, visuals, husk, heart, buds, doSlash, swordTrail, wave, releaseWave, tickWave, cam, ui, bossBar, ruins, merge, fx, sparkles, puffs, startIntro: () => startIntro(), zones: { enterCave, enterVillage, leaveZone, interact, get cave() { return cave; } } });
