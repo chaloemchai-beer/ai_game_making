@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { Impact } from './impact';
+import { BladeFx } from './bladefx';
 
 /*
  * Anime-fantasy effects, all pooled and built once (no per-frame allocation):
@@ -197,6 +198,8 @@ export class Effects {
   private root = new THREE.Group();
   /** Sparks, stone, dust, cracks and cut lines. */
   readonly impact = new Impact();
+  /** Cut-air crescents, thrown light and shards. */
+  readonly blade = new BladeFx();
   private rings: Fx[] = [];
   private pillars: Fx[] = [];
   private flares: { s: THREE.Sprite; m: THREE.SpriteMaterial; t: number; size: number; rot: number }[] = [];
@@ -205,7 +208,7 @@ export class Effects {
 
   constructor(scene: THREE.Scene) {
     scene.add(this.root);
-    this.root.add(this.impact.root);
+    this.root.add(this.impact.root, this.blade.root);
     const ringGeo = new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2);
     const pillarGeo = new THREE.CylinderGeometry(1, 1, 1, 32, 1, true).translate(0, 0.5, 0);
     const mk = (geo: THREE.BufferGeometry, frag: string, list: Fx[], count: number, side: THREE.Side) => {
@@ -256,6 +259,7 @@ export class Effects {
   hit(x: number, y: number, z: number, color = 0xfff1b0, big = false, dx = 0, dz = 0) {
     this.impact.spray(x, y, z, dx, dz, big ? 34 : 16, big ? 13 : 9, 0xff9a3a);
     this.impact.cut(x, y, z, big ? 5.2 : 3.4, (Math.random() - 0.5) * 1.6 + (big ? 1.2 : 0.4), color);
+    this.blade.glow(x, this.impact.ground(x, z), z, big ? 3.4 : 2, big ? 0xa8702a : 0x6a5a30, big ? 0.4 : 0.26);
     if (big) this.impact.billow(x, z, 5, 0.8, 0x9a8c7c, 0.8, 0.35);
     const f = this.flares[this.flareNext];
     this.flareNext = (this.flareNext + 1) % this.flares.length;
@@ -294,10 +298,11 @@ export class Effects {
     }
     this.sparks.update(dt);
     this.impact.update(dt);
+    this.blade.update(dt);
   }
 
   clear() {
-    this.impact.clear();
+    this.impact.clear(); this.blade.clear();
     for (const g of [...this.rings, ...this.pillars]) g.mesh.visible = false;
     for (const f of this.flares) f.s.visible = false;
     this.sparks.clear();

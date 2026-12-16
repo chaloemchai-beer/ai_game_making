@@ -201,22 +201,36 @@ class Ambience {
 
 /** Grade + vignette: desaturated violet while blighted, warm and rich once restored. */
 const GradeShader = {
-  uniforms: { tDiffuse: { value: null }, uRestore: { value: 0 }, uKick: { value: 0 } },
+  uniforms: { tDiffuse: { value: null }, uRestore: { value: 0 }, uKick: { value: 0 }, uShock: { value: new THREE.Vector4(0.5, 0.5, 0, 0) }, uAsp: { value: 1.6 }, uInk: { value: 0 }, uSeed: { value: 0 }, uHurt: { value: 0 } },
   vertexShader: `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-  fragmentShader: `uniform sampler2D tDiffuse; uniform float uRestore, uKick; varying vec2 vUv;
+  fragmentShader: `uniform sampler2D tDiffuse; uniform float uRestore, uKick, uAsp, uInk, uSeed, uHurt; uniform vec4 uShock; varying vec2 vUv;
+    float h1(float n) { return fract(sin(n * 91.345 + uSeed) * 47453.5453); }
     void main() {
       vec3 c;
+      vec2 uv = vUv;
+      if (uShock.w > 0.002) { // a pressure wave bends the picture as it passes
+        vec2 d = (vUv - uShock.xy) * vec2(uAsp, 1.0); float l = length(d), w = (l - uShock.z) / (0.05 + uShock.z * 0.12);
+        uv -= d / max(l, 0.001) * w * exp(-w * w) * uShock.w * 0.075 / vec2(uAsp, 1.0);
+      }
       if (uKick > 0.004) { // radial smear and colour split, strongest at the rim
-        vec2 o = (vUv - 0.5) * uKick * 0.07; c = vec3(0.0);
-        for (int i = 0; i < 6; i++) { float k = float(i) / 5.0; c.r += texture2D(tDiffuse, vUv - o * (k + 0.16)).r; c.g += texture2D(tDiffuse, vUv - o * k).g; c.b += texture2D(tDiffuse, vUv - o * (k - 0.16)).b; }
+        vec2 o = (uv - 0.5) * uKick * 0.07; c = vec3(0.0);
+        for (int i = 0; i < 6; i++) { float k = float(i) / 5.0; c.r += texture2D(tDiffuse, uv - o * (k + 0.16)).r; c.g += texture2D(tDiffuse, uv - o * k).g; c.b += texture2D(tDiffuse, uv - o * (k - 0.16)).b; }
         c /= 6.0;
-      } else c = texture2D(tDiffuse, vUv).rgb;
+      } else c = texture2D(tDiffuse, uv).rgb;
       float l = dot(c, vec3(0.299, 0.587, 0.114));
       vec3 blight = mix(vec3(l), c, 0.92) * vec3(1.02, 0.97, 1.04);
       vec3 warm = mix(vec3(l), c, 1.15) * vec3(1.04, 1.01, 0.94);
       c = mix(blight, warm, uRestore);
       float d = distance(vUv, vec2(0.5));
       c *= mix(1.0, smoothstep(0.9, 0.3, d), mix(0.38, 0.3, uRestore));
+      c = mix(c, vec3(0.42, 0.02, 0.03), uHurt * smoothstep(0.32, 0.85, d) * 0.75);
+      if (uInk != 0.0) { // impact frame: two tones and radial ink strokes
+        vec2 q = (vUv - uShock.xy) * vec2(uAsp, 1.0); float a = atan(q.y, q.x) * 34.0, r = length(q), id = floor(a), f = abs(fract(a) - 0.5);
+        float stroke = step(0.45, h1(id)) * smoothstep(0.5, 0.2, f + (1.0 - smoothstep(0.18 + 0.4 * h1(id + 7.0), 1.0, r)) * 0.5);
+        float tone = smoothstep(0.2, 0.27, l + (h1(floor(vUv.y * 260.0)) - 0.5) * 0.03), v = max(tone, stroke);
+        if (uInk < 0.0) v = 1.0 - v;
+        c = mix(vec3(0.015, 0.03, 0.028), vec3(0.95, 1.0, 0.9), v);
+      }
       gl_FragColor = vec4(c, 1.0);
     }`,
 };
@@ -319,6 +333,27 @@ export class Visuals {
 
   /** Punches the lens (0..1); it settles in about a quarter second. */
   kick(k: number) { const u = this.grade.uniforms.uKick; u.value = Math.max(u.value, k); }
+  private shockT = -1; private shockK = 0; private inkT = -1; private pt = new THREE.Vector3(); private lensAt = performance.now();
+  /** Sends a ripple through the picture from a point in the world. */
+  shock(x: number, y: number, z: number, k = 1) {
+    if (!this.strobe && k > 0.6) k = 0.6;
+    const p = this.pt.set(x, y, z).project(this.camera), u = this.grade.uniforms.uShock.value as THREE.Vector4, behind = p.z > 1;
+    u.x = behind ? 0.5 : THREE.MathUtils.clamp(p.x * 0.5 + 0.5, -0.2, 1.2); u.y = behind ? 0.5 : THREE.MathUtils.clamp(p.y * 0.5 + 0.5, -0.2, 1.2);
+    this.shockT = 0; this.shockK = k;
+  }
+  /** Flashing ink frames on the heaviest blows; off when screen shake is turned down. */
+  strobe = true;
+  /** A few frames of stark ink, centred on the last shock. */
+  ink() { if (this.strobe) { this.inkT = 0; this.grade.uniforms.uSeed.value = Math.random() * 10; } }
+  hurt() { this.grade.uniforms.uHurt.value = 1; }
+  /** Runs on real time, so a frozen moment still ripples. */
+  private lens() {
+    const now = performance.now(), dt = Math.min(0.05, (now - this.lensAt) / 1000), u = this.grade.uniforms, s = u.uShock.value as THREE.Vector4;
+    this.lensAt = now; u.uAsp.value = innerWidth / innerHeight;
+    if (this.shockT >= 0) { this.shockT += dt; const k = this.shockT / 0.6; s.z = 0.02 + 1.25 * (1 - (1 - Math.min(1, k)) ** 2); s.w = this.shockK * Math.max(0, 1 - k); if (k >= 1) { this.shockT = -1; s.w = 0; } }
+    if (this.inkT >= 0) { this.inkT += dt; u.uInk.value = this.inkT < 0.05 ? 1 : this.inkT < 0.1 ? -1 : 0; if (this.inkT >= 0.1) this.inkT = -1; }
+    u.uHurt.value = u.uHurt.value < 0.01 ? 0 : u.uHurt.value * Math.exp(-dt * 3.2);
+  }
 
   /** Render another scene (a zone such as the cave), or null for the shrine world. */
   setScene(s: THREE.Scene | null) { this.renderPass.scene = s ?? this.scene; }
@@ -329,6 +364,9 @@ export class Visuals {
     this.grade.uniforms.uRestore.value = grade;
   }
 
+  /** Above 1, the haze draws back (wide shots). */
+  vista = 1;
+
   /** (x, z): the player, whom the sun's shadow map follows. */
   update(dt: number, t: number, restore: number, x: number, z: number) {
     this.adaptResolution(dt);
@@ -338,8 +376,8 @@ export class Visuals {
     (this.scene.background as THREE.Color).copy(this.air.dead).lerp(this.air.live, k);
     const fog = this.scene.fog as THREE.Fog;
     fog.color.copy(this.scene.background as THREE.Color);
-    fog.near = THREE.MathUtils.lerp(this.air.near, this.air.near + 30, k);
-    fog.far = THREE.MathUtils.lerp(this.air.far, this.air.far + 50, k) * this.view;
+    fog.near = THREE.MathUtils.lerp(this.air.near, this.air.near + 30, k) * (this.vista > 1 ? 1.5 : 1);
+    fog.far = THREE.MathUtils.lerp(this.air.far, this.air.far + 50, k) * this.view * this.vista;
     this.grade.uniforms.uRestore.value = k;
     this.grass.update(t, x / S, z / S, (Math.min(fog.far, 78) * this.view) / S);
     this.forest.update(t, k, x, z, (fog.far + 12) * Math.min(1, this.view));
@@ -351,6 +389,7 @@ export class Visuals {
 
   /** Drops the render resolution quickly when frames run slow, and raises it again slowly when there is headroom. */
   private adaptResolution(dt: number) {
+    this.lens();
     const k = this.grade.uniforms.uKick; k.value = k.value < 0.004 ? 0 : k.value * Math.exp(-dt * 9);
     if ((this.warmup -= dt) > 0 || dt > 0.25 || !this.auto) return; // ignore tab switches and load hitches
     this.slow = dt > 1 / 50 ? this.slow + dt : Math.max(0, this.slow - dt);

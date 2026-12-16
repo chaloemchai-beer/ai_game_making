@@ -8,4 +8,6 @@ export const COMBAT = {
   stepDrive: 2.6, finisherDrive: 4,
   /** How long the action hangs when a blow lands. */
   hitStop: 0.045, heavyStop: 0.09, parryStop: 0.1,
+  /** A guardian's death plays at `killSlow` speed for `killSlowTime` real seconds. */
+  killSlow: 0.24, killSlowTime: 1.1,
 };

@@ -103,13 +103,16 @@ input[type=range]::-moz-range-track { height: 2px; background: linear-gradient(9
 #end dl { display: grid; grid-template-columns: auto auto; gap: 8px 34px; margin: 0 0 34px; font-size: 17px; text-align: left; } #end dt { color: var(--ash); } #end dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
 
 /* ---- cutscenes ---- */
-#ultCut, #bossCut { position: fixed; inset: 0; z-index: 30; pointer-events: none; overflow: hidden; visibility: hidden; } #ultCut.on, #bossCut.on { visibility: visible; }
-#ultCut::before, #ultCut::after, #bossCut::before, #bossCut::after { content: ''; position: absolute; left: 0; right: 0; height: 10vh; background: #050606; } #ultCut::before, #bossCut::before { top: 0; } #ultCut::after, #bossCut::after { bottom: 0; }
-#ultCut span, #bossCut span { position: absolute; right: 28px; bottom: calc(5vh - 9px); z-index: 1; font-size: 14px; color: var(--ash); }
+#ultCut, #bossCut, #cineCut { position: fixed; inset: 0; z-index: 30; pointer-events: none; overflow: hidden; visibility: hidden; } #ultCut.on, #bossCut.on, #cineCut.on { visibility: visible; }
+#ultCut::before, #ultCut::after, #bossCut::before, #bossCut::after, #cineCut::before, #cineCut::after { content: ''; position: absolute; left: 0; right: 0; height: 10vh; background: #050606; } #ultCut::before, #bossCut::before, #cineCut::before { top: 0; } #ultCut::after, #bossCut::after, #cineCut::after { bottom: 0; }
+#ultCut span, #bossCut span, #cineCut span { position: absolute; right: 28px; bottom: calc(5vh - 9px); z-index: 1; font-size: 14px; color: var(--ash); }
 #ultCut p { position: absolute; left: 7vw; bottom: 15vh; margin: 0; font: 400 clamp(34px, 5.4vw, 80px)/1.15 var(--serif); color: #fff; text-shadow: 0 1px 24px rgba(0,20,12,.9); opacity: 0; transition: opacity .25s; } #ultCut.name p { opacity: 1; }
 #ultFlash { position: fixed; inset: 0; z-index: 29; pointer-events: none; background: #f3f6e8; opacity: 0; } #ultFlash.go { animation: ultFlash .5s ease-out; } @keyframes ultFlash { 0% { opacity: .85; } 14% { opacity: .5; } 100% { opacity: 0; } }
 #bossCut p { position: absolute; left: 0; right: 0; bottom: 14vh; margin: 0; text-align: center; opacity: 0; transition: opacity .3s; text-shadow: 0 1px 22px #000; } #bossCut.name p { opacity: 1; }
 #bossCut b { display: block; font: 400 clamp(40px, 6.6vw, 96px)/1.15 var(--serif); color: #fff; } #bossCut small { font-size: 20px; color: #d9d4c5; }
+
+#cineCut p { position: absolute; left: 0; right: 0; bottom: 13vh; margin: 0 auto; width: min(900px, 86vw); text-align: center; font: 400 clamp(21px, 2.2vw, 34px)/1.5 var(--serif); color: #fff; text-shadow: 0 1px 16px rgba(0,0,0,.9), 0 0 3px rgba(0,0,0,.7); opacity: 0; filter: blur(5px); transform: translateY(6px); transition: opacity .7s, filter .7s, transform .9s; } #cineCut p.on { opacity: 1; filter: none; transform: none; }
+#cineCut.on::before, #bossCut.on::before { animation: barT .5s cubic-bezier(.2,.8,.2,1); } #cineCut.on::after, #bossCut.on::after { animation: barB .5s cubic-bezier(.2,.8,.2,1); } @keyframes barT { from { transform: translateY(-100%); } } @keyframes barB { from { transform: translateY(100%); } }
 
 /* ---- trade ---- */
 #shop { position: fixed; z-index: 35; right: 4vw; top: 50%; transform: translateY(-50%); width: min(470px, 94vw); max-height: 94vh; overflow: auto; background: rgba(13,17,19,.95); border-top: 1px solid var(--rule); }

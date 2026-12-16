@@ -53,6 +53,10 @@ const D: Record<string, [string, string]> = {
   'No Blight here. Trade shards with Oren, or drink from the old well to heal': ['The Blight passed this place by', 'มลทินไม่ได้ย่างกรายเข้ามาที่นี่'],
   'Search the ruins for what the villagers left (#/#)': ['What the villagers left behind #/#', 'สิ่งที่ชาวบ้านทิ้งไว้ #/#'], 'Nothing left here but roots. Head back out': ['Nothing left here but roots', 'ไม่เหลืออะไรนอกจากรากไม้'],
   'The hollow is quiet. Return to the shrine.': ['The hollow is quiet', 'โพรงเงียบสงัดแล้ว'], 'Find the Heart Seed deep in the hollow': ['Find the Heart Seed', 'ตามหาเมล็ดหัวใจ'],
+  // scenes
+  'The Verdant Reach, three hundred years on.': ['The Verdant Reach, three hundred years on.', 'แดนเวอร์แดนต์ สามร้อยปีให้หลัง'], 'Three dark beacons. One seed.': ['Three dark beacons. One seed.', 'ประภาคารมืดสามแห่ง กับเมล็ดพันธุ์หนึ่งเมล็ด'],
+  'In the grey wood, something green.': ['In the grey wood, something green.', 'กลางป่าสีเทา มีสีเขียวผลิขึ้นมา'], 'The heights remember the light.': ['The heights remember the light.', 'ยอดผายังจำแสงนั้นได้'], 'The river runs toward it.': ['The river runs toward it.', 'สายน้ำไหลเข้าหาแสง'],
+  'The water remembers.': ['The water remembers.', 'สายน้ำยังจำได้'], 'The Blight lets go.': ['The Blight lets go.', 'มลทินคลายมือ'], 'And the Reach draws breath.': ['And the Reach draws breath.', 'แล้วแผ่นดินก็หายใจอีกครั้ง'],
   // announcements
   'Awaken the # Ancient Beacons': ['Light the three beacons', 'จุดประภาคารทั้งสาม'], 'Beacon awakened #/#': ['Beacon lit  #/#', 'จุดประภาคารแล้ว  #/#'],
   'The barrier falls... the Blight Core awakens!': ['The Blight Core wakes', 'แก่นมลทินตื่นขึ้น'], 'The Ancient Tree awakens!': ['The Ancient Tree wakes', 'ต้นไม้โบราณตื่นขึ้น'],

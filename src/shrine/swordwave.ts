@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { INKED } from '../game/bladefx';
 
 /**
  * F, Crescent Wave. Tap: one crescent leaves at once. Hold (0.7 s to full): three larger ones in a fan. Either way
@@ -60,7 +61,7 @@ export class SwordWave {
     for (let i = 0; i < 6; i++) {
       const u = { uT: { value: 0 }, uA: { value: 1 }, uP: { value: 0 } };
       const mat = new THREE.ShaderMaterial({
-        uniforms: u, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+        uniforms: u, ...INKED,
         vertexShader: 'varying vec3 vL; void main(){ vL = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
         // A white cutting edge; behind it, pressure torn into filaments that stream off the back.
         fragmentShader: `uniform float uT, uA, uP; varying vec3 vL; ${NOISE}
@@ -68,8 +69,8 @@ export class SwordWave {
             float ends = pow(max(0.0, 1.0 - a * a), 0.8), edgeAt = 0.93 - a * a * 0.12;
             float q = n(vec2(a * 9.0, k * 2.6 + uT * 5.0)) * 0.6 + n(vec2(a * 26.0, k * 5.0 + uT * 9.0)) * 0.4;
             float edge = smoothstep(0.07, 0.0, abs(k - edgeAt)), body = smoothstep(0.0, edgeAt, k) * step(k, edgeAt) * smoothstep(0.28, 0.75, q + k * 0.35);
-            vec3 col = mix(vec3(0.16, 0.62, 0.2), vec3(0.85, 0.62, 0.2), uP * 0.65);
-            gl_FragColor = vec4((col * body * 0.42 + (col * 0.5 + 0.4) * edge * 0.7) * ends * uA, 1.0); }`,
+            vec3 col = mix(vec3(0.06, 0.5, 0.16), vec3(0.85, 0.4, 0.06), uP * 0.75);
+            gl_FragColor = vec4(col * body * 0.5 + (col * 0.7 + 0.25) * edge, body * 0.55 + edge * 0.5) * ends * uA; }`,
       });
       const mesh = new THREE.Mesh(geo, mat), ghost = new THREE.Mesh(geo, mat);
       for (const m of [mesh, ghost]) { m.visible = false; m.frustumCulled = false; m.renderOrder = 6; scene.add(m); }

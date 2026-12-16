@@ -468,14 +468,13 @@ export class ShrineMap implements Ground {
     buildVineGate(scene, 0, 15);
     // Bridge planks (hidden below until raised).
     this.bridge = new THREE.Group();
-    const plank = new THREE.MeshStandardMaterial({ color: 0xa07a4e, flatShading: true });
+    const plank = new THREE.MeshStandardMaterial({ color: 0x5f4a36, roughness: 0.95, flatShading: true });
     for (let x = GAP.x0; x < GAP.x1; x += 0.6) {
       const b = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.25, 3.8), plank);
       b.position.set(x + 0.3, -0.12, 0);
       b.castShadow = b.receiveShadow = true;
       this.bridge.add(b);
     }
-    this.bridge.position.y = -12;
     this.bridge.visible = false;
     scene.add(this.bridge);
   }
@@ -495,7 +494,8 @@ export class ShrineMap implements Ground {
   readonly arena: Ground = { dist: (x, z) => trailDist(x / S, z / S, this.bridgeOpen) * S, walkable: (x, z) => trailDist(x / S, z / S, this.bridgeOpen) < 0, polluteCircle: (x, z, r, a) => this.polluteCircle(x, z, r, a) };
   canFall(x: number, z: number) { return (inRavine(x / S, z / S) || inLake(x / S, z / S)) && !this.walkable(x, z); }
 
-  openBridge() { this.bridgeOpen = true; this.bridge.visible = true; }
+  private bridgeT = 0;
+  openBridge() { this.bridgeOpen = true; this.bridge.visible = true; this.bridgeT = 0; }
 
   private paint(i: number) {
     const t = this.tiles[i];
@@ -580,7 +580,10 @@ export class ShrineMap implements Ground {
     if (dirty && this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
     this.sprouts.update(dt);
 
-    if (this.bridge.visible && this.bridge.position.y < 0) this.bridge.position.y = Math.min(0, this.bridge.position.y + dt * 10);
+    if (this.bridge.visible && this.bridgeT < 3) { // plank by plank, out of the water and into place
+      this.bridgeT += dt;
+      this.bridge.children.forEach((b, i) => { const k = Math.min(1, Math.max(0, (this.bridgeT - i * 0.12) / 0.75)), e = 1 - (1 - k) ** 3; b.position.y = -0.12 - 5 * (1 - e) + Math.sin(k * Math.PI) * 0.5; b.rotation.set((1 - e) * 1.4, 0, (1 - e) * (i % 2 ? 0.9 : -0.9)); });
+    }
   }
 
   reset() {
@@ -590,6 +593,5 @@ export class ShrineMap implements Ground {
     this.restoreCircle(SPOTS.start.x * S, SPOTS.start.z * S, 6.6 * S);
     this.bridgeOpen = false;
     this.bridge.visible = false;
-    this.bridge.position.y = -12;
   }
 }

@@ -76,9 +76,12 @@ export class Hazards {
     const ring = new THREE.CylinderGeometry(1, 1.04, 1, 64, 1, true).translate(0, 0.5, 0);
     for (let i = 0; i < 3; i++) {
       const mat = new THREE.ShaderMaterial({
-        transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, uniforms: { uA: { value: 0 } },
+        transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, uniforms: { uA: { value: 0 }, uT: { value: 0 } },
         vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-        fragmentShader: 'uniform float uA; varying vec2 vUv; void main(){ float f = pow(1.0 - vUv.y, 1.6) * (0.7 + 0.3 * sin(vUv.x * 190.0)); gl_FragColor = vec4(vec3(0.75, 0.16, 1.0) * f + vec3(0.6, 0.3, 0.5) * pow(1.0 - vUv.y, 8.0), f * uA); }',
+        fragmentShader: `uniform float uA, uT; varying vec2 vUv; float h(vec2 p){ p.x = mod(p.x, 64.0); p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+          float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
+          void main(){ float q = n(vec2(vUv.x * 64.0, vUv.y * 2.4 - uT * 3.4)) * 0.65 + n(vec2(vUv.x * 192.0, vUv.y * 5.0 - uT * 6.0)) * 0.35, f = smoothstep(0.0, 0.45, 1.05 - vUv.y * 1.25 - q * 0.85);
+            vec3 c = mix(vec3(0.22, 0.02, 0.42), vec3(0.95, 0.45, 1.0), smoothstep(0.35, 1.0, f) * (1.0 - vUv.y)) + vec3(1.0, 0.8, 1.0) * pow(1.0 - vUv.y, 14.0); gl_FragColor = vec4(c * f, f * uA); }`,
       });
       const mesh = new THREE.Mesh(ring, mat); mesh.visible = false; scene.add(mesh);
       this.waves.push({ x: 0, z: 0, r: -1, max: 1, done: true, hit: () => {}, mesh });
@@ -169,8 +172,8 @@ export class Hazards {
       const k = w.r / w.max;
       w.mesh.visible = k < 1;
       if (k >= 1) { w.r = -1; continue; }
-      w.mesh.position.set(w.x, 0.02, w.z); w.mesh.scale.set(w.r, 0.9 * (1 - k * 0.5), w.r);
-      (w.mesh.material as THREE.ShaderMaterial).uniforms.uA.value = 1 - k * k;
+      w.mesh.position.set(w.x, 0.02, w.z); w.mesh.scale.set(w.r, 1.25 * (1 - k * 0.45), w.r);
+      (w.mesh.material as THREE.ShaderMaterial).uniforms.uA.value = 1 - k * k; (w.mesh.material as THREE.ShaderMaterial).uniforms.uT.value += dt;
       if (kp && !w.done && !knight!.airborne && Math.abs(Math.hypot(kp.x - w.x, kp.z - w.z) - w.r) < 0.6) { w.done = true; w.hit(w.x, w.z); }
     }
     if (this.spOn) {
