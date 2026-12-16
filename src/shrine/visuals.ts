@@ -125,13 +125,16 @@ class Ambience {
 
   constructor(scene: THREE.Scene) {
     const c = document.createElement('canvas');
-    c.width = 4; c.height = 64;
+    c.width = 64; c.height = 64;
     const g = c.getContext('2d')!;
     const grad = g.createLinearGradient(0, 0, 0, 64);
     grad.addColorStop(0, 'rgba(255,240,190,1)');
     grad.addColorStop(1, 'rgba(255,240,190,0)');
     g.fillStyle = grad;
-    g.fillRect(0, 0, 4, 64);
+    g.fillRect(0, 0, 64, 64);
+    const side = g.createLinearGradient(0, 0, 64, 0); // soft sides, so a shaft has no edge
+    side.addColorStop(0, 'rgba(0,0,0,0)'); side.addColorStop(0.5, 'rgba(0,0,0,1)'); side.addColorStop(1, 'rgba(0,0,0,0)');
+    g.globalCompositeOperation = 'destination-in'; g.fillStyle = side; g.fillRect(0, 0, 64, 64);
     this.rayMat = new THREE.MeshBasicMaterial({
       map: new THREE.CanvasTexture(c), transparent: true, opacity: 0, depthWrite: false,
       blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false,
@@ -182,7 +185,7 @@ class Ambience {
 
   update(t: number, restore: number, camera: THREE.Camera) {
     const k = THREE.MathUtils.smoothstep(restore, 0.15, 0.8);
-    this.rayMat.opacity = k * 0.13;
+    this.rayMat.opacity = k * 0.1;
     for (const r of this.rays) {
       r.visible = k > 0.01;
       r.rotation.y = Math.atan2(camera.position.x - r.position.x, camera.position.z - r.position.z);

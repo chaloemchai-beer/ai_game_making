@@ -1,5 +1,18 @@
 import '../style.css';
+import '@fontsource/trirong/latin-400.css';
+import '@fontsource/trirong/thai-400.css';
+import '@fontsource/trirong/latin-400-italic.css';
+import '@fontsource/sarabun/latin-400.css';
+import '@fontsource/sarabun/thai-400.css';
+import '@fontsource/sarabun/latin-500.css';
+import '@fontsource/sarabun/thai-500.css';
+import '@fontsource/sarabun/latin-600.css';
+import '@fontsource/sarabun/thai-600.css';
 import './shrine.css';
+import { onLang, tr } from './i18n';
+import { settings, SettingsScreen } from './settings';
+import { Story, OPENING, ENDING } from './story';
+import { Tutorial } from './tutorial';
 import * as THREE from 'three';
 import { createScene } from '../game/scene';
 import { Effects, Sparkles } from '../game/effects';
@@ -32,7 +45,7 @@ import { World, WORLD, type Region, type Viewpoint, type Seedstone } from './wor
 import { COMBAT } from './combatconfig';
 import { WorldMap, MAP_AREA } from './worldmap';
 
-type State = 'menu' | 'play' | 'intro' | 'finale' | 'end' | 'map' | 'vista' | 'ult' | 'boss' | 'shop';
+type State = 'menu' | 'play' | 'intro' | 'finale' | 'end' | 'map' | 'vista' | 'ult' | 'boss' | 'shop' | 'story' | 'pause';
 
 const { renderer, scene, camera } = createScene(document.getElementById('app')!);
 const map = new ShrineMap(scene);
@@ -123,13 +136,27 @@ function updateTrail(dt: number) {
 const $ = (id: string) => document.getElementById(id)!;
 const show = (id: string, on: boolean) => $(id).classList.toggle('hidden', !on);
 let bannerTimer = 0;
-function banner(text: string) {
-  const b = $('banner');
+function banner(line: string) {
+  const b = $('banner'), text = tr(line);
+  if (!text) return;
   b.textContent = text;
   b.classList.add('show');
   clearTimeout(bannerTimer);
-  bannerTimer = window.setTimeout(() => b.classList.remove('show'), 2400);
+  bannerTimer = window.setTimeout(() => b.classList.remove('show'), 2600);
 }
+/** Text sinks: the game writes plain English lines, these show them in the chosen language. */
+const objEl = { last: '', set textContent(v: string) { if (v !== this.last) { this.last = v; $('objective').textContent = tr(v); } } };
+const promptEl = {
+  last: '',
+  set textContent(v: string) {
+    if (v === this.last) return;
+    this.last = v;
+    const el = $('prompt');
+    el.classList.toggle('plain', !v.startsWith('Press E'));
+    el.replaceChildren(...(v.startsWith('Press E') ? [Object.assign(document.createElement('kbd'), { textContent: 'E' })] : []), ...(v ? [tr(v)] : []));
+  },
+};
+onLang(() => { objEl.last = promptEl.last = '\0'; });
 const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
 // ---- input ----
@@ -137,8 +164,12 @@ const keys = new Set<string>();
 addEventListener('keydown', (e) => {
   if (e.repeat) return;
   keys.add(e.code);
-  if (e.code === 'KeyN') { sfx.toggleMute(); soundLabel(); }
-  if (state === 'menu') menuKey(e.code);
+  if (state === 'story') { story.key(e.code); e.preventDefault(); return; }
+  if (setScreen.isOpen) { if (['Arrow', 'Space'].some((k) => e.code.startsWith(k))) e.preventDefault(); setScreen.key(e.code); return; }
+  if (!$('howto').classList.contains('hidden')) { if (['Escape', 'Enter', 'Space'].includes(e.code)) show('howto', false); return; }
+  if (e.code === 'KeyN') sfx.toggleMute();
+  if (state === 'menu') titleNav.key(e.code);
+  else if (state === 'pause') { if (e.code === 'Escape') resume(); else pauseNav.key(e.code); }
   else if (state === 'end' && (e.code === 'KeyR' || e.code === 'Enter')) startGame();
   else if (state === 'intro' && (e.code === 'Space' || e.code === 'Escape' || e.code === 'KeyE' || e.code === 'Enter')) merge.skip();
   else if (state === 'map') {
@@ -150,10 +181,12 @@ addEventListener('keydown', (e) => {
   else if (state === 'ult' && (e.code === 'Space' || e.code === 'Escape')) ult.skip();
   else if (state === 'vista' && (e.code === 'Space' || e.code === 'Escape' || e.code === 'KeyE' || e.code === 'Enter')) vistaT = Math.max(vistaT, WORLD.sweep);
   else if (state === 'play') {
-    if (e.code === 'Space' && knight.jump()) sfx.jump();
+    if (e.code === 'Escape') pause();
+    if (e.code === 'KeyX' && tutorial.active) tutorial.stop();
+    if (e.code === 'Space' && knight.jump()) { sfx.jump(); tutorial.did('jump'); }
     if (e.code === 'KeyC') doDash();
     if (e.code === 'KeyE') interact();
-    if (e.code === 'KeyM' && !fading) openMap();
+    if (e.code === 'KeyM' && !fading) { openMap(); tutorial.did('map'); }
     if (e.code === 'KeyQ') commandBuds();
     if (e.code === 'KeyR') doUlt();
     if (e.code === 'KeyT') drinkTonic();
@@ -170,8 +203,9 @@ const locked = () => document.pointerLockElement === canvasEl;
 const lockMouse = () => { if (!locked()) void canvasEl.requestPointerLock()?.catch?.(() => {}); };
 addEventListener('mousemove', (e) => {
   if (!locked() || state !== 'play') return;
-  cam.yaw -= e.movementX * 0.0028;
-  cam.pitch = THREE.MathUtils.clamp(cam.pitch + e.movementY * 0.002, -0.05, 1.05);
+  cam.yaw -= e.movementX * 0.0028 * settings.sens;
+  cam.pitch = THREE.MathUtils.clamp(cam.pitch + e.movementY * 0.002 * settings.sens * (settings.invert ? -1 : 1), -0.25, 1.05);
+  tutorial.did('look', (Math.abs(e.movementX) + Math.abs(e.movementY)) * 0.0028);
   cam.lastMouse = performance.now();
 });
 canvasEl.addEventListener('pointerdown', (e) => {
@@ -183,29 +217,52 @@ canvasEl.addEventListener('pointerdown', (e) => {
 addEventListener('pointerup', (e) => { if (e.button === 2) knight.block(false); });
 addEventListener('blur', () => knight.block(false));
 renderer.domElement.addEventListener('contextmenu', (e) => e.preventDefault());
-$('startBtn').addEventListener('click', startGame);
-// ---- title menu: arrow keys / WS move the leaf marker, Enter picks ----
-const menuItems = [...document.querySelectorAll<HTMLElement>('#menu .item')];
-let menuSel = 0;
-const howto = $('howto');
-const soundLabel = () => { $('soundBtn').textContent = `Sound: ${sfx.muted ? 'Off' : 'On'}`; };
-function menuFocus(i: number) {
-  menuSel = (i + menuItems.length) % menuItems.length;
-  menuItems.forEach((el, k) => el.classList.toggle('on', k === menuSel));
+// ---- title and pause menus: arrows or W/S move, Enter picks ----
+class Nav {
+  private i = 0;
+  private items: HTMLElement[];
+  constructor(sel: string) {
+    this.items = [...document.querySelectorAll<HTMLElement>(sel)];
+    this.items.forEach((el, i) => el.addEventListener('mouseenter', () => this.focus(i)));
+  }
+  focus(i: number) { this.i = (i + this.items.length) % this.items.length; this.items.forEach((el, k) => el.classList.toggle('on', k === this.i)); }
+  key(code: string) {
+    if (code === 'ArrowUp' || code === 'KeyW') this.focus(this.i - 1);
+    else if (code === 'ArrowDown' || code === 'KeyS') this.focus(this.i + 1);
+    else if (code === 'Enter' || code === 'Space') this.items[this.i].click();
+  }
 }
-menuItems.forEach((el, i) => el.addEventListener('mouseenter', () => menuFocus(i)));
-$('howBtn').addEventListener('click', () => howto.classList.toggle('hidden'));
-howto.addEventListener('click', () => howto.classList.add('hidden'));
-$('soundBtn').addEventListener('click', () => { sfx.toggleMute(); soundLabel(); });
+const titleNav = new Nav('#menu .item'), pauseNav = new Nav('#pause .item');
+const story = new Story(), tutorial = new Tutorial();
+const setScreen = new SettingsScreen((c) => {
+  visuals.setQuality({ level: c.quality, scale: c.scale, auto: c.auto, bloom: c.bloom, grass: c.grass, shadows: c.shadows });
+  sfx.setVolumes(c.master, c.music, c.effects);
+  ui.numbers = c.numbers;
+  show('fps', c.fps);
+});
+let fpsN = 0, fpsT = 0;
+function countFrames(now: number) { fpsN++; if (now - fpsT > 500) { if (settings.fps) $('fps').textContent = `${Math.round((fpsN * 1000) / (now - fpsT))} fps`; fpsN = 0; fpsT = now; } }
+$('startBtn').addEventListener('click', newGame);
+for (const id of ['setBtn', 'pSettings']) $(id).addEventListener('click', () => setScreen.open());
+for (const id of ['howBtn', 'pControls']) $(id).addEventListener('click', () => show('howto', true));
+$('howClose').addEventListener('click', () => show('howto', false));
+$('pResume').addEventListener('click', resume);
+$('pRestart').addEventListener('click', () => { show('pause', false); startGame(); });
+$('pQuit').addEventListener('click', () => { show('pause', false); leaveZone(); tutorial.stop(); sfx.stopMusic(); state = 'menu'; show('hud', false); show('menu', true); visuals.air.region = 'dawn'; placeKnight(SPOTS.start.x, SPOTS.start.z, Math.PI * 0.85); });
+function pause() { if (state !== 'play' || fading) return; state = 'pause'; keys.clear(); waveWant = 'no'; wave.cancel(); knight.block(false); pauseNav.focus(0); show('pause', true); if (locked()) document.exitPointerLock(); }
+function resume() { if (state !== 'pause') return; show('pause', false); state = 'play'; lockMouse(); }
+// While the mouse is captured the browser keeps Esc for itself and only releases it: that is our pause key.
+document.addEventListener('pointerlockchange', () => { if (!locked() && state === 'play') pause(); });
+/** New Game: the opening first, then the first steps. */
+function newGame() {
+  sfx.init(); sfx.startMusic();
+  state = 'story';
+  story.play(OPENING, () => { startGame(); if (settings.tutorial) tutorial.start(); });
+}
 knight.reset(SPOTS.start.x, SPOTS.start.z); // stand Wren in the title shot
 knight.facing = Math.PI * 0.85;
-function menuKey(code: string) {
-  if (code === 'Escape') howto.classList.add('hidden');
-  else if (code === 'ArrowUp' || code === 'KeyW') menuFocus(menuSel - 1);
-  else if (code === 'ArrowDown' || code === 'KeyS') menuFocus(menuSel + 1);
-  else if (code === 'Enter' || code === 'Space') menuItems[menuSel].click();
-}
 $('restartBtn').addEventListener('click', startGame);
+
 
 // ---- flow ----
 /** Boss intro: the Blight's slimes fuse into the Core (slimemerge.ts drives the camera). */
@@ -287,7 +344,7 @@ function startGame() {
   camera.position.set(SPOTS.start.x, 6, SPOTS.start.z + 8);
   lockMouse();
   state = 'play';
-  show('menu', false); show('end', false); show('hud', true);
+  show('menu', false); show('end', false); show('pause', false); show('hud', true);
   banner('Awaken the 3 Ancient Beacons');
 }
 
@@ -296,12 +353,12 @@ function endGame(win: boolean) {
   if (locked()) document.exitPointerLock();
   sfx.stopMusic();
   if (win) sfx.win(); else sfx.lose();
-  const pct = Math.floor(map.percent * 100);
-  const score = win ? Math.max(0, Math.round(20000 - time * 60)) + knight.hearts * 1000 + kills * 50 : pct * 50 + shrine.awakeCount * 1500 + kills * 50;
-  $('end').className = `panel ${win ? 'win' : 'lose'}`;
-  $('endTitle').textContent = win ? 'The shrine blooms again!' : 'The Blight prevails...';
-  $('endText').textContent = win ? `The Ancient Tree is alive. Time: ${fmt(time)}` : 'Your hearts ran out. The shrine still needs you.';
-  $('endStats').innerHTML = [`Score: <b>${score}</b>`, `World Restored: ${pct}%`, `Beacons: ${shrine.awakeCount}/3`, `Blight cleared: ${kills}`, `Hearts left: ${Math.max(0, knight.hearts)}`].join('<br>');
+  tutorial.stop();
+  $('endTitle').textContent = tr(win ? 'The shrine blooms again!' : 'The Blight prevails...');
+  $('endText').textContent = tr(win ? `The Ancient Tree is alive. Time: ${fmt(time)}` : 'Your hearts ran out. The shrine still needs you.');
+  const stat = (k: string, v: string) => [Object.assign(document.createElement('dt'), { textContent: k }), Object.assign(document.createElement('dd'), { textContent: v })];
+  const th = settings.lang === 'th';
+  $('endStats').replaceChildren(...stat(th ? 'เวลา' : 'Time', fmt(time)), ...stat(th ? 'ประภาคาร' : 'Beacons', `${shrine.awakeCount} / 3`), ...stat(th ? 'แผ่นดินที่ฟื้นคืน' : 'Land restored', `${Math.floor(map.percent * 100)}%`), ...stat(th ? 'ศัตรูที่ปราบ' : 'Enemies felled', `${kills}`));
   show('hud', false); show('end', true);
 }
 
@@ -332,15 +389,17 @@ function watchFoes() {
   const p = knight.wpose;
   if (!p) return;
   p.alert = nearestFoe(COMBAT.alertRange);
+  sfx.tension += ((p.alert ? (bosses.some((b) => b.engaged) || enemies.core ? 1 : 0.6) : 0) - sfx.tension) * 0.02;
   const a = Math.atan2(foe.x - knight.pos.x, foe.z - knight.pos.z) - knight.facing, off = Math.atan2(Math.sin(a), Math.cos(a));
   p.gaze = p.alert && Math.abs(off) < 2 ? off : null;
 }
 
 function doSlash() {
   // A cut aimed roughly at something nearby turns to meet it.
-  if (nearestFoe(COMBAT.assistRange)) { const a = Math.atan2(foe.x - knight.pos.x, foe.z - knight.pos.z), off = Math.atan2(Math.sin(a - knight.facing), Math.cos(a - knight.facing)); if (Math.abs(off) < COMBAT.assistArc && knight.slashCd <= 0) knight.facing += off * COMBAT.assistTurn; }
+  if (settings.assist && nearestFoe(COMBAT.assistRange)) { const a = Math.atan2(foe.x - knight.pos.x, foe.z - knight.pos.z), off = Math.atan2(Math.sin(a - knight.facing), Math.cos(a - knight.facing)); if (Math.abs(off) < COMBAT.assistArc && knight.slashCd <= 0) knight.facing += off * COMBAT.assistTurn; }
   const step = knight.slash();
   if (step) startTrail(step);
+  if (step === 3) tutorial.did('combo');
 }
 
 /** The blade connects: sound, shake and damage land on the swing, not on the click. */
@@ -452,6 +511,7 @@ let waveWant: 'no' | 'hold' | 'tap' = 'no';
 function throwWave() {
   aimAssist(WAVE.seekRange, 1.35);
   const heavy = wave.release(knight.waveCut());
+  tutorial.did('wave');
   startTrail(1);
   sfx.slash();
   if (heavy) { sfx.heavy(); sfx.dash(); visuals.kick(0.3); }
@@ -461,7 +521,7 @@ function throwWave() {
 function aimAssist(r: number, arc: number) {
   const view = cam.yaw + Math.PI;
   let to = view;
-  if (nearestFoe(r)) { const a = Math.atan2(foe.x - knight.pos.x, foe.z - knight.pos.z); if (Math.abs(Math.atan2(Math.sin(a - view), Math.cos(a - view))) < arc) to = a; }
+  if (settings.assist && nearestFoe(r)) { const a = Math.atan2(foe.x - knight.pos.x, foe.z - knight.pos.z); if (Math.abs(Math.atan2(Math.sin(a - view), Math.cos(a - view))) < arc) to = a; }
   knight.facing = to;
 }
 const waveHooks: WaveHooks = {
@@ -520,14 +580,14 @@ function bought(w: Ware) {
   else if (w.id === 'boots') knight.swift = purse.stride;
   else if (w.id === 'charm') { knight.maxHearts++; knight.hearts = knight.maxHearts; }
   else if (w.id === 'sketch') world.wakeAll();
-  $('shopSay').textContent = { tonic: 'Bitter going down, sweet after.', ember: 'Careful. It wants to be used.', sketch: 'I walked every line of it myself.', boots: 'They belonged to no one slow.', charm: 'It will beat along with yours.', whet: 'Now let the Blight feel the sun.' }[w.id]!;
+  $('shopSay').textContent = tr({ tonic: 'Bitter going down, sweet after.', ember: 'Careful. It wants to be used.', sketch: 'I walked every line of it myself.', boots: 'They belonged to no one slow.', charm: 'It will beat along with yours.', whet: 'Now let the Blight feel the sun.' }[w.id]!);
 }
 function openShop() {
   if (state !== 'play') return;
   state = 'shop'; knight.block(false); knight.moving = false; keys.clear();
   if (locked()) document.exitPointerLock();
-  talk(null); $('prompt').textContent = '';
-  $('shopSay').textContent = purse.shards ? 'Shards of the Blight? I can turn those into something kinder.' : 'Fell the Blight and bring me the shards it leaves behind.';
+  talk(null); promptEl.textContent = '';
+  $('shopSay').textContent = tr(purse.shards ? 'Shards of the Blight? I can turn those into something kinder.' : 'Fell the Blight and bring me the shards it leaves behind.');
   shop.show();
 }
 function closeShop() { if (state !== 'shop') return; shop.hide(); state = 'play'; lockMouse(); }
@@ -652,6 +712,7 @@ function doDash() {
   const [dx, dz] = readMove();
   const back = keys.has('KeyS') || keys.has('ArrowDown') || Math.hypot(dx, dz) < 0.01;
   if (!knight.dash(dx, dz, back)) return;
+  tutorial.did('roll');
   sfx.dash();
 }
 
@@ -707,12 +768,12 @@ function regionCard(r: Region | null, first = true) {
   $('regionCard').classList.remove('show'); $('regionTag').classList.remove('show');
   if (!r) return;
   if (first) {
-    $('rcName').textContent = r.name; $('rcSub').textContent = r.sub;
+    $('rcName').textContent = tr(r.name); $('rcSub').textContent = tr(r.sub);
     $('regionCard').classList.add('show');
     cardTimer = window.setTimeout(() => $('regionCard').classList.remove('show'), WORLD.cardTime * 1000);
     sfx.chain(0);
   } else {
-    $('regionTag').textContent = r.name;
+    $('regionTag').textContent = tr(r.name);
     $('regionTag').classList.add('show');
     tagTimer = window.setTimeout(() => $('regionTag').classList.remove('show'), WORLD.tagTime * 1000);
   }
@@ -831,7 +892,7 @@ function interact() {
     if (a.banner) banner(a.banner);
     if (a.heal && !a.maxHeart) ui.number(knight.pos.x, 2.2, knight.pos.z, 'Full HP', 'heal');
     talk(a.talk ?? null);
-    $('objective').textContent = cave.objective();
+    objEl.textContent = cave.objective();
     return;
   }
   const mem = ruins.nearMemory(knight.pos.x, knight.pos.z);
@@ -916,8 +977,8 @@ let talkT = 0;
 function talk(t: { who: string; text: string } | null) {
   show('talk', !!t);
   if (!t) return;
-  $('talkWho').textContent = t.who;
-  $('talkText').textContent = t.text;
+  $('talkWho').textContent = tr(t.who);
+  $('talkText').textContent = tr(t.text);
   talkT = 7;
 }
 
@@ -957,7 +1018,7 @@ function enterZone(z: Zone) {
   placeKnight(z.spawn.x, z.spawn.z, z.spawn.facing);
   visuals.setScene(z.scene); fx.setScene(z.scene);
   $('hud').classList.add('zone');
-  $('objective').textContent = z.objective();
+  objEl.textContent = z.objective();
   banner(z.title);
 }
 function enterCave() { enterZone(new CaveZone(caveSeed)); }
@@ -995,7 +1056,7 @@ function updateZone(dt: number, z: Zone) {
 function hud(promptText: string, dt = 0.016) {
   ui.hp(knight.hearts, knight.maxHearts, dt);
   $('timer').textContent = fmt(time);
-  $('prompt').textContent = promptText;
+  promptEl.textContent = promptText;
   ui.skill('skRoll', 1 - Math.min(1, knight.dashReady), (1 - Math.min(1, knight.dashReady)) * 0.75, knight.dashTime > 0);
   ui.skill('skSlash', knight.slashCd > 0 ? Math.min(1, knight.slashCd / 0.78) : 0, 0, knight.slashT > 0);
   ui.combo(knight.combo);
@@ -1069,6 +1130,8 @@ function update(dt: number) {
   const [dx, dz] = readMove();
   knight.running = keys.has('ShiftLeft') || keys.has('ShiftRight');
   knight.move(dx, dz, dt, map);
+  if (knight.moving) { tutorial.did('move', dt * 3.4); if (knight.running) tutorial.did('run', dt); }
+  if (knight.blocking) tutorial.did('guard', dt);
   if (shrine.blockGate(knight.pos)) banner('The blight smoke is too thick to pass... Awaken the Ancient Beacons first.');
   if (shrine.pushBlock(knight.pos, map)) {
     map.openBridge();
@@ -1116,10 +1179,10 @@ function update(dt: number) {
   const healed = life.update(dt, knight.pos, map);
   if (healed) { knight.hearts = Math.min(knight.maxHearts, knight.hearts + healed); sfx.heart(); ui.number(knight.pos.x, 2.2, knight.pos.z, `+${healed * HP_PER_HEART}`, 'heal'); }
 
-  $('beacons').innerHTML = `Beacons <b>${shrine.awakeCount}/3</b>`;
+  $('beacons').textContent = tr(`Beacons ${shrine.awakeCount}/3`);
   const inTown = (knight.pos.x < -12 && knight.pos.z > 12) || (knight.pos.z > 38 && knight.pos.x < -2);
   const inMere = world.current === 'mere';
-  $('objective').textContent = inMere && mere.rung < 3 ? `Mirrormere: ring the Tide Bells ${mere.rung}/3`
+  objEl.textContent = inMere && mere.rung < 3 ? `Mirrormere: ring the Tide Bells ${mere.rung}/3`
     : inTown && !ruins.relicTaken
     ? (ruins.sealed ? `Old Town: destroy the Blight Nests ${3 - ruins.nestsLeft}/3 · Memories ${ruins.memoriesFound}/3` : `Old Town: claim the Sunstone · Memories ${ruins.memoriesFound}/3`)
     : inTown && ruins.memoriesFound < 3 ? `Old Town: find the lost memories ${ruins.memoriesFound}/3`
@@ -1147,7 +1210,7 @@ function updateCamera(dt: number) {
   }
   if (state === 'intro') {
     shake = Math.max(0, shake - dt);
-    const j = shake * 0.3;
+    const j = shake * 0.3 * settings.shake;
     camera.position.lerp(merge.camPos, 1 - Math.exp(-dt * 4));
     look.copy(merge.camLook); look.x += (Math.random() - 0.5) * j; look.y += (Math.random() - 0.5) * j;
     camera.lookAt(look);
@@ -1158,7 +1221,7 @@ function updateCamera(dt: number) {
     shake = Math.max(0, shake - dt);
     if (S.cut) camera.position.copy(S.camPos); else camera.position.lerp(S.camPos, 1 - Math.exp(-dt * 16));
     if (!cave) camera.position.y = Math.max(camera.position.y, groundHeight(camera.position.x, camera.position.z) + 0.35);
-    const j = shake * 0.3;
+    const j = shake * 0.3 * settings.shake;
     look.copy(S.camLook); look.x += (Math.random() - 0.5) * j; look.y += (Math.random() - 0.5) * j;
     camera.lookAt(look);
     if (camera.fov !== S.fov) { camera.fov = S.fov; camera.updateProjectionMatrix(); }
@@ -1192,7 +1255,7 @@ function updateCamera(dt: number) {
   camPos.y = cave ? Math.min(cave.ceiling, Math.max(0.6, camPos.y)) : Math.max(groundHeight(camPos.x, camPos.z) + 0.6, camPos.y);
   camera.position.lerp(camPos, 1 - Math.exp(-dt * (finale ? 2 : 14)));
   shake = Math.max(0, shake - dt);
-  const j = shake * 0.25;
+  const j = shake * 0.25 * settings.shake;
   look.set(focus.x - s * 2 + (Math.random() - 0.5) * j, focus.y - 0.2 + (Math.random() - 0.5) * j, focus.z - c * 2);
   camera.lookAt(finale ? focus : look);
   // Sprinting and rolling open the lens a little.
@@ -1200,6 +1263,8 @@ function updateCamera(dt: number) {
   if (Math.abs(camera.fov - fov) > 0.05) { camera.fov += (fov - camera.fov) * Math.min(1, dt * 5); camera.updateProjectionMatrix(); }
 }
 
+setScreen.init();
+requestAnimationFrame(() => requestAnimationFrame(() => { $('boot').classList.add('gone'); window.setTimeout(() => $('boot').remove(), 1000); }));
 let last = performance.now();
 renderer.setAnimationLoop(() => {
   const now = performance.now();
@@ -1207,18 +1272,21 @@ renderer.setAnimationLoop(() => {
   last = now;
   if (hitStop > 0) { hitStop -= dt; dt *= 0.06; }
 
-  if (state === 'play') { update(dt); watchFoes(); }
+  if (state === 'play') { update(dt); watchFoes(); tutorial.tick(dt); }
+  if (state === 'story') story.tick(dt);
+  countFrames(now);
   if (state === 'intro') { time += dt; merge.update(dt); if (enemies.core) enemies.poseCore(dt); knight.update(dt, map); }
   if (state === 'boss') { time += dt; bossIntro.update(dt); enemies.haz.update(dt, null); knight.update(dt, map); }
   if (state === 'vista') { time += dt; vistaT += dt; knight.update(dt, map); if (vistaT >= WORLD.sweep + 0.4) endVista(); }
   if (state === 'ult') { time += dt; knight.invuln = 1; knight.update(dt, cave ?? map); ult.update(dt, knight, camera); }
+  if (knight.wpose?.footfall && state === 'play' && !knight.airborne) sfx.step(knight.running);
   if (knight.wpose?.footfall && knight.running && !cave && state === 'play') fx.impact.billow(knight.pos.x - knight.dirX * 0.3, knight.pos.z - knight.dirZ * 0.3, 1, 0.28, 0x9b8d7a, 0.35, 0.3);
   if (state === 'finale') {
     finaleT -= dt;
     knight.update(dt, map);
     life.update(dt, knight.pos, map);
     $('restorePct').textContent = `${Math.floor(map.percent * 100)}%`;
-    if (finaleT <= 0) endGame(true);
+    if (finaleT <= 0) { state = 'story'; $('hud').style.opacity = '0'; if (locked()) document.exitPointerLock(); story.play(ENDING, () => { $('hud').style.opacity = ''; endGame(true); }); }
   }
   if (cave) {
     cave.update(dt, now / 1000, knight.pos);
@@ -1251,4 +1319,4 @@ renderer.setAnimationLoop(() => {
 });
 
 // Dev-only handles for play-testing from the console.
-if (import.meta.env.DEV) Object.assign(window, { knight, map, enemies, shrine, renderer, scene, visuals, husk, heart, warden, bosses, bossIntro, startBossIntro, buds, ult, doUlt, purse, shop, openShop, closeShop, doSlash, swordTrail, wave, waveKey, tickWave, cam, ui, bossBar, ruins, merge, mere, wild, groundHeight, fx, sparkles, puffs, world, worldMap, openMap, closeMap, startVista, startIntro: () => startIntro(), zones: { enterCave, enterVillage, leaveZone, interact, get cave() { return cave; } } });
+if (import.meta.env.DEV) Object.assign(window, { knight, map, enemies, shrine, renderer, scene, visuals, husk, heart, warden, bosses, bossIntro, startBossIntro, buds, ult, doUlt, story, tutorial, settings, purse, shop, openShop, closeShop, doSlash, swordTrail, wave, waveKey, tickWave, cam, ui, bossBar, ruins, merge, mere, wild, groundHeight, fx, sparkles, puffs, world, worldMap, openMap, closeMap, startVista, startIntro: () => startIntro(), zones: { enterCave, enterVillage, leaveZone, interact, get cave() { return cave; } } });

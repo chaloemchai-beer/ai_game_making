@@ -123,8 +123,8 @@ export function buildVineGate(scene: THREE.Scene, x: number, z: number) {
 
 // ---------------- the Ancient Tree ----------------
 
-const DARK_BARK = new THREE.Color(0x4a4058), LIVE_BARK = new THREE.Color(0x8a6444);
-const DARK_LEAF = new THREE.Color(0x1d1726), LIVE_LEAF = new THREE.Color(0x46b84e);
+const DARK_BARK = new THREE.Color(0x4a4058), LIVE_BARK = new THREE.Color(0x7a6450);
+const DARK_LEAF = new THREE.Color(0x1d1726), LIVE_LEAF = new THREE.Color(0x16401a);
 const WHITE = new THREE.Color(0xffffff), DARK_VEIN = new THREE.Color(0xa040ff), LIVE_VEIN = new THREE.Color(0xc8ff7a);
 
 /** The colossus at the heart of the map (about 33 m, four times the forest around it), black and veined with Blight; `bloom` (0..1) heals it back to life. */
@@ -208,7 +208,7 @@ export class DarkTree {
     // Canopy: dark, withered leaf clumps at the bough tips.
     for (const t of tips)
       for (let j = 0; j < 2; j++) {
-        const g = new THREE.IcosahedronGeometry(rr(2.2, 3.4), 1);
+        const g = new THREE.IcosahedronGeometry(rr(1.7, 2.7), 1);
         const lp = g.attributes.position as THREE.BufferAttribute;
         for (let i = 0; i < lp.count; i++) lp.setXYZ(i, lp.getX(i) * rr(0.85, 1.1), lp.getY(i) * 0.75, lp.getZ(i) * rr(0.85, 1.1));
         g.translate(t.x + rr(-2, 2), t.y + rr(-0.6, 0.8), t.z + rr(-2, 2));
@@ -232,7 +232,7 @@ export class DarkTree {
     // The dark clumps only fill the inside; leaf cards give the crown its ragged outline. Neither casts
     // shadow, or the whole hub would sit in the dark.
     this.canopy = merge(leafParts, this.leaves, false);
-    const crown = new THREE.Mesh(buildFoliage(tips.map((t) => ({ at: t, r: new THREE.Vector3(5, 3, 5), cards: 40, size: [2.8, 4.4] as [number, number] }))), this.cards);
+    const crown = new THREE.Mesh(buildFoliage(tips.map((t) => ({ at: t, r: new THREE.Vector3(5, 3, 5), cards: 74, size: [2.2, 3.6] as [number, number] }))), this.cards);
     this.cards.emissive.setHex(0x1a0830);
     this.canopy.add(crown);
 

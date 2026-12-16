@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { Boss } from './boss';
+import { tr } from './i18n';
 
 /** Entrance cutscene for a beacon guardian: a few camera shots set in the boss's own frame, cut to its
  *  entrance track, with the name card landing on the roar. */
@@ -48,8 +49,8 @@ export class BossIntro {
     this.boss = boss; this.hooks = hooks; this.active = true;
     this.t = 0; this.said = 0; this.shot = -1;
     boss.beginIntro(facing);
-    this.ui.querySelector('b')!.textContent = boss.name;
-    this.ui.querySelector('small')!.textContent = boss.title;
+    this.ui.querySelector('b')!.textContent = tr(boss.name);
+    this.ui.querySelector('small')!.textContent = tr(boss.title);
     this.ui.classList.add('on');
   }
   skip() { if (this.active) this.finish(); }

@@ -4,6 +4,7 @@ import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.j
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { toStandard } from './pbr';
 import { Rig } from './rig';
+import { tr } from './i18n';
 import { CALM, OFFER } from './monstermoves';
 
 /** Oren, a druid who trades what they gather for the shards left by slain Blight. They keep a stall in Mossbrook,
@@ -66,7 +67,7 @@ export class Shop {
     $('shopPurse').textContent = `${this.purse.shards}`;
     $('shopList').innerHTML = WARES.map((w, i) => {
       const no = this.purse.refuse(w);
-      return `<li data-i="${i}" class="${no ? 'no' : ''}"><div><b>${w.name}</b><span>${w.text}</span></div><em>${no ?? ''}</em><strong>${w.cost}</strong></li>`;
+      return `<li data-i="${i}" class="${no ? 'no' : ''}"><div><b>${tr(w.name)}</b><span>${tr(w.text)}</span></div><em>${no ? tr(no) : ''}</em><strong>${w.cost}</strong></li>`;
     }).join('');
     this.mark();
   }

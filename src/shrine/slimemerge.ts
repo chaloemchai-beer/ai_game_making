@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { getSlime, slimeMaterial, slimeBody, CORE_ORBIT } from './enemies';
 import { gait, sample, type Rig } from './rig';
+import { onLang, tr } from './i18n';
 import { CRAWL_OUT, IDLE, LUNGE } from './monstermoves';
 
 /**
@@ -44,10 +45,10 @@ export class SlimeMerge {
     this.bars.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:40;opacity:0;transition:opacity .5s';
     this.bars.innerHTML = '<div style="position:absolute;left:0;right:0;top:0;height:11vh;background:#000"></div><div style="position:absolute;left:0;right:0;bottom:0;height:11vh;background:#000"></div>';
     this.cap = document.createElement('div');
-    this.cap.style.cssText = 'position:absolute;left:0;right:0;bottom:3.5vh;text-align:center;color:#e9dcff;font:italic 22px Georgia,serif;letter-spacing:.04em;text-shadow:0 0 12px #6a2aa0;transition:opacity .4s;opacity:0';
+    this.cap.style.cssText = 'position:absolute;left:0;right:0;bottom:3.5vh;text-align:center;color:#ece6d8;font:400 24px Trirong,serif;text-shadow:0 1px 12px #000;transition:opacity .4s;opacity:0';
     const skip = document.createElement('div');
-    skip.style.cssText = 'position:absolute;right:2.5vw;top:4vh;color:#a99abf;font:13px sans-serif;letter-spacing:.08em';
-    skip.textContent = 'SPACE  skip';
+    skip.style.cssText = 'position:absolute;right:2.5vw;top:4vh;color:#a9a698;font:14px Sarabun,sans-serif';
+    skip.textContent = tr('SPACE  skip'); onLang(() => { skip.textContent = tr('SPACE  skip'); });
     this.bars.append(this.cap, skip);
     document.body.appendChild(this.bars);
   }
@@ -157,7 +158,7 @@ export class SlimeMerge {
 
   private say(text: string) {
     this.cap.style.opacity = '0';
-    window.setTimeout(() => { this.cap.textContent = text; this.cap.style.opacity = '1'; }, 250);
+    window.setTimeout(() => { this.cap.textContent = tr(text); this.cap.style.opacity = '1'; }, 250);
     this.hooks.caption(text);
   }
 

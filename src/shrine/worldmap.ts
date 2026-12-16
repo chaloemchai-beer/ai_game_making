@@ -1,5 +1,6 @@
 import { noise2, inRavine, inLake, lakeDist, LAKE, groundHeight, pathAmount, shapeDist, trailDist, OPEN, CAMPS, OLD_TOWN, LANDMARK_CLEAR, DEAD_GROVE } from './map';
 import type { MapMarker } from './hud';
+import { tr } from './i18n';
 import { REGIONS, type Region, type RegionId, type Seedstone, type Viewpoint } from './world';
 
 /** Full-screen world map (M): a painted relief of Verdant Reach you can drag and zoom, round badge icons,
@@ -119,7 +120,7 @@ export class WorldMap {
       const icon = st.awake ? 'stoneOn' : 'stone', name = REGIONS.find((r) => r.id === st.region)!.name;
       this.pins.push({ x: st.x, z: st.z, icon, title: name, text: INFO[icon][1], stone: st });
     }
-    $('wmGoal').textContent = v.goal.text;
+    $('wmGoal').textContent = tr(v.goal.text);
     this.listPlaces();
     $('wmPlaceList').classList.toggle('shut', innerWidth < innerHeight * 1.25);
     $('worldmap').classList.remove('hidden');
@@ -170,7 +171,7 @@ export class WorldMap {
     ol.innerHTML = '';
     const row = (name: string, note: string, seen: boolean, pick: () => void) => {
       const li = document.createElement('li'), i = document.createElement('i');
-      li.textContent = name; i.textContent = note; li.append(i); li.classList.toggle('seen', seen);
+      li.textContent = tr(name); i.textContent = tr(note); li.append(i); li.classList.toggle('seen', seen);
       li.addEventListener('click', pick); ol.append(li);
     };
     const go = (p: Pin) => () => { this.zoom = Math.max(this.zoom, 2.6); this.cx = p.x; this.cz = p.z; this.fit(); this.select(p); };
@@ -199,9 +200,9 @@ export class WorldMap {
     $('wmPanel').classList.toggle('hidden', !p);
     if (!p) return;
     const st = p.stone;
-    $('wmKind').textContent = INFO[p.icon][0];
-    $('wmName').textContent = p.title;
-    $('wmText').textContent = st?.awake && v.blocked ? v.blocked : p.text;
+    $('wmKind').textContent = p.title === INFO[p.icon][0] ? '' : tr(INFO[p.icon][0]);
+    $('wmName').textContent = tr(p.title);
+    $('wmText').textContent = tr(st?.awake && v.blocked ? v.blocked : p.text);
     $('wmGo').classList.toggle('hidden', !st?.awake || !!v.blocked);
   }
 
@@ -356,8 +357,8 @@ export class WorldMap {
 
   private label(r: Region, on: boolean) {
     const g = this.g, [lx, lz] = LABEL[r.id], x = this.sx(lx), y = this.sy(lz), fs = Math.max(11, Math.min(24, this.s * 3));
-    g.font = `${on ? 700 : 600} ${on ? fs : fs * 0.8}px 'Palatino Linotype', Palatino, Georgia, serif`;
-    const text = r.name;
+    g.font = `500 ${on ? fs : fs * 0.8}px Trirong, Georgia, serif`;
+    const text = tr(r.name);
     g.lineJoin = 'round'; g.lineWidth = 4;
     g.strokeStyle = on ? 'rgba(52,44,34,.72)' : 'rgba(60,74,88,.55)'; g.fillStyle = on ? '#fffaf0' : 'rgba(240,246,250,.9)';
     g.strokeText(text, x, y); g.fillText(text, x, y);
@@ -365,10 +366,10 @@ export class WorldMap {
 
   private tip(p: Pin) {
     const g = this.g, x = this.sx(p.x), y = this.sy(p.z) - 30;
-    g.font = "600 13px system-ui, 'Segoe UI', sans-serif";
-    const w = g.measureText(p.title).width + 20;
+    g.font = "600 13px Sarabun, sans-serif";
+    const name = tr(p.title), w = g.measureText(name).width + 20;
     g.fillStyle = 'rgba(32,38,50,.92)'; g.beginPath(); g.roundRect(x - w / 2, y - 13, w, 25, 6); g.fill();
-    g.fillStyle = '#fff'; g.fillText(p.title, x, y);
+    g.fillStyle = '#fff'; g.fillText(name, x, y);
   }
 }
 

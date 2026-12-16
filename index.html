@@ -4,110 +4,133 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Seed of Ancient Light</title>
+  <style>#boot{position:fixed;inset:0;z-index:100;background:#0d1012;color:#cfc9ba;display:grid;place-content:center;justify-items:center;gap:22px;font:400 30px Georgia,serif;transition:opacity .9s}#boot i{width:180px;height:1px;background:#3a4042;overflow:hidden;position:relative}#boot i::after{content:'';position:absolute;inset:0;width:40%;background:#cfc9ba;animation:boot 1.4s ease-in-out infinite}@keyframes boot{from{transform:translateX(-100%)}to{transform:translateX(250%)}}#boot.gone{opacity:0;pointer-events:none}</style>
 </head>
 <body>
+  <div id="boot">Seed of Ancient Light<i></i></div>
   <div id="app"></div>
 
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <symbol id="i-attack" viewBox="0 0 24 24"><path d="M20 4 9.300 14.700M20 4l-4.400.7L6.900 13.400M20 4l-.7 4.400-8.700 8.700M5.300 12.300l6.400 6.400M8 15.900 4.200 19.800"/></symbol>
+      <symbol id="i-guard" viewBox="0 0 24 24"><path d="M12 3.300 5.300 5.900v5.500c0 4.400 2.800 7.500 6.700 9.300 3.900-1.800 6.700-4.900 6.700-9.300V5.900zM12 3.300v17.400M5.300 10.500h13.400"/></symbol>
+      <symbol id="i-roll" viewBox="0 0 24 24"><path d="M5.200 13.500a7 7 0 1 0 2-6.500M4.600 4.600v4.600h4.600M12 9.200v3.300l2.200 1.600"/></symbol>
+      <symbol id="i-jump" viewBox="0 0 24 24"><path d="M12 15.500V4.300M7.600 8.600 12 4.200l4.400 4.400M5 19.700h4.500M14.500 19.700H19"/></symbol>
+      <symbol id="i-wave" viewBox="0 0 24 24"><path d="M5.500 4.300c8 .6 13 6 13.300 13.900-3.400-4.200-7.600-6-13.300-5.600 2-2.500 2-5.500 0-8.300zM4.500 17.200l5.200 1.600M5 20.200l2.600.6"/></symbol>
+      <symbol id="i-ult" viewBox="0 0 24 24"><path d="M12 2.300 14.300 7v8.200H9.700V7zM7.300 15.200h9.400M12 15.200v6M10.500 21.200h3M4 5.500l2.600 2.200M20 5.500l-2.600 2.200M3 11h3.300M17.700 11H21"/></symbol>
+      <symbol id="i-bud" viewBox="0 0 24 24"><path d="M12 20.700v-9M12 13.500c0-4.300 2.700-7 7.600-7 0 4.900-2.700 7-7.600 7zM12 16.500c0-3.300-2.200-5.500-6.600-5.500 0 3.800 2.200 5.500 6.600 5.500zM8 20.700h8"/></symbol>
+      <symbol id="i-shard" viewBox="0 0 24 24"><path d="M12 2.800 17.500 10 12 21.200 6.500 10zM6.500 10h11M12 2.800 9.700 10 12 21.200M12 2.800l2.300 7.200L12 21.200"/></symbol>
+      <symbol id="i-tonic" viewBox="0 0 24 24"><path d="M9.500 3.300h5M10.300 3.300v5.400l-4 7.500a3 3 0 0 0 2.700 4.500h6a3 3 0 0 0 2.700-4.500l-4-7.500V3.300M7.600 14.300h8.800"/></symbol>
+    </defs>
+  </svg>
+
   <div id="hud" class="hidden">
-    <canvas id="minimap" width="150" height="150"></canvas>
-    <div id="quest">
-      <div id="beacons">Beacons 0/3</div>
-      <div id="objective"></div>
-    </div>
-    <div class="restore">
-      <div id="restorePct">0%</div>
-      <small>World Restored</small>
-      <div id="timer">0:00</div>
-    </div>
-    <div id="bossBar" class="hidden"><span id="bossName">Thorn Husk</span><div class="bar"><b></b><i></i></div></div>
+    <canvas id="minimap" width="300" height="300"></canvas>
+    <div id="quest"><div id="beacons"></div><div id="objective"></div></div>
+    <div id="status"><span id="timer">0:00</span><span id="restorePct">0%</span></div>
+    <div id="bossBar" class="hidden"><span id="bossName"></span><div class="bar"><b></b><i></i></div></div>
     <div id="banner"></div>
-    <div id="regionCard"><small>Verdant Reach</small><h2 id="rcName"></h2><i id="rcSub"></i></div>
+    <div id="regionCard"><h2 id="rcName"></h2><p id="rcSub"></p></div>
     <div id="regionTag"></div>
     <div id="prompt"></div>
-    <div id="talk" class="hidden"><b id="talkWho"></b><p id="talkText"></p><small>E to continue</small></div>
-    <div id="hpbar"><span class="who">Wren &middot; Eco-Knight</span><div class="bar"><b id="hpLag"></b><i id="hpFill"></i></div><span id="hpText">500 / 500</span></div>
-    <div id="bag"><span title="Blight shards"><svg viewBox="0 0 24 24"><path d="M12 2l5 7-5 13L7 9z"/></svg><b id="shards">0</b></span><span title="Honeyroot Tonic"><svg viewBox="0 0 24 24" class="t"><path d="M9 2h6v4l3 5v9a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2v-9l3-5z"/></svg><b id="tonics">0/3</b><kbd>T</kbd></span></div>
+    <div id="talk" class="hidden"><b id="talkWho"></b><p id="talkText"></p></div>
+    <div id="tutorial" class="hidden"><div class="keys"></div><p></p><span class="count"></span><span class="skip"></span></div>
+    <div id="vitals">
+      <div id="hpbar"><div class="bar"><b id="hpLag"></b><i id="hpFill"></i><u id="hpTicks"></u></div><span id="hpText"></span></div>
+      <div id="bag"><span><svg><use href="#i-shard"/></svg><b id="shards">0</b></span><span><svg><use href="#i-tonic"/></svg><b id="tonics">0/3</b><kbd>T</kbd></span></div>
+    </div>
     <div id="skills">
-      <div class="sk" id="skBloom"><svg viewBox="0 0 24 24"><path d="M12 21c-4-2-7-5.5-7-9.5C5 8 8 6 12 3c4 3 7 5 7 8.5 0 4-3 7.5-7 9.5z"/><circle cx="12" cy="12" r="2.6" fill="#ffe28a"/></svg><span id="budCount" class="cnt"></span><kbd>Q</kbd></div>
-      <div class="sk" id="skUlt"><svg viewBox="0 0 24 24"><path d="M12 1.5c2.6 4 3.4 8.4 2.2 13h-4.4C8.600 9.900 9.400 5.500 12 1.500z"/><path d="M7.500 15.500h9v1.800h-3.300v4.700h-2.400v-4.700H7.500z"/><path d="M4 12c.2-3 1.400-5.300 3.600-7-.6 2.600-.5 5 .2 7.600zM20 12c-.2-3-1.400-5.300-3.600-7 .6 2.600.5 5-.2 7.600z"/></svg><kbd>R</kbd></div>
-      <div class="sk" id="skWave"><svg viewBox="0 0 24 24"><path d="M4 20C10 18 16 12 18 4c1.5 7-2 13-8 16z"/><path d="M3 21l3-3" stroke-width="2"/></svg><span class="cd"></span><kbd>F</kbd></div>
-      <div class="sk" id="skJump"><svg viewBox="0 0 24 24"><path d="M12 4l6 7h-4v6h-4v-6H6z"/><path d="M6 20h12" stroke-width="2"/></svg><kbd>Space</kbd></div>
-      <div class="sk" id="skGuard"><svg viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6z"/></svg><kbd>RMB</kbd></div>
-      <div class="sk" id="skRoll"><svg viewBox="0 0 24 24"><path d="M12 4a8 8 0 1 1-7.4 5h3.2A5 5 0 1 0 12 7V4z"/><path d="M4 4l4 5H3z"/></svg><span class="cd"></span><kbd>C</kbd></div>
-      <div class="sk big" id="skSlash"><svg viewBox="0 0 24 24"><path d="M19 3l2 2-11 11-2-2z"/><path d="M6 14l4 4-2 2-1-1-2 2-2-2 2-2-1-1z"/></svg><kbd>LMB</kbd></div>
+      <div class="sk" id="skJump"><svg><use href="#i-jump"/></svg><kbd>Space</kbd></div>
+      <div class="sk" id="skRoll"><svg><use href="#i-roll"/></svg><span class="cd"></span><kbd>C</kbd></div>
+      <div class="sk" id="skGuard"><svg><use href="#i-guard"/></svg><kbd>RMB</kbd></div>
+      <div class="sk big" id="skSlash"><svg><use href="#i-attack"/></svg><kbd>LMB</kbd></div>
+      <div class="sk" id="skBloom"><svg><use href="#i-bud"/></svg><span id="budCount" class="cnt"></span><kbd>Q</kbd></div>
+      <div class="sk" id="skWave"><svg><use href="#i-wave"/></svg><span class="cd"></span><kbd>F</kbd></div>
+      <div class="sk" id="skUlt"><svg><use href="#i-ult"/></svg><kbd>R</kbd></div>
     </div>
     <div id="dmg"></div>
-    <div id="hint">WASD move &middot; Shift run &middot; Mouse look (Esc frees the mouse) &middot; E interact &middot; Q Glimmerbuds &middot; hold F sword wave &middot; R ultimate &middot; T tonic &middot; M world map &middot; N mute</div>
   </div>
+  <div id="fps" class="hidden"></div>
 
-  <div id="ultCut"><p><small>Wren's ultimate</small>Verdant Judgment</p><span>Space skip</span></div>
+  <div id="ultCut"><p data-t="Verdant Judgment"></p><span data-t="SPACE  skip"></span></div>
   <div id="ultFlash"></div>
-  <div id="bossCut"><p><b></b><small></small></p><span>Space skip</span></div>
+  <div id="bossCut"><p><b></b><small></small></p><span data-t="SPACE  skip"></span></div>
 
   <div id="shop" class="hidden">
-    <header><div><small>Druid trader</small><h3>Oren</h3></div><p>Your shards <b id="shopPurse">0</b></p></header>
+    <header><h3>Oren</h3><p><svg><use href="#i-shard"/></svg><b id="shopPurse">0</b></p></header>
     <p id="shopSay"></p>
     <ol id="shopList"></ol>
-    <footer>W / S choose &middot; E trade<button id="shopClose">Esc &middot; Leave</button></footer>
+    <footer><span data-t="W / S select   E trade"></span><button id="shopClose" data-t="Leave"></button></footer>
   </div>
 
   <div id="worldmap" class="hidden">
     <canvas id="wmCanvas"></canvas>
-    <div id="wmTitle"><small>World Map</small>Verdant Reach<p id="wmGoal"></p></div>
-    <div id="wmPanel" class="hidden"><small id="wmKind"></small><h3 id="wmName"></h3><p id="wmText"></p><button id="wmGo" class="hidden">Travel</button></div>
-    <nav id="wmPlaces"><button id="wmPlacesBtn" aria-expanded="true">Places</button><ol id="wmPlaceList"></ol></nav>
+    <div id="wmTitle"><span data-t="Verdant Reach"></span><p id="wmGoal"></p></div>
+    <div id="wmPanel" class="hidden"><small id="wmKind"></small><h3 id="wmName"></h3><p id="wmText"></p><button id="wmGo" class="hidden" data-t="Travel"></button></div>
+    <nav id="wmPlaces"><button id="wmPlacesBtn" aria-expanded="true" data-t="Places"></button><ol id="wmPlaceList"></ol></nav>
     <ul id="wmLegend">
-      <li><canvas data-icon="stoneOn"></canvas>Seedstone (travel)</li>
-      <li><canvas data-icon="stone"></canvas>Dormant Seedstone</li>
-      <li><canvas data-icon="beacon"></canvas>Ancient Beacon</li>
-      <li><canvas data-icon="view"></canvas>Viewpoint</li>
-      <li><canvas data-icon="cave"></canvas>Cave</li>
-      <li><canvas data-icon="village"></canvas>Village ruins</li>
+      <li><canvas data-icon="stoneOn"></canvas><span data-t="Seedstone"></span></li>
+      <li><canvas data-icon="stone"></canvas><span data-t="Dormant Seedstone"></span></li>
+      <li><canvas data-icon="beacon"></canvas><span data-t="Ancient Beacon"></span></li>
+      <li><canvas data-icon="camp"></canvas><span data-t="Blight Camp"></span></li>
+      <li><canvas data-icon="view"></canvas><span data-t="Viewpoint"></span></li>
+      <li><canvas data-icon="cave"></canvas><span data-t="Cave"></span></li>
+      <li><canvas data-icon="village"></canvas><span data-t="Village ruins"></span></li>
     </ul>
     <div id="wmZoom"><button id="wmIn" aria-label="Zoom in">+</button><button id="wmOut" aria-label="Zoom out">&minus;</button></div>
-    <button id="wmClose">M / Esc &middot; Close</button>
+    <button id="wmClose" data-t="Close"></button>
   </div>
   <div id="fade"></div>
 
   <div id="menu">
-    <div class="title">
-      <h1>Seed <i>of</i><br><b>Ancient Light</b></h1>
-      <p class="tag">The Blight has turned the forest shrine to ash. Wake the beacons, Eco-Knight.</p>
-    </div>
+    <h1>Seed of<br>Ancient Light</h1>
     <nav class="items">
-      <button id="startBtn" class="item on">New Game</button>
-      <button id="howBtn" class="item">How to Play</button>
-      <button id="soundBtn" class="item">Sound: On</button>
+      <button id="startBtn" class="item on" data-t="New Game"></button>
+      <button id="setBtn" class="item" data-t="Settings"></button>
+      <button id="howBtn" class="item" data-t="Controls"></button>
     </nav>
-    <div id="howto" class="hidden">
-      <h2>How to Play</h2>
-      <ul>
-        <li><b>Goal:</b> awaken the <b>3 Ancient Beacons</b>, then destroy the <b>Blight Core</b> at the Ancient Tree.</li>
-        <li><b>Camera:</b> move the mouse to look around (click the game to capture the mouse, Esc releases it).</li>
-        <li><b>Move:</b> WASD / arrows, relative to the camera. <b>Jump:</b> Space, clears small gaps. <b>Slash:</b> left click (press 3 times for a combo): purifies the ground in front of you.</li>
-        <li><b>Move:</b> WASD walks, hold Shift to run.</li>
-        <li><b>Roll:</b> C rolls forward; hold S to roll back. Don't roll into the river!</li>
-        <li><b>Shield:</b> hold right click to block. Raise it just as a hit lands to <b>parry</b> and stun the enemy.</li>
-        <li>West beacon is wrapped in vines. East beacon is across a river: push the stone block onto the plate.</li>
-        <li>You have 5 hearts. Pink seeds heal you.</li>
-        <li><b>Sword wave:</b> hold <b>F</b> to gather light into your blade, release to fling a crescent that cuts through the Blight and heals the ground it crosses. Full charge hits harder.</li>
-        <li><b>Ultimate:</b> your hits also fill the blade icon. When it glows, press <b>R</b> for <b>Verdant Judgment</b>, a leaping strike that hits everything around you (Space skips the scene).</li>
-        <li><b>Mirrormere:</b> a water city lies south of Riverbend Isle, past the bridge. Ring its three <b>Tide Bells</b> to wake the Heart of the Mere.</li>
-        <li><b>Trading:</b> slain Blight leaves shards (guardians leave 8). Spend them with <b>Oren</b>, the druid in the ruins of Mossbrook, where nothing hunts you. <b>T</b> drinks a tonic.</li>
-        <li><b>Glimmerbuds:</b> heal the forest and seed-pod friends sprout and follow you. Your hits fill <b>Bloom</b>; when full, press <b>Q</b> to send them at the Blight.</li>
-        <li><b>E</b> by the cave mouth or the village gate enters a new area. The village well heals you.</li>
-        <li><b>World map:</b> press <b>M</b>. Walk up to a <b>Seedstone</b> to awaken it, then click it on the map to travel there. Press <b>E</b> on a golden-eye viewpoint to reveal the lands around it. <b>N</b> mutes the sound.</li>
-      </ul>
-      <p class="back">Esc / click to close</p>
-    </div>
-    <div class="ver">v1.0 &middot; AI Game Making 2026</div>
   </div>
 
-  <div id="end" class="panel hidden">
+  <div id="pause" class="hidden">
+    <h2 data-t="Paused"></h2>
+    <nav class="items">
+      <button id="pResume" class="item on" data-t="Resume"></button>
+      <button id="pSettings" class="item" data-t="Settings"></button>
+      <button id="pControls" class="item" data-t="Controls"></button>
+      <button id="pRestart" class="item" data-t="Restart"></button>
+      <button id="pQuit" class="item" data-t="Quit to title"></button>
+    </nav>
+  </div>
+
+  <div id="settings" class="sheet hidden"></div>
+  <div id="howto" class="sheet hidden">
+    <h2 data-t="Controls"></h2>
+    <dl>
+      <dt><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></dt><dd data-t="Move"></dd>
+      <dt><kbd>Shift</kbd></dt><dd data-t="Run"></dd>
+      <dt><kbd data-t="Mouse"></kbd></dt><dd data-t="Look"></dd>
+      <dt><kbd>Space</kbd></dt><dd data-t="Jump"></dd>
+      <dt><kbd data-t="Left click"></kbd></dt><dd data-t="Attack"></dd>
+      <dt><kbd data-t="Right click"></kbd></dt><dd data-t="Guard"></dd>
+      <dt><kbd>C</kbd></dt><dd data-t="Roll"></dd>
+      <dt><kbd>F</kbd></dt><dd data-t="Crescent Wave"></dd>
+      <dt><kbd>R</kbd></dt><dd data-t="Ultimate"></dd>
+      <dt><kbd>Q</kbd></dt><dd data-t="Glimmerbuds"></dd>
+      <dt><kbd>E</kbd></dt><dd data-t="Interact"></dd>
+      <dt><kbd>T</kbd></dt><dd data-t="Drink tonic"></dd>
+      <dt><kbd>M</kbd></dt><dd data-t="Map"></dd>
+      <dt><kbd>Esc</kbd></dt><dd data-t="Pause"></dd>
+    </dl>
+    <footer><button id="howClose" class="main" data-t="Back"></button></footer>
+  </div>
+
+  <div id="story" class="hidden"><div class="plate a"></div><div class="plate b"></div><p></p><span class="go"></span></div>
+
+  <div id="end" class="hidden">
     <h1 id="endTitle"></h1>
     <p id="endText"></p>
-    <div id="endStats"></div>
-    <button id="restartBtn">Play again (R)</button>
+    <dl id="endStats"></dl>
+    <button id="restartBtn" data-t="Play again"></button>
   </div>
 
   <script type="module" src="/src/shrine/main.ts"></script>

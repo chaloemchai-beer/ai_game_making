@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { tr } from './i18n';
 
 /** Action-RPG HUD: HP bar with a trailing damage bar, skill buttons with cooldown sweeps,
  *  a boss bar, a camera-aligned round minimap and pooled floating damage numbers.
@@ -24,6 +25,7 @@ export class Hud {
     $('hpFill').style.width = `${k * 100}%`;
     $('hpLag').style.width = `${this.lag * 100}%`;
     $('hpbar').classList.toggle('low', k <= 0.34);
+    $('hpTicks').style.setProperty('--w', `${100 / maxHearts}%`);
     $('hpText').textContent = `${hearts * HP_PER_HEART} / ${maxHearts * HP_PER_HEART}`;
   }
 
@@ -44,7 +46,7 @@ export class Hud {
     const bar = $('bossBar');
     bar.classList.toggle('hidden', !name);
     if (!name) { this.bossLag = 1; return; }
-    $('bossName').textContent = name;
+    $('bossName').textContent = tr(name);
     this.bossLag = this.bossLag > frac ? Math.max(frac, this.bossLag - dt * 0.5) : frac;
     bar.style.setProperty('--k', `${frac}`);
     bar.style.setProperty('--lag', `${this.bossLag}`);
@@ -77,7 +79,7 @@ export class Hud {
 
   /** Map turns with the camera (up = where the camera looks). */
   drawMap(px: number, pz: number, facing: number, camYaw: number, markers: MapMarker[]) {
-    const g = this.mini, W = g.canvas.width, R = W / 2, range = 26, s = R / range;
+    const g = this.mini, W = g.canvas.width, R = W / 2, range = 34, s = R / range, u = W / 156;
     g.clearRect(0, 0, W, W);
     g.save();
     g.beginPath(); g.arc(R, R, R - 3, 0, Math.PI * 2); g.clip();
@@ -91,9 +93,10 @@ export class Hud {
     }
     for (const m of markers) {
       const x = (m.x - px) * s, y = (m.z - pz) * s;
-      if (x * x + y * y > (R + 6) ** 2 && m.kind === 'enemy') continue;
-      const d = Math.hypot(x, y), k = d > R - 10 ? (R - 10) / d : 1, cx = x * k, cy = y * k; // off-map markers pin to the rim
-      g.save(); g.translate(cx, cy); g.rotate(-camYaw);
+      const d = Math.hypot(x, y);
+      if (d > R - 6 && m.kind !== 'beacon' && m.kind !== 'boss' && m.kind !== 'exit') continue; // only the main goals pin to the rim
+      const k = d > R - 10 * u ? (R - 10 * u) / d : 1, cx = x * k, cy = y * k; // off-map markers pin to the rim
+      g.save(); g.translate(cx, cy); g.rotate(-camYaw); g.scale(u * 0.95, u * 0.95);
       drawMarker(g, m.kind);
       g.restore();
     }
@@ -101,19 +104,23 @@ export class Hud {
     // Player arrow (facing relative to the camera) and ring.
     g.save();
     g.translate(R, R);
-    g.rotate(camYaw - facing + Math.PI);
+    g.rotate(camYaw - facing + Math.PI); g.scale(u, u);
     g.fillStyle = '#fff6d8'; g.strokeStyle = '#1b2a1f'; g.lineWidth = 1.5;
     g.beginPath(); g.moveTo(0, -8); g.lineTo(6, 6); g.lineTo(0, 3); g.lineTo(-6, 6); g.closePath(); g.fill(); g.stroke();
     g.restore();
-    g.strokeStyle = 'rgba(240,230,190,.85)'; g.lineWidth = 3;
-    g.beginPath(); g.arc(R, R, R - 3, 0, Math.PI * 2); g.stroke();
+    g.strokeStyle = 'rgba(236,230,216,.75)'; g.lineWidth = 1.2 * u;
+    g.beginPath(); g.arc(R, R, R - 2 * u, 0, Math.PI * 2); g.stroke();
   }
 
   // ---- damage numbers ----
   private pool: { el: HTMLDivElement; p: THREE.Vector3; t: number; vx: number }[] = [];
   private v = new THREE.Vector3();
   ground: (x: number, z: number) => number = () => 0;
+  /** Show damage figures (notes and heals always show). */
+  numbers = true;
   number(x: number, y: number, z: number, text: string, cls = '') {
+    const plain = /^\d+$/.test(text), shown = plain ? text : tr(text);
+    if (!shown || (plain && !this.numbers)) return;
     let n = this.pool.find((q) => q.t <= 0);
     if (!n) {
       if (this.pool.length >= 24) n = this.pool.reduce((a, b) => (a.t < b.t ? a : b));
@@ -123,7 +130,7 @@ export class Hud {
     n.t = 0.9;
     n.vx = (Math.random() - 0.5) * 0.9;
     n.el.className = `dn ${cls}`;
-    n.el.textContent = text;
+    n.el.textContent = shown;
   }
   updateNumbers(dt: number, camera: THREE.Camera) {
     for (const n of this.pool) {

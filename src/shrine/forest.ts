@@ -130,10 +130,10 @@ function detailify(mat: THREE.Material, kind: 'rock' | 'bark' | 'plaster') {
       ? `vec2 pu = abs(normalize(cross(dFdx(vDW), dFdy(vDW))).y) > 0.7 ? vDW.xz : vec2(vDW.x + vDW.z, vDW.y);
          float big = dFbm(pu * 0.55), fine = dNoise(pu * 7.0) * 0.6 + dNoise(pu * 17.0) * 0.4, crk = 1.0 - smoothstep(0.0, 0.035, abs(dFbm(pu * 0.8 + 3.0) - 0.5)), chip = smoothstep(0.6, 0.66, dFbm(pu * 0.9 + 11.0));
          float dh = fine * 0.45 + (1.0 - chip) * 0.5 - crk * 0.4;
-         diffuseColor.rgb *= mix(0.72, 1.16, big) * mix(0.9, 1.08, fine);
-         diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.62, 0.55, 0.5), chip * 0.8);
-         diffuseColor.rgb *= 1.0 - crk * 0.45;
-         diffuseColor.rgb *= 1.0 - 0.35 * smoothstep(0.45, 0.8, dNoise(vec2(pu.x * 1.6, pu.y * 0.12)));`
+         diffuseColor.rgb *= mix(0.86, 1.12, big) * mix(0.9, 1.08, fine);
+         diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.62, 0.55, 0.5), chip * 0.38);
+         diffuseColor.rgb *= 1.0 - crk * 0.28;
+         diffuseColor.rgb *= 1.0 - 0.24 * smoothstep(0.45, 0.8, dNoise(vec2(pu.x * 1.6, pu.y * 0.12)));`
       : kind === 'rock'
       ? `float dh = dNoise(vDW.xz * 2.6 + vDW.y * 1.7) * 0.7 + dNoise(vDW.xz * 6.0 + vDW.y * 5.0) * 0.3;
          diffuseColor.rgb *= mix(0.62, 1.22, dh);
