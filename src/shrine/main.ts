@@ -215,9 +215,10 @@ function doSlash() {
   const step = knight.slash();
   if (!step) return;
   const fin = step === 3; // combo finisher: wider, longer, 2 damage
-  const range = SLASH_RANGE * (fin ? 1.3 : 1), half = SLASH_HALF * (fin ? 1.4 : 1);
+  const air = step === 4; // jump attack: wide downward cleave
+  const range = SLASH_RANGE * (fin ? 1.3 : air ? 1.15 : 1), half = SLASH_HALF * (fin ? 1.4 : air ? 1.5 : 1);
   sfx.slash();
-  if (fin) { sfx.heavy(); shake = Math.max(shake, 0.2); }
+  if (fin || air) { sfx.heavy(); shake = Math.max(shake, 0.2); }
   const p = knight.pos, f = knight.facing;
   arc.scale.setScalar(fin ? 1.3 : 1);
   arc.position.x = p.x; arc.position.z = p.z;
@@ -299,6 +300,22 @@ function slashNumbers(list: Enemies, fin: boolean, run: () => Enemy[], bud = fal
   return killed;
 }
 const dmgRoll = (fin: boolean) => Math.round((fin ? 260 : 120) + Math.random() * (fin ? 90 : 50));
+
+/** Landing after a jump attack: a shockwave that hits everything close around Wren. */
+function doSlam() {
+  const p = knight.pos;
+  sfx.heavy(); shake = Math.max(shake, 0.35);
+  if (cave) {
+    const killed = slashNumbers(cave.enemies, true, () => cave!.enemies.slash(p.x, p.z, knight.facing, 2.4, Math.PI, 1));
+    for (const e of killed) { sfx.kill(); cave.puffs.emit(e.obj.position.x, e.obj.position.z, 12, e.radius * 1.5, 3); }
+    cave.puffs.emit(p.x, p.z, 18, 1.6, 2);
+    return;
+  }
+  fx.ring(p.x, p.z, 2.6, 0xd8ffb0, 0.35);
+  puffs.emit(p.x, p.z, 18, 1.6, 2);
+  map.restoreCircle(p.x, p.z, 2.2);
+  if (strike(p.x, p.z, knight.facing, 2.4, Math.PI, true, false)) buds.charge(0.15);
+}
 
 function commandBuds() {
   if (state !== 'play' || cave || fading) return;
@@ -509,6 +526,7 @@ function updateZone(dt: number, z: Zone) {
   knight.move(dx, dz, dt, z);
   if (knight.takeQueued()) doSlash();
   if (knight.landed) z.puffs.emit(knight.pos.x, knight.pos.z, 6, 0.5, 1.5);
+  if (knight.slam) doSlam();
   knight.update(dt, z);
   z.enemies.update(dt, knight, z, (x, zz, e) => hurtBy(z.enemies, z.sparkles, x, zz, e));
   if (talkT > 0 && (talkT -= dt) <= 0) talk(null);
@@ -585,6 +603,7 @@ function update(dt: number) {
   }
   if (knight.takeQueued()) doSlash();
   if (knight.landed) { const lp = knight.pos; puffs.emit(lp.x, lp.z, 6, 0.5, 1.5); }
+  if (knight.slam) doSlam();
   if (knight.update(dt, map) === 'fell') { sfx.hurt(); shake = 0.4; }
   if (knight.dashTime > 0) sparkles.emit(knight.pos.x, knight.pos.z, 2, 0.6, 1.2);
 

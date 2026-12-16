@@ -10,6 +10,7 @@ export const SLASH_RANGE = 3.2;
 export const SLASH_HALF = 1.0; // radians, ~115 degree fan
 const JUMP_V = 7.5, GRAVITY = 24; // ~1.2 m apex, ~0.62 s airtime
 const JUMP_T = 0.62;
+const AIR_SLASH_T = 0.42;
 const ROLL_T = 0.5;        // roll duration (s); 'dash' fields below now mean the roll
 const ROLL_CD = 0.75;
 const ROLL_SPEED = 10;
@@ -42,6 +43,8 @@ export class Knight {
   airY = 0; vy = 0;
   /** Set for one frame on touchdown (read by main for the landing puff). */
   landed = false;
+  /** Air slash: timer, one per jump; `slam` is set for one frame when an air slash lands. */
+  airSlashT = 0; private airSlashed = false; slam = false;
   kbx = 0; kbz = 0;
   lastSafe = new THREE.Vector3();
   private wpose: WrenPose | null = null;
@@ -118,7 +121,7 @@ export class Knight {
   }
 
   reset(x: number, z: number) {
-    Object.assign(this, { facing: Math.PI, hearts: 5, maxHearts: 5, invuln: 0, hurtTime: 0, dashTime: 0, dashCd: 0, slashCd: 0, slashT: 0, combo: 0, comboT: 0, queued: false, falling: 0, airY: 0, vy: 0, kbx: 0, kbz: 0, blocking: false, running: false, parryT: 0 });
+    Object.assign(this, { facing: Math.PI, hearts: 5, maxHearts: 5, invuln: 0, hurtTime: 0, dashTime: 0, dashCd: 0, slashCd: 0, slashT: 0, combo: 0, comboT: 0, queued: false, falling: 0, airY: 0, vy: 0, airSlashT: 0, airSlashed: false, slam: false, kbx: 0, kbz: 0, blocking: false, running: false, parryT: 0 });
     this.obj.position.set(x, 0, z);
     this.lastSafe.set(x, 0, z);
   }
@@ -127,6 +130,15 @@ export class Knight {
    *  A press during the last moments of a swing is buffered and fires when the swing ends (takeQueued). */
   slash(): number {
     if (this.falling > 0 || this.dashTime > 0 || this.blocking) return 0;
+    if (this.airY > 0) {
+      // Jump attack: a downward cleave with a brief hang, then a slam on landing.
+      if (this.airSlashed) return 0;
+      this.airSlashed = true;
+      this.airSlashT = AIR_SLASH_T;
+      this.vy = Math.max(this.vy, 2.5);
+      this.slashCd = 0.3; this.slashT = 0.2; this.combo = 0; this.comboT = 0;
+      return 4;
+    }
     if (this.slashCd > 0) { if (this.slashCd < 0.28 && this.comboT > 0 && this.combo < 3) this.queued = true; return 0; }
     const step = this.comboT > 0 && this.combo < 3 ? this.combo + 1 : 1;
     this.combo = step;
@@ -234,6 +246,8 @@ export class Knight {
   update(dt: number, map: Ground): 'fell' | null {
     this.t += dt;
     this.landed = false;
+    this.slam = false;
+    this.airSlashT = Math.max(0, this.airSlashT - dt);
     this.parryT = Math.max(0, this.parryT - dt);
     this.dashCd = Math.max(0, this.dashCd - dt);
     this.dashTime = Math.max(0, this.dashTime - dt);
@@ -261,7 +275,7 @@ export class Knight {
     } else if (this.airY > 0) {
       this.vy -= GRAVITY * dt;
       this.airY += this.vy * dt;
-      if (this.airY <= 0) { this.airY = 0; this.vy = 0; this.landed = true; }
+      if (this.airY <= 0) { this.airY = 0; this.vy = 0; this.landed = true; if (this.airSlashed) this.slam = true; this.airSlashed = false; this.airSlashT = 0; }
     } else if (this.dashTime <= 0) {
       if (map.walkable(p.x, p.z)) this.lastSafe.set(p.x, 0, p.z);
       else this.falling = 0.7;
@@ -276,7 +290,10 @@ export class Knight {
       if (!busy) this.play(this.blocking ? 'Block' : !this.moving ? 'Idle' : this.running ? 'Run' : 'Walk');
       this.mixer.update(dt);
       const gs = dt > 0 ? Math.hypot(this.pos.x - this.prevX, this.pos.z - this.prevZ) / dt : 0;
-      this.wpose?.update(dt, this.t, this.cur === 'Idle' || this.cur === 'Walk' || this.cur === 'Run', this.cur === 'Walk', Math.min(gs, 9), this.cur === 'Run');
+      const si = ['Slash', 'Slash2', 'Slash3'].indexOf(this.cur), sa = si >= 0 ? this.acts[this.cur] : null;
+      const atk = this.airSlashT > 0 ? 4 : sa && sa.isRunning() ? si + 1 : 0;
+      const ap = atk === 4 ? 1 - this.airSlashT / AIR_SLASH_T : sa ? sa.time / sa.getClip().duration : 0;
+      this.wpose?.update(dt, this.t, this.cur === 'Idle' || this.cur === 'Walk' || this.cur === 'Run', this.cur === 'Walk', Math.min(gs, 9), this.cur === 'Run', atk, ap);
       if (this.head && this.cur.startsWith('Slash')) this.levelHead();
     }
     this.prevX = this.pos.x; this.prevZ = this.pos.z;
