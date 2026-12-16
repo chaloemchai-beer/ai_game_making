@@ -276,7 +276,7 @@ export class Knight {
       if (!busy) this.play(this.blocking ? 'Block' : !this.moving ? 'Idle' : this.running ? 'Run' : 'Walk');
       this.mixer.update(dt);
       const gs = dt > 0 ? Math.hypot(this.pos.x - this.prevX, this.pos.z - this.prevZ) / dt : 0;
-      this.wpose?.update(dt, this.t, this.cur === 'Idle' || this.cur === 'Walk', this.cur === 'Walk', Math.min(gs, 6));
+      this.wpose?.update(dt, this.t, this.cur === 'Idle' || this.cur === 'Walk' || this.cur === 'Run', this.cur === 'Walk', Math.min(gs, 9), this.cur === 'Run');
       if (this.head && this.cur.startsWith('Slash')) this.levelHead();
     }
     this.prevX = this.pos.x; this.prevZ = this.pos.z;
