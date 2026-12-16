@@ -118,7 +118,7 @@ export class Knight {
     return true;
   }
 
-  /** Ctrl: roll toward (dx, dz). back = roll away from the facing while still facing forward. */
+  /** C: roll toward (dx, dz). back = roll away from the facing while still facing forward. */
   dash(dx: number, dz: number, back: boolean) {
     if (this.dashCd > 0 || this.falling > 0) return false;
     this.rollBack = back;
