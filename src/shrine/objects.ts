@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { DarkTree } from './blighted';
 import { SPOTS, type ShrineMap } from './map';
 
 const std = (color: number, extra: THREE.MeshStandardMaterialParameters = {}) => new THREE.MeshStandardMaterial({ color, flatShading: true, ...extra });
@@ -18,9 +19,7 @@ export class Shrine {
   gateOpen = false;
   private gate: THREE.Mesh;
   private gateMat = new THREE.MeshBasicMaterial({ color: 0xb050ff, transparent: true, opacity: 0.28, side: THREE.DoubleSide, depthWrite: false });
-  private treeLeaves = std(0x6a6470);
-  private treeTrunk = std(0x5a524e);
-  private tree = new THREE.Group();
+  private tree = new DarkTree();
   private treeBloom = 0;
   private vineGeo = new THREE.TorusKnotGeometry(0.35, 0.12, 40, 6, 2, 3);
   private vineMat = std(0x3a1d4a, { emissive: 0x5a1a6a, emissiveIntensity: 0.5 });
@@ -58,16 +57,7 @@ export class Shrine {
     this.gate.position.y = 2.5;
     scene.add(this.gate);
 
-    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 1.2, 5, 8), this.treeTrunk);
-    trunk.position.y = 2.5;
-    this.tree.add(trunk);
-    for (const [x, y, z, s] of [[0, 5.6, 0, 2.4], [1.6, 4.8, 0.6, 1.6], [-1.5, 4.9, -0.5, 1.7], [0.3, 4.6, -1.6, 1.5]]) {
-      const leaf = new THREE.Mesh(new THREE.IcosahedronGeometry(s, 0), this.treeLeaves);
-      leaf.position.set(x, y, z);
-      this.tree.add(leaf);
-    }
-    this.tree.traverse((o) => { o.castShadow = true; });
-    scene.add(this.tree);
+    scene.add(this.tree.group);
   }
 
   reset() {
@@ -94,9 +84,8 @@ export class Shrine {
     this.gateOpen = false;
     this.gate.visible = true;
     this.gateMat.opacity = 0.28;
-    this.treeLeaves.color.setHex(0x6a6470);
-    this.treeTrunk.color.setHex(0x5a524e);
-    this.tree.scale.setScalar(1);
+    this.tree.bloom = 0;
+    this.tree.group.scale.setScalar(1);
     this.treeBloom = 0;
   }
 
@@ -166,10 +155,10 @@ export class Shrine {
     } else if (this.gate.visible) this.gate.rotation.y += dt * 0.3;
     if (this.treeBloom > 0 && this.treeBloom < 1) {
       this.treeBloom = Math.min(1, this.treeBloom + dt * 0.6);
-      this.treeLeaves.color.setHex(0x6a6470).lerp(new THREE.Color(0x3fbf4a), this.treeBloom);
-      this.treeTrunk.color.setHex(0x5a524e).lerp(new THREE.Color(0x7a5534), this.treeBloom);
-      this.tree.scale.setScalar(1 + Math.sin(this.treeBloom * Math.PI) * 0.15 + this.treeBloom * 0.2);
+      this.tree.bloom = this.treeBloom;
+      this.tree.group.scale.setScalar(1 + Math.sin(this.treeBloom * Math.PI) * 0.08 + this.treeBloom * 0.06);
     }
+    this.tree.update(dt, time);
   }
 }
 

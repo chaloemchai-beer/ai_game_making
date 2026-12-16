@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { buildVineGate } from './blighted';
 
 export const TILE = 1.25;
 const BLIGHT = new THREE.Color(0x4b4552);
@@ -273,16 +274,7 @@ export class ShrineMap implements Ground {
       p.castShadow = true;
       scene.add(p);
     }
-    for (const sx of [-2.7, 2.7]) {
-      const p = new THREE.Mesh(new THREE.BoxGeometry(0.8, 4, 0.8), stone);
-      p.position.set(sx, 2, 15);
-      p.castShadow = true;
-      scene.add(p);
-    }
-    const lintel = new THREE.Mesh(new THREE.BoxGeometry(6.6, 0.8, 1), stone);
-    lintel.position.set(0, 4.3, 15);
-    lintel.castShadow = true;
-    scene.add(lintel);
+    buildVineGate(scene, 0, 15);
     // Bridge planks (hidden below until raised).
     this.bridge = new THREE.Group();
     const plank = new THREE.MeshStandardMaterial({ color: 0xa07a4e, flatShading: true });
