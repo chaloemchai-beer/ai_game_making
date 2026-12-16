@@ -10,6 +10,7 @@ import { Enemies, type Enemy } from './enemies';
 import { Shrine, Life, type Beacon } from './objects';
 import { Visuals } from './visuals';
 import { ThornHusk } from './thornhusk';
+import { MenuRays } from './menurays';
 
 type State = 'menu' | 'play' | 'finale' | 'end';
 
@@ -17,6 +18,7 @@ const { renderer, scene, camera } = createScene(document.getElementById('app')!)
 const map = new ShrineMap(scene);
 const visuals = new Visuals(renderer, scene, camera, map);
 const knight = new Knight(scene);
+const menuRays = new MenuRays(scene, SPOTS.start.x, SPOTS.start.z);
 const enemies = new Enemies(scene);
 const husk = new ThornHusk(scene);
 let huskSeen = false, armorHint = false;
@@ -364,7 +366,7 @@ function updateCamera(dt: number) {
     // Low, slow drift past Wren toward the shrine, like a living painting.
     menuAngle += dt;
     const sway = Math.sin(menuAngle * 0.12);
-    camera.position.set(SPOTS.start.x - 4.5 + sway * 1.2, 1.9 + Math.sin(menuAngle * 0.2) * 0.15, SPOTS.start.z + 7.5);
+    camera.position.set(SPOTS.start.x - 3.5 + sway * 0.5, 2.3 + Math.sin(menuAngle * 0.2) * 0.12, SPOTS.start.z + 6.5);
     camera.lookAt(SPOTS.start.x + 2.5 + sway * 0.6, 2.4, SPOTS.start.z - 10);
     return;
   }
@@ -415,6 +417,7 @@ renderer.setAnimationLoop(() => {
 
   visuals.update(dt, now / 1000, map.percent);
 
+  menuRays.update(dt, state === 'menu');
   updateCamera(dt);
   visuals.render();
 });
