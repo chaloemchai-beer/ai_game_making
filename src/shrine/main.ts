@@ -10,6 +10,7 @@ import { Enemies, type Enemy } from './enemies';
 import { Shrine, Life, type Beacon } from './objects';
 import { Visuals } from './visuals';
 import { ThornHusk } from './thornhusk';
+import { MenuRays } from './menurays';
 
 type State = 'menu' | 'play' | 'finale' | 'end';
 
@@ -17,6 +18,7 @@ const { renderer, scene, camera } = createScene(document.getElementById('app')!)
 const map = new ShrineMap(scene);
 const visuals = new Visuals(renderer, scene, camera, map);
 const knight = new Knight(scene);
+const menuRays = new MenuRays(scene, SPOTS.start.x, SPOTS.start.z);
 const enemies = new Enemies(scene);
 const husk = new ThornHusk(scene);
 let huskSeen = false, armorHint = false;
@@ -58,8 +60,8 @@ const keys = new Set<string>();
 addEventListener('keydown', (e) => {
   if (e.repeat) return;
   keys.add(e.code);
-  if (e.code === 'KeyM') sfx.toggleMute();
-  if (state === 'menu' && e.code === 'Enter') startGame();
+  if (e.code === 'KeyM') { sfx.toggleMute(); soundLabel(); }
+  if (state === 'menu') menuKey(e.code);
   else if (state === 'end' && (e.code === 'KeyR' || e.code === 'Enter')) startGame();
   else if (state === 'play') {
     if (e.code === 'Space' && knight.jump()) sfx.jump();
@@ -91,6 +93,27 @@ addEventListener('pointerup', (e) => { if (e.button === 2) knight.block(false); 
 addEventListener('blur', () => knight.block(false));
 renderer.domElement.addEventListener('contextmenu', (e) => e.preventDefault());
 $('startBtn').addEventListener('click', startGame);
+// ---- title menu: arrow keys / WS move the leaf marker, Enter picks ----
+const menuItems = [...document.querySelectorAll<HTMLElement>('#menu .item')];
+let menuSel = 0;
+const howto = $('howto');
+const soundLabel = () => { $('soundBtn').textContent = `Sound: ${sfx.muted ? 'Off' : 'On'}`; };
+function menuFocus(i: number) {
+  menuSel = (i + menuItems.length) % menuItems.length;
+  menuItems.forEach((el, k) => el.classList.toggle('on', k === menuSel));
+}
+menuItems.forEach((el, i) => el.addEventListener('mouseenter', () => menuFocus(i)));
+$('howBtn').addEventListener('click', () => howto.classList.toggle('hidden'));
+howto.addEventListener('click', () => howto.classList.add('hidden'));
+$('soundBtn').addEventListener('click', () => { sfx.toggleMute(); soundLabel(); });
+knight.reset(SPOTS.start.x, SPOTS.start.z); // stand Wren in the title shot
+knight.facing = Math.PI * 0.85;
+function menuKey(code: string) {
+  if (code === 'Escape') howto.classList.add('hidden');
+  else if (code === 'ArrowUp' || code === 'KeyW') menuFocus(menuSel - 1);
+  else if (code === 'ArrowDown' || code === 'KeyS') menuFocus(menuSel + 1);
+  else if (code === 'Enter' || code === 'Space') menuItems[menuSel].click();
+}
 $('restartBtn').addEventListener('click', startGame);
 
 // ---- flow ----
@@ -340,9 +363,11 @@ const look = new THREE.Vector3();
 const focus = new THREE.Vector3();
 function updateCamera(dt: number) {
   if (state === 'menu') {
-    menuAngle += dt * 0.1;
-    camera.position.set(Math.sin(menuAngle) * 46, 30, Math.cos(menuAngle) * 46);
-    camera.lookAt(0, 0, 0);
+    // Low, slow drift past Wren toward the shrine, like a living painting.
+    menuAngle += dt;
+    const sway = Math.sin(menuAngle * 0.12);
+    camera.position.set(SPOTS.start.x - 3.5 + sway * 0.5, 2.3 + Math.sin(menuAngle * 0.2) * 0.12, SPOTS.start.z + 6.5);
+    camera.lookAt(SPOTS.start.x + 2.5 + sway * 0.6, 2.4, SPOTS.start.z - 10);
     return;
   }
   const finale = state === 'finale';
@@ -392,6 +417,7 @@ renderer.setAnimationLoop(() => {
 
   visuals.update(dt, now / 1000, map.percent);
 
+  menuRays.update(dt, state === 'menu');
   updateCamera(dt);
   visuals.render();
 });

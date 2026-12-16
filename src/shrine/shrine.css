@@ -11,3 +11,28 @@
 .alt a { color: #9dff7a; opacity: .7; }
 #bossBar { position: fixed; top: 64px; left: 50%; transform: translateX(-50%); width: min(420px, 70vw); text-align: center; font-weight: 800; letter-spacing: .08em; text-shadow: 0 2px 6px #000; }
 #bossBar i { display: block; height: 10px; margin-top: 4px; border-radius: 6px; border: 1px solid rgba(255,255,255,.5); background: linear-gradient(90deg, #ff4a6a calc(var(--k, 1) * 100%), rgba(0,0,0,.45) 0); }
+
+/* ---- title screen: live forest behind, title top-left, text menu bottom-left ---- */
+#menu { position: fixed; inset: 0; pointer-events: none; font-family: 'Palatino Linotype', Palatino, 'Book Antiqua', Georgia, serif;
+  background: radial-gradient(ellipse at 78% 40%, transparent 35%, rgba(6,14,8,.55) 100%), linear-gradient(90deg, rgba(6,14,8,.72) 0%, rgba(6,14,8,.25) 38%, transparent 60%); }
+#menu > * { pointer-events: auto; }
+#menu .title { position: absolute; left: 7vw; top: 9vh; max-width: 40vw; }
+#menu h1 { margin: 0; font-size: clamp(40px, 6.4vw, 92px); line-height: .95; font-weight: 400; font-variant: small-caps; letter-spacing: .04em; color: #f4f0dc;
+  text-shadow: 0 0 24px rgba(190,255,150,.35), 0 3px 10px rgba(0,0,0,.7); }
+#menu h1 i { font-size: .42em; font-style: normal; letter-spacing: .25em; vertical-align: middle; opacity: .8; }
+#menu h1 b { font-weight: 400; color: #c8ff9e; }
+#menu .tag { margin: 14px 0 0; font-size: clamp(13px, 1.2vw, 17px); font-style: italic; color: #e8e3c9; opacity: .82; text-shadow: 0 1px 4px #000; }
+#menu .items { position: absolute; left: 9vw; bottom: 14vh; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+#menu .item { all: unset; cursor: pointer; position: relative; padding: 3px 0 3px 30px; font-size: clamp(20px, 2vw, 28px); font-variant: small-caps; letter-spacing: .06em;
+  color: rgba(244,240,220,.72); text-shadow: 0 2px 6px rgba(0,0,0,.8); transition: color .2s, transform .2s; }
+#menu .item.small { font-size: clamp(14px, 1.2vw, 17px); opacity: .7; margin-top: 10px; }
+#menu .item::before { content: ''; position: absolute; left: 6px; top: 50%; width: 12px; height: 12px; border-radius: 0 70% 0 70%;
+  background: #9dff7a; box-shadow: 0 0 10px #9dff7a; transform: translateY(-50%) rotate(45deg) scale(0); transition: transform .2s; }
+#menu .item.on { color: #fffbe8; transform: translateX(6px); }
+#menu .item.on::before { transform: translateY(-50%) rotate(45deg) scale(1); }
+#menu .ver { position: absolute; right: 2.5vw; bottom: 2.5vh; font-size: 13px; color: rgba(244,240,220,.6); text-shadow: 0 1px 3px #000; }
+#howto { position: absolute; left: 36vw; bottom: 10vh; width: min(560px, 56vw); padding: 22px 28px; border-radius: 14px; background: rgba(10,20,12,.78);
+  backdrop-filter: blur(6px); border: 1px solid rgba(200,255,160,.25); color: #efeedd; font-size: 15px; }
+#howto h2 { margin: 0 0 8px; font-weight: 400; font-variant: small-caps; letter-spacing: .06em; color: #c8ff9e; }
+#howto ul { margin: 0; padding-left: 18px; line-height: 1.55; font-family: system-ui, sans-serif; font-size: 14px; }
+#howto .back { margin: 10px 0 0; font-size: 12px; opacity: .6; }

@@ -28,21 +28,32 @@
     <div id="hint">Mouse look (click to capture, Esc to release) &middot; WASD move &middot; Left click slash (3x = combo) &middot; Space jump &middot; Shift run &middot; C roll (S = back roll) &middot; Right click hold block (tap as it hits = parry) &middot; E awaken &middot; M mute</div>
   </div>
 
-  <div id="menu" class="panel">
-    <h1>Seed of <b>Ancient Light</b></h1>
-    <p class="tag">The Blight has turned the forest shrine to grey ash. You are its Eco-Knight.</p>
-    <ul>
-      <li><b>Goal:</b> awaken the <b>3 Ancient Beacons</b>, then destroy the <b>Blight Core</b> at the Ancient Tree.</li>
-      <li><b>Camera:</b> move the mouse to look around (click the game to capture the mouse, Esc releases it).</li>
-      <li><b>Move:</b> WASD / arrows, relative to the camera. <b>Jump:</b> Space, clears small gaps. <b>Slash:</b> left click (press 3 times for a combo): purifies the ground in front of you.</li>
-      <li><b>Move:</b> WASD walks, hold Shift to run.</li>
-      <li><b>Roll:</b> C rolls forward; hold S to roll back. Don't roll into the river!</li>
-      <li><b>Shield:</b> hold right click to block. Raise it just as a hit lands to <b>parry</b> and stun the enemy.</li>
-      <li>West beacon is wrapped in vines. East beacon is across a river: push the stone block onto the plate.</li>
-      <li>You have 5 hearts. Pink seeds heal you.</li>
-    </ul>
-    <button id="startBtn">Start (Enter)</button>
-    <p class="alt"><a href="./bloomwave.html">Earlier prototype: BloomWave 3D</a></p>
+  <div id="menu">
+    <div class="title">
+      <h1>Seed <i>of</i><br><b>Ancient Light</b></h1>
+      <p class="tag">The Blight has turned the forest shrine to ash. Wake the beacons, Eco-Knight.</p>
+    </div>
+    <nav class="items">
+      <button id="startBtn" class="item on">New Game</button>
+      <button id="howBtn" class="item">How to Play</button>
+      <button id="soundBtn" class="item">Sound: On</button>
+      <a class="item small" href="./bloomwave.html">Earlier Prototype</a>
+    </nav>
+    <div id="howto" class="hidden">
+      <h2>How to Play</h2>
+      <ul>
+        <li><b>Goal:</b> awaken the <b>3 Ancient Beacons</b>, then destroy the <b>Blight Core</b> at the Ancient Tree.</li>
+        <li><b>Camera:</b> move the mouse to look around (click the game to capture the mouse, Esc releases it).</li>
+        <li><b>Move:</b> WASD / arrows, relative to the camera. <b>Jump:</b> Space, clears small gaps. <b>Slash:</b> left click (press 3 times for a combo): purifies the ground in front of you.</li>
+        <li><b>Move:</b> WASD walks, hold Shift to run.</li>
+        <li><b>Roll:</b> C rolls forward; hold S to roll back. Don't roll into the river!</li>
+        <li><b>Shield:</b> hold right click to block. Raise it just as a hit lands to <b>parry</b> and stun the enemy.</li>
+        <li>West beacon is wrapped in vines. East beacon is across a river: push the stone block onto the plate.</li>
+        <li>You have 5 hearts. Pink seeds heal you.</li>
+      </ul>
+      <p class="back">Esc / click to close</p>
+    </div>
+    <div class="ver">v1.0 &middot; AI Game Making 2026</div>
   </div>
 
   <div id="end" class="panel hidden">
