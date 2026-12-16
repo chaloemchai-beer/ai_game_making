@@ -60,10 +60,10 @@ addEventListener('keydown', (e) => {
   else if (state === 'end' && (e.code === 'KeyR' || e.code === 'Enter')) startGame();
   else if (state === 'play') {
     if (e.code === 'Space') doSlash();
-    if (e.code.startsWith('Control') || e.code === 'KeyC') doDash();
+    if (e.code === 'KeyC') doDash();
     if (e.code === 'KeyE') tryAwaken(true);
   }
-  if (e.code === 'Space' || (state === 'play' && e.ctrlKey)) e.preventDefault(); // keep Ctrl+S/D/F etc. from firing browser actions
+  if (e.code === 'Space') e.preventDefault();
 });
 addEventListener('keyup', (e) => keys.delete(e.code));
 addEventListener('blur', () => keys.clear());

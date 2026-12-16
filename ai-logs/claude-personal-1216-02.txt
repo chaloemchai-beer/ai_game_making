@@ -3488,3 +3488,108 @@ Tab Context:
 ?? ai-logs/claude-personal-1216-02.txt.txt
 
 [2026-12-16 06:06:35] CLAUDE -> tool Bash: {"command": "python \"C:/Users/chale/AppData/Local/Temp/claude/s/357742529586/scratchpad/jsonl2txt.py\" \"C:/Users/chale/.claude/projects/D--Side-Project-ai-game-making/a29e8aab-29bd-4fbc-b7a7-8cb1f9428cc5.jsonl\" ai-logs/claude-personal-1216-02.txt && sed -i 's/chaloemchai\\.ai@gmail\\.com/[REDACTED-EMAIL]/g' ai-logs/claude-personal-1216-02.txt && echo \"secrets:\" && grep -rhoE \"ABSK[A-Za-z0-9+/=_-]{12,}|sk-ant-[A-Za-z0-9_-]{10,}|AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{20,}|[A-Za-z0-9._%+-]+@gmail\\.com\" ai-logs | sort | uniq -c; git add index.html public/models/wren.glb src/game/audio.ts src/shr ...[673 more chars]
+
+[2026-12-16 06:06:47]   result: 768 entries
+secrets:
+warning: in the working copy of 'ai-logs/claude-personal-1216-02.txt', LF will be replaced by CRLF the next time Git touches it
+38d455c Add walk/run, Ctrl roll (forward/back), shield block and parry for Wren
+
+[2026-12-16 06:06:51] CLAUDE -> tool SendMessage: {"to": "งานต่อเนื่องเรื่อง handshake", "summary": "Tell other session to pull new controls", "message": "Heads-up: I pushed 38d455c to main, which changes src/shrine files; pull before you edit them again.\nChanged: knight.ts (walk/run speeds, Ctrl roll forward/back, block + parry, new anims), main.ts (input: Shift = run, Ctrl or C = roll, right mouse hold = block; enemy hit callback handles block/parry), enemies.ts (hit callback passes the enemy; new parried()), src/game/audio.ts (block/parry sfx), index.html (HUD ROLL label, hint and menu text), public/models/wren.glb (8 animations now).\nTh ...[237 more chars]
+
+[2026-12-16 06:06:52]   result: {"success":true,"message":"“Tell other session to pull new controls” → งานต่อเนื่องเรื่อง handshake (another Claude session on this machine; in that session's inbox, not yet read by its Claude — a [Cross-session delivery notice] follows if that session holds it (usually a different permission mode) or refuses it)","msg_id":"997ba4f1-2642-4777-8a61-1a5ee64d7b4e"}
+
+[2026-12-16 06:07:03] CLAUDE:
+Wren can now walk, run, roll, block and parry. It's committed and pushed to main as `38d455c`.
+
+**Controls**
+
+| Input | Action |
+|---|---|
+| WASD | Walk (Walk animation) |
+| Shift (hold) + direction | Run (Run animation) |
+| Ctrl or C | Forward roll toward the direction you're pressing (Roll animation, about 0.5 s, invulnerable during the roll) |
+| Ctrl or C + S, or with no direction | Back roll, still facing forward (RollBack animation) |
+| Right click (hold) | Raise the shield. Blocks hits from the front, and you move at about half walking speed |
+| Raise the shield within 0.25 s before a hit | **Parry**: chime and sparkles, "Parry!" appears, and the enemy is knocked back, stunned about 1.6 s and loses 1 HP. A small enemy dies after 2 parries |
+
+**Animations**
+- **New in Blender**: Walk, Roll, RollBack, Block, Parry. In the Parry the shield pushes straight forward.
+- **Fixed**: the bob in Idle and Run was moving the body sideways instead of down. It now bobs down correctly.
+- **Size**: the model file is now 1.08 MB with 8 animations.
+
+**Tests**
+- **Ran**: the build passes. I stepped the game clock in the browser and checked each action. All worked and there were no console errors:
+  - Walk and Run play their animations.
+  - The forward roll and the back roll both work.
+  - Raising the shield just before a hit gives a parry; raising it early gives a normal block.
+  - A hit from behind still costs a heart.
+  - You can't slash while rolling.
+  - A parry on a real slime stuns it and takes 1 HP; a second parry kills it.
+- **Not tested**: playing with real keys and mouse. The preview tab was in the background and running at very low frame rate. I also haven't seen the roll clearly in the game.
+
+**⚠️ Ctrl + W problem**
+- If you're holding W and press Ctrl, Chrome may treat it as Ctrl + W and **close the tab**. A web page can't block that shortcut.
+- I blocked the other Ctrl shortcuts (such as Ctrl + S and Ctrl + D) during play, and added **C** as a second roll key.
+- If testers often hit this, I suggest making C or Space the main roll key.
+
+**Rules and the other session**
+- I updated this session's log (`1216-02`) and scanned it before committing. No tokens or email addresses.
+- I told the other session that I changed `knight.ts`, `main.ts`, `enemies.ts`, `audio.ts` and `index.html`, so it should pull before editing them.
+
+[2026-12-16 06:08:55] USER:
+เปลี่ยนปุ่มกลิ้งเป็น C แทน Ctrl และแก้ตอนวิ่งไม่ควรเงยหน้านะ
+
+[2026-12-16 06:09:02] CLAUDE -> tool mcp__ccd_turn__update_plan: {"items": [{"content": "Fix Run lean in Blender and re-export", "status": "in_progress"}, {"content": "Switch roll key to C only", "status": "pending"}, {"content": "Build, check, update log, commit, push", "status": "pending"}], "intro": "Fixing the run pose and moving roll to C.", "scope": "continuation"}
+
+[2026-12-16 06:09:02]   result: Plan shown (3 steps).
+
+[2026-12-16 06:09:04] CLAUDE -> tool mcp__blender__execute_blender_code: {"code": "import bpy\nt = bpy.data.texts['build_moves']; s = t.as_string()\ns = s.replace(\"A = [('Spine','X',-10),('Spine','Z',-8)]\", \"A = [('Spine','X',14),('Spine','Z',-8),('Neck','X',-8)]\")\ns = s.replace(\"B = [('Spine','X',-10),('Spine','Z',8)]\", \"B = [('Spine','X',14),('Spine','Z',8),('Neck','X',-8)]\")\ns = s.replace(\"ARM.animation_data.action = bpy.data.actions['Parry']\", \"ARM.animation_data.action = bpy.data.actions['Run']\")\nt.clear(); t.write(s); exec(s); print('ok')", "user_prompt": "เปลี่ยนปุ่มกลิ้งเป็น C แทน Ctrl และแก้ตอนวิ่งไม่ควรเงยหน้านะ"}
+
+[2026-12-16 06:09:05] CLAUDE -> tool mcp__blender__look: {"mode": "frames", "frames": [1, 10], "view": [1, -0.3, 0.1], "target": ["Armature"], "shading": "material", "max_size": 700}
+
+[2026-12-16 06:09:08]   result: {"result":"Code executed successfully: ok\n"}
+
+[2026-12-16 06:09:11]   result: <image> [Image: source: C:\Users\chale\.claude\projects\D--Side-Project-ai-game-making\a29e8aab-29bd-4fbc-b7a7-8cb1f9428cc5\tool-results\mcp-blender-blob-1797401350816-vlqdj1.png] Frames left to right, top to bottom: 1, 10. Framed 4 objects, 0.45 x 0.84 x 0.95 m across, centred at [0.01, -0.1, 0.52].
+
+[2026-12-16 06:09:23] CLAUDE:
+Wren now leans slightly forward while running, with the head level and eyes forward. Exporting and changing the roll key:
+
+[2026-12-16 06:09:25] CLAUDE -> tool mcp__blender__execute_blender_code: {"code": "import bpy\narm = bpy.data.objects['Armature']; arm.animation_data.action = bpy.data.actions['Idle']; bpy.context.scene.frame_set(1)\nfor o in bpy.context.view_layer.objects: o.select_set(False)\nfor n in ['Node_0','node_0','RootNode','Armature','Wren_Body','Wren_Sword','WoodShield']: bpy.data.objects[n].select_set(True)\nbpy.context.view_layer.objects.active = arm\nbpy.ops.export_scene.gltf(filepath=r'D:\\Side_Project\\ai-game-making\\art\\wren_raw.glb', export_format='GLB', use_selection=True, export_animations=True,\n    export_animation_mode='ACTIONS', export_force_sampling=True, ...[182 more chars]
+
+[2026-12-16 06:09:29] CLAUDE -> tool Bash: {"command": "python - <<'EOF'\ndef sub(p, a, b):\n    s = open(p, encoding='utf8').read(); assert a in s, a[:50]; open(p, 'w', encoding='utf8').write(s.replace(a, b, 1))\nsub('src/shrine/main.ts', \"if (e.code.startsWith('Control') || e.code === 'KeyC') doDash();\", \"if (e.code === 'KeyC') doDash();\")\nsub('src/shrine/main.ts', \"  if (e.code === 'Space' || (state === 'play' && e.ctrlKey)) e.preventDefault(); // keep Ctrl+S/D/F etc. from firing browser actions\", \"  if (e.code === 'Space') e.preventDefault();\")\nsub('src/shrine/knight.ts', \"/** Ctrl: roll toward\", \"/** C: roll toward\") ...[527 more chars]
+
+[2026-12-16 06:09:37]   result: {"result":"Code executed successfully: 13:09:29 | INFO: Starting glTF 2.0 export\n13:09:29 | INFO: Extracting primitive: tripo_node_9a7949b1-62e4-41d6-9fe9-a6d02ac6bcc8.003\n13:09:30 | WARNING: More than one shader node tex image used for a texture. The resulting glTF sampler will behave like the first shader node tex image.\n13:09:30 | INFO: Primitives created: 1\n13:09:30 | INFO: Extracting prim ...[260 more chars]
+
+[2026-12-16 06:09:48]   result: info: wren_raw.glb (16.88 MB) → wren.glb (1.08 MB)
+[32m✓ built in 318ms[39m
+
+[2026-12-16 06:09:51] CLAUDE -> tool mcp__ccd_turn__update_plan: {"done": [1, 2], "start": 3}
+
+[2026-12-16 06:09:52] CLAUDE -> tool mcp__Claude_Browser__javascript_tool: {"action": "javascript_exec", "text": "location.reload(); 'r'"}
+
+[2026-12-16 06:09:52]   result: Plan updated: step 3 of 3 is in progress.
+
+[2026-12-16 06:09:52]   result: "r" 
+
+Tab Context:
+- Executed on tabId: seed
+- Available tabs:
+  • tabId seed: "Seed of Ancient Light" ("http://localhost:5173/")
+
+[2026-12-16 06:09:58] CLAUDE -> tool mcp__Claude_Browser__javascript_tool: {"action": "javascript_exec", "text": "await new Promise(r => setTimeout(r, 4000));\ndocument.getElementById('startBtn').click(); await new Promise(r => setTimeout(r, 300));\nconst k = window.knight, kd = c => window.dispatchEvent(new KeyboardEvent('keydown', {code:c})), ku = c => window.dispatchEvent(new KeyboardEvent('keyup', {code:c}));\nkd('ControlLeft'); const ctrl = k.dashCd > 0; ku('ControlLeft');\nkd('KeyC'); const c = [k.dashCd > 0, k.cur]; ku('KeyC');\n({ ctrlRolls: ctrl, cRolls: c, hint: document.getElementById('hint').textContent.match(/C roll[^·]*/)?.[0] })"}
+
+[2026-12-16 06:10:03]   result: {
+  "cRolls": [
+    true,
+    "RollBack"
+  ],
+  "ctrlRolls": false,
+  "hint": "C roll (S = back roll) "
+} 
+
+Tab Context:
+- Executed on tabId: seed
+- Available tabs:
+  • tabId seed: "Seed of Ancient Light" ("http://localhost:5173/")
+
+[2026-12-16 06:10:12] CLAUDE -> tool Bash: {"command": "git fetch -q origin && git log --oneline HEAD..origin/main; python \"C:/Users/chale/AppData/Local/Temp/claude/s/357742529586/scratchpad/jsonl2txt.py\" \"C:/Users/chale/.claude/projects/D--Side-Project-ai-game-making/a29e8aab-29bd-4fbc-b7a7-8cb1f9428cc5.jsonl\" ai-logs/claude-personal-1216-02.txt && sed -i 's/chaloemchai\\.ai@gmail\\.com/[REDACTED-EMAIL]/g' ai-logs/claude-personal-1216-02.txt && echo \"secrets:\" && grep -rhoE \"ABSK[A-Za-z0-9+/=_-]{12,}|sk-ant-[A-Za-z0-9_-]{10,}|AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{20,}|[A-Za-z0-9._%+-]+@gmail\\.com\" ai-logs | sort | uniq -c; git add ...[487 more chars]
