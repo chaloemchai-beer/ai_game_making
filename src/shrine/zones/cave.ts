@@ -114,6 +114,7 @@ export class CaveZone implements Zone {
   }
 
   walkable(x: number, z: number) { return dist(x, z) < 0; }
+  dist(x: number, z: number) { return dist(x, z); }
   polluteCircle() { /* the hollow is untouched by the Blight */ }
 
   /** Pull the camera in before it passes into rock. */

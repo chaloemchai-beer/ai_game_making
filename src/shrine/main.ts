@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { createScene } from '../game/scene';
 import { Effects, Sparkles } from '../game/effects';
 import { Sfx } from '../game/audio';
-import { ShrineMap, SPOTS, GAP, inRavine, groundHeight, OLD_TOWN } from './map';
+import { ShrineMap, SPOTS, GAP, groundHeight, OLD_TOWN } from './map';
 import { Knight, SLASH_RANGE, SLASH_HALF } from './knight';
 import { SwordWave, WAVE_CD } from './swordwave';
 import { Enemies, type Enemy } from './enemies';
@@ -24,7 +24,7 @@ import { SwordTrail } from './swordtrail';
 import { Ruins } from './ruins';
 import { SlimeMerge } from './slimemerge';
 import { World, WORLD, type Region, type Viewpoint, type Seedstone } from './world';
-import { WorldMap } from './worldmap';
+import { WorldMap, MAP_AREA } from './worldmap';
 
 type State = 'menu' | 'play' | 'intro' | 'finale' | 'end' | 'map' | 'vista';
 
@@ -55,6 +55,7 @@ const puffs = new Sparkles(scene, 0x4a3458, 300, 0.45, 'smoke');
 const sfx = new Sfx();
 const wave = new SwordWave(scene);
 const waveTip = new THREE.Vector3();
+Enemies.onWarn = () => sfx.warn();
 buildCaveMouth(scene);
 buildVillageGate(scene);
 const ruins = new Ruins(scene);
@@ -63,7 +64,7 @@ const buds = new Glimmerbuds(scene, groundHeight);
 let budBase = 0, budHint = false;
 const ui = new Hud();
 const world = new World(scene);
-const worldMap = new WorldMap((x, z) => map.walkable(x, z));
+const worldMap = new WorldMap();
 let bossOverride: { name: string; frac: number } | null = null;
 /** Show a boss bar (e.g. from another boss's update); null hides it unless the husk or core is active. */
 function bossBar(name: string | null, frac = 1) { bossOverride = name ? { name, frac } : null; }
@@ -233,7 +234,7 @@ function startGame() {
   puffs.clear();
   map.reset();
   shrine.reset();
-  world.reset(); worldMap.close(); regionCard(null);
+  world.reset(); visuals.air.region = 'dawn'; worldMap.close(); regionCard(null);
   knight.reset(SPOTS.start.x, SPOTS.start.z);
   const ring = (kind: 'slime' | 'wisp', c: { x: number; z: number }, n: number, zone: 'west' | 'north' | 'east' | 'hub', r = 4, off = 0) => {
     for (let i = 0; i < n; i++) { const a = off + (i / n) * Math.PI * 2; enemies.spawn(kind, c.x + Math.cos(a) * r, c.z + Math.sin(a) * r, zone); }
@@ -548,6 +549,7 @@ function regionCard(r: Region | null, first = true) {
 
 function tickWorld() {
   const ev = world.tick(knight.pos.x, knight.pos.z);
+  if (world.current) visuals.air.region = world.current;
   if (ev.region) regionCard(ev.region, ev.first);
   if (ev.woke) wakeFx(ev.woke);
 }
@@ -569,6 +571,7 @@ function openMap() {
     px: at.x, pz: at.z, facing: at.facing,
     markers: overworldMarks([]),
     stones: world.stones, views: world.views, revealed: world.revealed,
+    goal: shrine.awakeCount < 3 ? { text: `Awaken the Ancient Beacons (${shrine.awakeCount}/3)`, at: shrine.beacons.filter((b) => !b.awake) } : { text: 'Destroy the Blight Core at the Ancient Tree', at: [{ x: 0, z: 0 }] },
     blocked: cave ? 'Step back out into the open world to travel.' : null,
     travel: (s) => {
       closeMap();
@@ -795,7 +798,8 @@ function hud(promptText: string, dt = 0.016) {
     ui.bakeMap(cave.id, (x, z) => cave!.walkable(x, z), x0, z0, size);
     marks.push(...cave.markers());
   } else {
-    ui.bakeMap('shrine', (x, z) => map.walkable(x, z), -44, -44, 104);
+    if (worldMap.ready) ui.useMap('painted', worldMap.base, ...MAP_AREA);
+    else ui.bakeMap('shrine', (x, z) => map.walkable(x, z), -44, -44, 104);
     overworldMarks(marks);
   }
   ui.drawMap(knight.pos.x, knight.pos.z, knight.facing, cam.yaw, marks);
@@ -838,10 +842,7 @@ function update(dt: number) {
   if (cave) { updateZone(dt, cave); return; }
   const [dx, dz] = readMove();
   knight.running = keys.has('ShiftLeft') || keys.has('ShiftRight');
-  const px = knight.pos.x, pz = knight.pos.z;
   knight.move(dx, dz, dt, map);
-  // The forest is solid: a dash can only carry you off the trail into the river ravine.
-  if (!map.walkable(knight.pos.x, knight.pos.z) && !inRavine(knight.pos.x, knight.pos.z)) { knight.pos.x = px; knight.pos.z = pz; }
   if (shrine.blockGate(knight.pos)) banner('The blight smoke is too thick to pass... Awaken the Ancient Beacons first.');
   if (shrine.pushBlock(knight.pos, map)) {
     map.openBridge();
@@ -930,10 +931,10 @@ function updateCamera(dt: number) {
   }
   if (state === 'vista' && vista) {
     // Rise above the viewpoint and pan across the land it overlooks.
-    const k = Math.min(1, vistaT / WORLD.sweep), e = k * k * (3 - 2 * k), v = vista;
+    const k = Math.min(1, vistaT / (WORLD.sweep * 0.68)), e = k * k * (3 - 2 * k), v = vista;
     const a = v.yaw0 + (v.yaw1 - v.yaw0) * e, gy = groundHeight(v.x, v.z);
-    camPos.set(v.x - Math.sin(a) * (3 + 3 * e), gy + 3 + 12 * e, v.z - Math.cos(a) * (3 + 3 * e));
-    look.set(v.x + Math.sin(a) * 34, gy + 2 + 2 * e, v.z + Math.cos(a) * 34);
+    camPos.set(v.x - Math.sin(a) * (3 + 5 * e), gy + 3 + 13 * e, v.z - Math.cos(a) * (3 + 5 * e));
+    look.set(v.x + Math.sin(a) * 34, gy + 4 + 9 * e, v.z + Math.cos(a) * 34);
     camera.position.lerp(camPos, 1 - Math.exp(-dt * 3));
     camera.lookAt(look);
     return;
@@ -945,10 +946,10 @@ function updateCamera(dt: number) {
     const behind = knight.facing + Math.PI;
     cam.yaw += Math.atan2(Math.sin(behind - cam.yaw), Math.cos(behind - cam.yaw)) * Math.min(1, dt * 1.2);
   }
-  let dist = finale ? 24 : 6.5;
+  let dist = finale ? 32 : 6.5;
   const s = Math.sin(cam.yaw), c = Math.cos(cam.yaw), cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
   const shoulder = finale ? 0 : 0.7; // offset to the camera's right
-  if (finale) focus.set(0, 3, 0);
+  if (finale) focus.set(0, 11, 0);
   else focus.set(knight.pos.x + c * shoulder, Math.max(0, knight.pos.y) + 1.6, knight.pos.z - s * shoulder);
   // Pull the camera in when a tree trunk stands between it and the knight (horizontal distance).
   if (!finale) dist = (cave ? cave.cameraLimit(focus.x, focus.z, s, c, dist * cp) : visuals.cameraLimit(focus.x, focus.z, s, c, dist * cp)) / Math.max(0.2, cp);
@@ -996,7 +997,7 @@ renderer.setAnimationLoop(() => {
   puffs.update(dt);
   updateTrail(dt);
 
-  visuals.update(dt, now / 1000, map.percent);
+  visuals.update(dt, now / 1000, map.percent, knight.pos.x, knight.pos.z);
 
   menuRays.update(dt, state === 'menu');
   updateCamera(dt);

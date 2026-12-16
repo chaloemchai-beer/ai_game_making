@@ -4,6 +4,7 @@ import { WrenPose, strikeAt, attackPhases } from './wrenpose';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import type { Ground } from './map';
+import { slide } from './collide';
 
 const std = (color: number, extra: THREE.MeshStandardMaterialParameters = {}) => new THREE.MeshStandardMaterial({ color, flatShading: true, ...extra });
 
@@ -286,10 +287,11 @@ export class Knight {
     }
     vx += this.kbx; vz += this.kbz;
     const p = this.pos, nx = p.x + vx * dt, nz = p.z + vz * dt;
-    if (this.dashTime > 0) { p.x = nx; p.z = nz; }
-    else if (map.walkable(nx, nz)) { p.x = nx; p.z = nz; }
-    else if (map.walkable(nx, p.z)) p.x = nx;
-    else if (map.walkable(p.x, nz)) p.z = nz;
+    // A roll can carry Wren over the ravine's edge; everything else glides along whatever it meets.
+    const over = this.dashTime > 0 && map.canFall;
+    if (over && (map.canFall!(nx, nz) || map.canFall!(p.x, p.z))) {
+      if (map.canFall!(nx, nz) || map.walkable(nx, nz)) { p.x = nx; p.z = nz; }
+    } else slide(map, p, vx * dt, vz * dt);
   }
 
   /** Returns 'fell' on the frame the knight lands back after falling into the void. */

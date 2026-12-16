@@ -69,6 +69,12 @@ export class Hud {
     this.extent = { x0, z0, size };
   }
 
+  /** Shows a ready-made picture of a world instead (the overworld's painted map). */
+  useMap(key: string, c: HTMLCanvasElement, x0: number, z0: number, size: number) {
+    if (this.baseKey === key) return;
+    this.baseKey = key; this.base = c; this.extent = { x0, z0, size };
+  }
+
   /** Map turns with the camera (up = where the camera looks). */
   drawMap(px: number, pz: number, facing: number, camYaw: number, markers: MapMarker[]) {
     const g = this.mini, W = g.canvas.width, R = W / 2, range = 26, s = R / range;

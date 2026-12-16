@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { type ShrineMap, shapeDist, arenaDist, groundHeight, pathAmount, fbm, noise2, RAVINE, DEAD_GROVE, FALL, inVista, inRuins } from './map';
+import { type ShrineMap, shapeDist, arenaDist, groundHeight, pathAmount, fbm, noise2, RAVINE, DEAD_GROVE, FALL, inVista, inRuins , LANDMARK_CLEAR, inBuilding, ROOT_R } from './map';
 
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
 const WORLD = 128, SEGS = 200;
@@ -193,6 +193,13 @@ function foliage(center: THREE.Vector3, radii: THREE.Vector3, cards: number, siz
     b.idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
   }
   return b;
+}
+
+/** One mesh of leaf-card clumps (the Ancient Tree's crown). */
+export function buildFoliage(clumps: { at: THREE.Vector3; r: THREE.Vector3; cards: number; size: [number, number] }[]) {
+  const b = builder();
+  for (const c of clumps) foliage(c.at, c.r, c.cards, c.size, b);
+  return build(b);
 }
 
 /** Tall broadleaf trunk with a flared, rooty base and bark streaks. */
@@ -471,6 +478,22 @@ export class Forest {
 
     // River at the bottom of the ravine.
     this.water = new THREE.MeshStandardMaterial({ color: 0x2c6f78, roughness: 0.15, metalness: 0.1, transparent: true, opacity: 0.88 });
+    this.water.onBeforeCompile = (sh) => {
+      useNoise(sh);
+      sh.uniforms.uTime = this.time;
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vW;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvW = (modelMatrix * vec4(transformed, 1.0)).xz;');
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', `#include <common>\nvarying vec2 vW; uniform float uTime; float wH;\n${NOISE_GLSL}${BUMP_GLSL}`)
+        .replace('#include <color_fragment>', `#include <color_fragment>
+          // Two layers of ripples sliding downstream, foam threads where they pile up and along the banks.
+          float w1 = dFbm(vec2(vW.x * 1.5, vW.y * 0.5 - uTime * 0.9)), w2 = dFbm(vec2(vW.x * 3.1 + 7.0, vW.y * 1.1 - uTime * 1.7));
+          wH = w1 * 0.6 + w2 * 0.4;
+          float bank = smoothstep(1.5, 2.5, abs(vW.x - ${RAVINE.cx.toFixed(2)}));
+          float foam = smoothstep(0.6 - bank * 0.16, 0.72 - bank * 0.12, wH);
+          diffuseColor.rgb = mix(diffuseColor.rgb * mix(0.7, 1.35, wH), vec3(0.82, 0.94, 0.95), foam * 0.55);`)
+        .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = dBump(normal, -vViewPosition, wH, 0.22);');
+    };
     const lowLen = WORLD / 2 - FALL.z, highLen = WORLD / 2 + FALL.z;
     const water = new THREE.Mesh(new THREE.PlaneGeometry(RAVINE.half * 2, lowLen).rotateX(-Math.PI / 2), this.water);
     water.position.set(RAVINE.cx, -3.4, FALL.z + lowLen / 2 - 0.3);
@@ -501,6 +524,7 @@ export class Forest {
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), pos = new THREE.Vector3(), scl = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
     const put = (list: THREE.Matrix4[], x: number, z: number, s: number, sy = s, sink = 0) => {
       if (inRuins(x, z, list === trees || list === deadA || list === deadB ? 2.6 : 0.2)) return; // no trees through the old town
+      if (list === trees || list === deadA || list === deadB) for (const [lx, lz, lr] of LANDMARK_CLEAR) if (Math.hypot(x - lx, z - lz) < lr) return;
       q.setFromAxisAngle(up, Math.random() * Math.PI * 2);
       list.push(m.compose(pos.set(x, groundHeight(x, z) - sink, z), q, scl.set(s, sy, s)).clone());
     };
@@ -519,27 +543,39 @@ export class Forest {
       const x = rand(-half, half), z = rand(-half, half), d = shapeDist(x, z), ad = arenaDist(x, z);
       if (ad < 1.2) continue;
       if (!riverClear(x, 0.3)) continue;
-      if (d > 0.4 && d < 9 && !inGrove(x, z) && !inVista(x, z) && bushes.length < 700 && Math.random() < 0.45) put(bushes, x, z, rand(0.7, 1.4), rand(0.6, 1.1));
+      if (d > 1 && d < 9 && !inGrove(x, z) && !inVista(x, z) && bushes.length < 700 && Math.random() < 0.45) put(bushes, x, z, rand(0.7, 1.4), rand(0.6, 1.1));
       else if (d > -0.2 && ferns.length < 1300) put(ferns, x, z, rand(0.6, 1.3));
-      if (d > 0 && d < 6 && rocks.length < 110 && Math.random() < 0.06) { const s = rand(0.4, 1.6); put(rocks, x, z, s, s, 0.15); }
+      if (d > 1.3 && d < 7 && rocks.length < 110 && Math.random() < 0.07) { const s = rand(0.4, 1.6); if (d > 1.2 + s * 0.6) put(rocks, x, z, s, s, 0.15); }
     }
     // Boulders tumbled at the foot of the waterfall.
     for (let i = 0; i < 9; i++) { const x = RAVINE.cx + rand(-1, 1) * (RAVINE.half + 0.4), z = FALL.z + rand(0.6, 3.5); const s = rand(0.5, 1.2); put(rocks, x, z, s, s, 0.3); }
     // A few boulders on the riverbanks.
     for (let i = 0; i < 18; i++) { const z = rand(-half, half), x = RAVINE.cx + (Math.random() < 0.5 ? -1 : 1) * rand(RAVINE.half - 0.6, RAVINE.half + 0.8); if (Math.abs(z) > 3 && arenaDist(x, z) > 1.5) put(rocks, x, z, rand(0.6, 1.5)); }
 
-    const inst = (g: THREE.BufferGeometry, mat: THREE.Material, list: THREE.Matrix4[], cast: boolean) => {
-      const im = new THREE.InstancedMesh(g, mat, list.length);
-      list.forEach((mm, i) => im.setMatrixAt(i, mm));
-      im.castShadow = cast;
-      im.receiveShadow = true;
-      im.computeBoundingSphere();
-      scene.add(im);
-      return im;
+    // Split by map cell: the camera (and the sun's shadow camera) then skip every cell out of view.
+    const CELL = 32;
+    const inst = (g: THREE.BufferGeometry, mat: THREE.Material, list: THREE.Matrix4[], cast: boolean, layer = 0) => {
+      const cells = new Map<string, THREE.Matrix4[]>(), group = new THREE.Group();
+      for (const mm of list) {
+        const key = `${Math.floor(mm.elements[12] / CELL)},${Math.floor(mm.elements[14] / CELL)}`;
+        (cells.get(key) ?? cells.set(key, []).get(key)!).push(mm);
+      }
+      for (const part of cells.values()) {
+        const im = new THREE.InstancedMesh(g, mat, part.length);
+        part.forEach((mm, i) => im.setMatrixAt(i, mm));
+        im.castShadow = cast;
+        im.receiveShadow = true;
+        im.layers.set(layer);
+        im.computeBoundingSphere();
+        group.add(im);
+      }
+      scene.add(group);
+      return group;
     };
     const trunkH = 9;
     const allTrunks = [...trees, ...deadA, ...deadB];
-    this.trunks = new Float32Array(allTrunks.length * 3);
+    this.trunks = new Float32Array(allTrunks.length * 3 + 3);
+    this.trunks.set([0, 0, ROOT_R - 0.6], allTrunks.length * 3); // the Ancient Tree
     allTrunks.forEach((mm, i) => this.trunks.set([mm.elements[12], mm.elements[14], (i < trees.length ? 1.1 : 0.8) * Math.hypot(mm.elements[0], mm.elements[2])], i * 3));
     const trunkGeo = trunkGeometry(trunkH);
     inst(trunkGeo, barkMat, trees, false);
@@ -554,10 +590,10 @@ export class Forest {
       sun.shadow.camera.layers.enable(1);
       const near = trees.filter((mm) => {
         const x = mm.elements[12], z = mm.elements[14];
-        return Math.abs(x) < 40 && Math.abs(z) < 40 && shapeDist(x, z) < 9;
+        return Math.abs(x) < 46 && z > -44 && z < 62 && shapeDist(x, z) < 8;
       });
       const proxyCanopy = build(foliage(new THREE.Vector3(0.3, trunkH * 0.92, 0), new THREE.Vector3(3.2, 2.2, 3.2), 12, [3, 4]));
-      for (const [g, mat] of [[trunkGeo, barkMat], [proxyCanopy, canopyMat]] as const) inst(g, mat, near, true).layers.set(1);
+      for (const [g, mat] of [[trunkGeo, barkMat], [proxyCanopy, canopyMat]] as const) inst(g, mat, near, true, 1);
     }
 
     // Dead grove: two gnarled tree shapes; leaf clusters at the twig tips grow back with the west restore.
@@ -579,7 +615,7 @@ export class Forest {
       if (!list.length) continue;
       const { geo, tips } = deadTree(seed);
       inst(geo, deadBark, list, false);
-      if (sun) inst(geo, deadBark, list.filter(nearPlay), true).layers.set(1);
+      if (sun) inst(geo, deadBark, list.filter(nearPlay), true, 1);
       const lb = builder(), cen: number[] = [];
       for (const tip of tips) {
         const before = lb.pos.length / 3;
@@ -609,6 +645,7 @@ export class Forest {
       const side = Math.abs(ox * dz - oz * dx);
       if (side < tr[i + 2] + 0.35) dist = Math.min(dist, along - tr[i + 2] - 0.35);
     }
+    for (let s = 1.4; s < dist; s += 0.4) if (inBuilding(fx + dx * s, fz + dz * s, 0.3)) { dist = s - 0.4; break; }
     return Math.max(1.4, dist);
   }
 

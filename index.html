@@ -40,8 +40,17 @@
 
   <div id="worldmap" class="hidden">
     <canvas id="wmCanvas"></canvas>
-    <div id="wmTitle"><small>World Map</small>Verdant Reach</div>
-    <div id="wmBar"><div id="wmInfo"></div><button id="wmGo" class="hidden">Travel</button></div>
+    <div id="wmTitle"><small>World Map</small>Verdant Reach<p id="wmGoal"></p></div>
+    <div id="wmPanel" class="hidden"><small id="wmKind"></small><h3 id="wmName"></h3><p id="wmText"></p><button id="wmGo" class="hidden">Travel</button></div>
+    <ul id="wmLegend">
+      <li><canvas data-icon="stoneOn"></canvas>Seedstone (travel)</li>
+      <li><canvas data-icon="stone"></canvas>Dormant Seedstone</li>
+      <li><canvas data-icon="beacon"></canvas>Ancient Beacon</li>
+      <li><canvas data-icon="view"></canvas>Viewpoint</li>
+      <li><canvas data-icon="cave"></canvas>Cave</li>
+      <li><canvas data-icon="village"></canvas>Village ruins</li>
+    </ul>
+    <div id="wmZoom"><button id="wmIn" aria-label="Zoom in">+</button><button id="wmOut" aria-label="Zoom out">&minus;</button></div>
     <button id="wmClose">M / Esc &middot; Close</button>
   </div>
   <div id="fade"></div>

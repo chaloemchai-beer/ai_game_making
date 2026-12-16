@@ -8,9 +8,9 @@ import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { TILE, pathAmount, type ShrineMap } from './map';
 import { Forest, NOISE_GLSL, useNoise } from './forest';
 import { Scenery } from './scenery';
+import { Landmarks } from './landmarks';
+import { Atmosphere } from './mood';
 
-const BLIGHT_SKY = new THREE.Color(0x5e5468);
-const CLEAR_SKY = new THREE.Color(0x9fd8f0);
 const CLUMPS_PER_TILE = 3;
 const BLADES = 6;
 
@@ -201,11 +201,11 @@ const GradeShader = {
     void main() {
       vec3 c = texture2D(tDiffuse, vUv).rgb;
       float l = dot(c, vec3(0.299, 0.587, 0.114));
-      vec3 blight = mix(vec3(l), c, 0.6) * vec3(1.0, 0.92, 1.08);
+      vec3 blight = mix(vec3(l), c, 0.92) * vec3(1.02, 0.97, 1.04);
       vec3 warm = mix(vec3(l), c, 1.15) * vec3(1.04, 1.01, 0.94);
       c = mix(blight, warm, uRestore);
       float d = distance(vUv, vec2(0.5));
-      c *= mix(1.0, smoothstep(0.9, 0.3, d), mix(0.5, 0.3, uRestore));
+      c *= mix(1.0, smoothstep(0.9, 0.3, d), mix(0.38, 0.3, uRestore));
       gl_FragColor = vec4(c, 1.0);
     }`,
 };
@@ -216,6 +216,8 @@ export class Visuals {
   private forest: Forest;
   private ambience: Ambience;
   private scenery: Scenery;
+  private landmarks: Landmarks;
+  readonly air: Atmosphere;
   private composer: EffectComposer;
   private renderPass: RenderPass;
   private grade: ShaderPass;
@@ -264,6 +266,8 @@ export class Visuals {
     this.grass = new Grass(scene, map);
     this.ambience = new Ambience(scene);
     this.scenery = new Scenery(scene);
+    this.landmarks = new Landmarks(scene);
+    this.air = new Atmosphere(scene);
     this.composer = new EffectComposer(renderer);
     this.renderPass = new RenderPass(scene, camera);
     this.composer.addPass(this.renderPass);
@@ -291,19 +295,22 @@ export class Visuals {
     this.grade.uniforms.uRestore.value = grade;
   }
 
-  update(dt: number, t: number, restore: number) {
+  /** (x, z): the player, whom the sun's shadow map follows. */
+  update(dt: number, t: number, restore: number, x: number, z: number) {
     this.adaptResolution(dt);
     this.shown += (restore - this.shown) * Math.min(1, dt * 2);
     const k = this.shown;
-    (this.scene.background as THREE.Color).copy(BLIGHT_SKY).lerp(CLEAR_SKY, k);
+    this.air.update(dt, t, x, z, k);
+    (this.scene.background as THREE.Color).copy(this.air.dead).lerp(this.air.live, k);
     const fog = this.scene.fog as THREE.Fog;
     fog.color.copy(this.scene.background as THREE.Color);
-    fog.near = THREE.MathUtils.lerp(14, 45, k);
-    fog.far = THREE.MathUtils.lerp(70, 130, k);
+    fog.near = THREE.MathUtils.lerp(this.air.near, this.air.near + 30, k);
+    fog.far = THREE.MathUtils.lerp(this.air.far, this.air.far + 50, k);
     this.grade.uniforms.uRestore.value = k;
     this.grass.update(t);
     this.forest.update(t, k);
-    this.scenery.update(t, k, this.forest.westK);
+    this.scenery.update(t, k, this.forest.westK, this.air.dead);
+    this.landmarks.update(t);
     this.ambience.update(t, k, this.camera);
   }
 

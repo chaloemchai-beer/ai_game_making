@@ -170,6 +170,7 @@ export class VillageZone implements Zone {
   }
 
   walkable(x: number, z: number) { return openDist(x, z) < 0; }
+  dist(x: number, z: number) { return openDist(x, z); }
   polluteCircle() { /* the Blight passed through long ago */ }
   cameraLimit(fx: number, fz: number, dx: number, dz: number, d: number) {
     for (let t = 0.5; t <= d; t += 0.25) {

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { barkMaterial, buildFoliage, leafMaterial } from './forest';
 
 /**
  * The hub's blighted landmarks: the stone gate on the south path, choked by black thorn vines,
@@ -15,7 +16,7 @@ const rr = (a: number, b: number) => a + rnd() * (b - a);
 const vineMat = new THREE.MeshStandardMaterial({ color: 0x0b0910, roughness: 0.55, emissive: 0x2a0a3a, emissiveIntensity: 0.4 });
 
 /** A tube along `pts`, tapering from r0 to r1, with no uv (so it merges with anything). */
-function tube(pts: THREE.Vector3[], r0: number, r1: number, seg = 24, radial = 5) {
+export function tube(pts: THREE.Vector3[], r0: number, r1: number, seg = 24, radial = 5) {
   const curve = new THREE.CatmullRomCurve3(pts);
   const g = new THREE.TubeGeometry(curve, seg, 1, radial, false);
   const pos = g.attributes.position as THREE.BufferAttribute, uv = g.attributes.uv as THREE.BufferAttribute;
@@ -122,16 +123,17 @@ export function buildVineGate(scene: THREE.Scene, x: number, z: number) {
 
 // ---------------- the Ancient Tree ----------------
 
-const DARK_BARK = new THREE.Color(0x15111a), LIVE_BARK = new THREE.Color(0x6b4a32);
+const DARK_BARK = new THREE.Color(0x4a4058), LIVE_BARK = new THREE.Color(0x8a6444);
 const DARK_LEAF = new THREE.Color(0x1d1726), LIVE_LEAF = new THREE.Color(0x46b84e);
-const DARK_VEIN = new THREE.Color(0xa040ff), LIVE_VEIN = new THREE.Color(0xc8ff7a);
+const WHITE = new THREE.Color(0xffffff), DARK_VEIN = new THREE.Color(0xa040ff), LIVE_VEIN = new THREE.Color(0xc8ff7a);
 
-/** A huge gnarled tree, black and veined with Blight; `bloom` (0..1) heals it back to life. */
+/** The colossus at the heart of the map (about 33 m, four times the forest around it), black and veined with Blight; `bloom` (0..1) heals it back to life. */
 export class DarkTree {
   readonly group = new THREE.Group();
-  private bark = new THREE.MeshStandardMaterial({ color: DARK_BARK, roughness: 0.9, flatShading: true });
+  private bark = barkMaterial(true);
   private leaves = new THREE.MeshStandardMaterial({ color: DARK_LEAF, roughness: 0.8, flatShading: true, emissive: 0x1a0626, emissiveIntensity: 0.5 });
   private veins = new THREE.MeshBasicMaterial({ color: DARK_VEIN });
+  private cards = leafMaterial(0.008, 12).mat;
   private vines: THREE.Mesh;
   private canopy: THREE.Mesh;
   private smoke: THREE.Sprite[] = [];
@@ -140,18 +142,18 @@ export class DarkTree {
 
   constructor() {
     seed = 23;
-    const H = 7.5; // trunk height before it splits into limbs
+    const H = 20; // trunk height before it splits into limbs
     const barkParts: THREE.BufferGeometry[] = [], veinParts: THREE.BufferGeometry[] = [], vineParts: THREE.BufferGeometry[] = [], leafParts: THREE.BufferGeometry[] = [];
 
     // Trunk: a twisted, buttressed column.
-    const trunk = new THREE.CylinderGeometry(0.85, 1.35, H, 14, 18).translate(0, H / 2, 0);
+    const trunk = new THREE.CylinderGeometry(1.5, 2.3, H, 18, 26).translate(0, H / 2, 0);
     const p = trunk.attributes.position as THREE.BufferAttribute;
     for (let i = 0; i < p.count; i++) {
       const x = p.getX(i), y = p.getY(i), z = p.getZ(i), a = Math.atan2(z, x), t = y / H;
       const ridge = 1 + 0.16 * Math.sin(a * 5 + t * 4) + 0.08 * Math.sin(a * 11 - t * 7);
       const flare = 1 + 0.9 * Math.pow(1 - t, 4) * (0.6 + 0.4 * Math.sin(a * 5)); // buttress roots
       const r = Math.hypot(x, z) * ridge * flare, tw = a + t * 1.1;
-      p.setXYZ(i, Math.cos(tw) * r + Math.sin(t * 3) * 0.25, y, Math.sin(tw) * r);
+      p.setXYZ(i, Math.cos(tw) * r + Math.sin(t * 3) * 0.5, y, Math.sin(tw) * r);
     }
     trunk.deleteAttribute('uv');
     trunk.computeVertexNormals();
@@ -159,57 +161,57 @@ export class DarkTree {
 
     // Limbs: thick boughs curving up and out, each forking once; canopy clumps at the tips.
     const tips: THREE.Vector3[] = [];
-    for (let i = 0; i < 6; i++) {
-      const a = (i / 6) * Math.PI * 2 + rr(-0.3, 0.3), out = rr(3.6, 5.2), up = rr(3, 5);
-      const s = new THREE.Vector3(Math.cos(a) * 0.5, H - rr(0.4, 1.6), Math.sin(a) * 0.5);
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2 + rr(-0.25, 0.25), out = rr(9, 15), up = rr(4, 10);
+      const s = new THREE.Vector3(Math.cos(a) * 0.5, H - rr(0.8, 5), Math.sin(a) * 0.5);
       const m = new THREE.Vector3(Math.cos(a) * out * 0.5, s.y + up * 0.55, Math.sin(a) * out * 0.5);
       const e = new THREE.Vector3(Math.cos(a) * out, s.y + up, Math.sin(a) * out);
-      barkParts.push(tube([s, m, e], 0.55, 0.16, 16, 7));
+      barkParts.push(tube([s, m, e], 1.15, 0.28, 18, 8));
       tips.push(e);
       const a2 = a + rr(0.5, 0.9) * (rnd() < 0.5 ? -1 : 1);
-      const f = new THREE.Vector3(m.x + Math.cos(a2) * 2.4, m.y + rr(1.6, 2.6), m.z + Math.sin(a2) * 2.4);
-      barkParts.push(tube([m.clone(), m.clone().lerp(f, 0.5).add(new THREE.Vector3(0, 0.3, 0)), f], 0.3, 0.1, 10, 6));
+      const f = new THREE.Vector3(m.x + Math.cos(a2) * 6, m.y + rr(3.5, 6), m.z + Math.sin(a2) * 6);
+      barkParts.push(tube([m.clone(), m.clone().lerp(f, 0.5).add(new THREE.Vector3(0, 0.3, 0)), f], 0.6, 0.18, 10, 6));
       tips.push(f);
       // Glowing veins running up the bough.
-      veinParts.push(tube([s.clone().add(new THREE.Vector3(0, 0, 0.35)), m.clone().add(new THREE.Vector3(0, 0.32, 0)), e.clone().add(new THREE.Vector3(0, 0.12, 0))], 0.05, 0.02, 14, 3));
+      veinParts.push(tube([s.clone().add(new THREE.Vector3(0, 0, 0.8)), m.clone().add(new THREE.Vector3(0, 0.75, 0)), e.clone().add(new THREE.Vector3(0, 0.25, 0))], 0.12, 0.04, 14, 3));
     }
-    tips.push(new THREE.Vector3(0, H + 4.5, 0));
+    tips.push(new THREE.Vector3(0, H + 10, 0));
 
     // Surface roots spreading over the hub floor.
     for (let i = 0; i < 9; i++) {
-      const a = (i / 9) * Math.PI * 2 + rr(-0.2, 0.2), l = rr(3.2, 5);
+      const a = (i / 9) * Math.PI * 2 + rr(-0.2, 0.2), l = rr(6.5, 10);
       barkParts.push(tube([
-        new THREE.Vector3(Math.cos(a) * 0.9, 1.0, Math.sin(a) * 0.9),
+        new THREE.Vector3(Math.cos(a) * 1.8, 1.7, Math.sin(a) * 1.8),
         new THREE.Vector3(Math.cos(a) * l * 0.45, 0.25, Math.sin(a) * l * 0.45),
         new THREE.Vector3(Math.cos(a + 0.2) * l, -0.15, Math.sin(a + 0.2) * l),
-      ], 0.45, 0.08, 12, 6));
+      ], 0.75, 0.1, 14, 7));
     }
 
     // Veins: glowing cracks spiralling up the trunk.
     for (let k = 0; k < 5; k++) {
       const pts: THREE.Vector3[] = [], ph = rr(0, 6);
       for (let i = 0; i <= 12; i++) {
-        const t = i / 12, y = 0.3 + t * (H - 0.5), a = ph + t * rr(1.2, 2.2), r = (0.85 + (1.35 - 0.85) * (1 - t)) * (1.12 + 0.9 * Math.pow(1 - t, 4)) + 0.02;
+        const t = i / 12, y = 0.3 + t * (H - 0.5), a = ph + t * 1.7 + Math.sin(i * 1.9 + ph) * 0.16, r = (1.5 + 0.8 * (1 - t)) * (1.12 + 0.9 * Math.pow(1 - t, 4)) + 0.02;
         pts.push(new THREE.Vector3(Math.cos(a + t * 1.1) * r, y, Math.sin(a + t * 1.1) * r));
       }
-      veinParts.push(tube(pts, 0.06, 0.03, 30, 3));
+      veinParts.push(tube(pts, 0.085, 0.03, 60, 4));
     }
 
     // Black vines strangling the trunk.
-    for (let k = 0; k < 4; k++) {
-      const pts = windUp(0, 0, 1.55, 0.2, H * rr(0.6, 0.95), rr(1.5, 2.5), rr(0, 6));
-      pts.forEach((v) => { const t = v.y / H; const s = (0.85 + 0.5 * (1 - t)) / 1.55 + 0.1; v.x *= s; v.z *= s; });
-      vineParts.push(tube(pts, 0.16, 0.06, 48, 5));
-      thorns(pts, 20, 0.26, vineParts);
+    for (let k = 0; k < 5; k++) {
+      const pts = windUp(0, 0, 1.55, 0.2, H * rr(0.6, 0.95), rr(1.8, 3), rr(0, 6));
+      pts.forEach((v) => { const t = v.y / H; const s = (1.5 + 0.8 * (1 - t)) / 1.55 + 0.12; v.x *= s; v.z *= s; });
+      vineParts.push(tube(pts, 0.3, 0.1, 64, 6));
+      thorns(pts, 34, 0.55, vineParts);
     }
 
     // Canopy: dark, withered leaf clumps at the bough tips.
     for (const t of tips)
-      for (let j = 0; j < 4; j++) {
-        const g = new THREE.IcosahedronGeometry(rr(1.2, 2.1), 1);
+      for (let j = 0; j < 2; j++) {
+        const g = new THREE.IcosahedronGeometry(rr(2.2, 3.4), 1);
         const lp = g.attributes.position as THREE.BufferAttribute;
         for (let i = 0; i < lp.count; i++) lp.setXYZ(i, lp.getX(i) * rr(0.85, 1.1), lp.getY(i) * 0.75, lp.getZ(i) * rr(0.85, 1.1));
-        g.translate(t.x + rr(-1.3, 1.3), t.y + rr(-0.4, 0.9), t.z + rr(-1.3, 1.3));
+        g.translate(t.x + rr(-2, 2), t.y + rr(-0.6, 0.8), t.z + rr(-2, 2));
         g.deleteAttribute('uv');
         g.computeVertexNormals();
         leafParts.push(g);
@@ -223,10 +225,16 @@ export class DarkTree {
       this.group.add(m);
       return m;
     };
-    merge(barkParts, this.bark, true);
+    const wood = merge(barkParts, this.bark, true).geometry;
+    wood.setAttribute('color', new THREE.BufferAttribute(new Float32Array(wood.attributes.position.count * 3).fill(1), 3)); // tinted by the material
     merge(veinParts, this.veins, false);
     this.vines = merge(vineParts, vineMat, true);
-    this.canopy = merge(leafParts, this.leaves, true);
+    // The dark clumps only fill the inside; leaf cards give the crown its ragged outline. Neither casts
+    // shadow, or the whole hub would sit in the dark.
+    this.canopy = merge(leafParts, this.leaves, false);
+    const crown = new THREE.Mesh(buildFoliage(tips.map((t) => ({ at: t, r: new THREE.Vector3(5, 3, 5), cards: 40, size: [2.8, 4.4] as [number, number] }))), this.cards);
+    this.cards.emissive.setHex(0x1a0830);
+    this.canopy.add(crown);
 
     // Darkness seeping off the tree: soft black smoke drifting upward.
     const c = document.createElement('canvas'); c.width = c.height = 64;
@@ -236,7 +244,7 @@ export class DarkTree {
     this.smokeMat = new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), color: 0x0a0610, transparent: true, opacity: 0.55, depthWrite: false });
     for (let i = 0; i < 14; i++) {
       const s = new THREE.Sprite(this.smokeMat);
-      s.userData = { a: rr(0, Math.PI * 2), r: rr(0.8, 3.5), y: rr(0, 12), v: rr(0.35, 0.7), k: rr(2.2, 4.2) };
+      s.userData = { a: rr(0, Math.PI * 2), r: rr(2.6, 5), y: rr(0, 12), v: rr(0.35, 0.7), k: rr(2.2, 4.2) };
       this.smoke.push(s);
       this.group.add(s);
     }
@@ -248,6 +256,8 @@ export class DarkTree {
     this.bark.color.copy(DARK_BARK).lerp(LIVE_BARK, t);
     this.leaves.color.copy(DARK_LEAF).lerp(LIVE_LEAF, t);
     this.leaves.emissiveIntensity = 0.5 * (1 - t);
+    this.cards.color.setHex(0x54467a).lerp(WHITE, t);
+    this.cards.emissiveIntensity = 1 - t;
     this.veins.color.copy(DARK_VEIN).lerp(LIVE_VEIN, t);
     this.vines.scale.setScalar(1 - t * 0.98); // the strangling vines wither away
     this.vines.visible = t < 0.99;

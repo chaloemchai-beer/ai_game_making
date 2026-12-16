@@ -64,17 +64,39 @@ export function inRuins(x: number, z: number, pad = 0) {
   for (const [cx, cz, w, d] of OLD_TOWN.clear) if (Math.abs(x - cx) < w / 2 + pad && Math.abs(z - cz) < d / 2 + pad) return true;
   return false;
 }
-/** Small round props that block walking (Seedstones). Filled by the world builder. */
-export const PROPS: { x: number; z: number; r: number }[] = [];
-const inProp = (x: number, z: number) => PROPS.some((p) => (x - p.x) ** 2 + (z - p.z) ** 2 < p.r * p.r);
-/** True inside a wreck's footprint. */
-export function inWreck(x: number, z: number, pad = 0) {
+/** Circles kept free of trees for the far landmarks (landmarks.ts): [x, z, radius]. */
+export const LANDMARK_CLEAR: [number, number, number][] = [
+  [-15, -33, 5], [-11.5, -40, 4.5], [-18, -26, 4], [7.5, -40.5, 4.5], [10.5, -37.5, 4],
+  [41, 0, 5], [41, 6, 5], [41, -6, 5], [-42, -8, 8.5], [-43.5, 25, 8.5], [-9, 31, 5],
+];
+/** Inside a standing building (keeps the camera out of the walls). */
+export const inBuilding = (x: number, z: number, pad: number) => x < -5 && z > 11 && OLD_TOWN.buildings.some(([cx, cz, w, d]) => Math.abs(x - cx) < w / 2 + pad && Math.abs(z - cz) < d / 2 + pad);
+/** Round colliders for things taller than the waist: the Ancient Tree, pillars, beacons, Seedstones. Grass, pebbles,
+ *  rubble and low roots have none, so Wren walks straight through them. */
+export const ROOT_R = 3.5;
+export const PROPS: { x: number; z: number; r: number }[] = [
+  { x: 0, z: 0, r: ROOT_R },
+  ...Array.from({ length: 8 }, (_, i) => { const a = Math.PI / 8 + (i * Math.PI) / 4; return { x: Math.cos(a) * 11, z: Math.sin(a) * 11, r: 0.75 }; }),
+  { x: -2.7, z: 15, r: 0.8 }, { x: 2.7, z: 15, r: 0.8 }, // the vine gate's pillars
+  { x: SPOTS.west.x, z: SPOTS.west.z, r: 1 }, { x: SPOTS.north.x, z: SPOTS.north.z, r: 1 }, { x: SPOTS.east.x, z: SPOTS.east.z, r: 1 },
+];
+/** Body radius already counted into the box colliders below. */
+const BODY = 0.35;
+const boxDist = (u: number, v: number, hu: number, hv: number) => {
+  const a = Math.abs(u) - hu, b = Math.abs(v) - hv;
+  return a > 0 && b > 0 ? Math.hypot(a, b) : Math.max(a, b);
+};
+/** Distance to the nearest solid object (negative inside one). */
+function solidDist(x: number, z: number) {
+  let d = Infinity;
+  for (const p of PROPS) d = Math.min(d, Math.hypot(x - p.x, z - p.z) - p.r);
+  if (x > -5 || z < 11) return d; // the rest stands in the old town
   for (const [cx, cz, len, wid, yaw] of OLD_TOWN.wrecks) {
     const dx = x - cx, dz = z - cz, c = Math.cos(yaw), s = Math.sin(yaw);
-    const u = dx * c - dz * s, v = dx * s + dz * c; // into the wreck's frame (length along local x)
-    if (Math.abs(u) < len / 2 + pad && Math.abs(v) < wid / 2 + pad) return true;
+    d = Math.min(d, boxDist(dx * c - dz * s, dx * s + dz * c, len / 2, wid / 2) - BODY);
   }
-  return false;
+  for (const [cx, cz, w, dp] of OLD_TOWN.buildings) d = Math.min(d, boxDist(x - cx, z - cz, w / 2, dp / 2) - BODY);
+  return d;
 }
 const SHAPES: Shape[] = [
   ...ARENAS.map((a) => circle(a.x, a.z, a.r)),
@@ -109,6 +131,30 @@ export function shapeDist(x: number, z: number) {
   return d;
 }
 
+/** Walkable margin past the trail edge, up to the bushes and well short of the trunks. */
+const SHOULDER = 1.2;
+/** Like shapeDist, but neighbouring shapes melt together so the corners between them are rounded. */
+function softDist(x: number, z: number) {
+  const K = 1.6;
+  let d = 1e3;
+  for (const s of SHAPES) {
+    const e = s.k === 'c' ? Math.hypot(x - s.x, z - s.z) - s.r
+      : boxDist(x - (s.x0 + s.x1) / 2, z - (s.z0 + s.z1) / 2, (s.x1 - s.x0) / 2, (s.z1 - s.z0) / 2);
+    const h = Math.max(0, K - Math.abs(d - e)) / K;
+    d = Math.min(d, e) - h * h * K * 0.25;
+  }
+  return d;
+}
+/** Signed distance to where actors may stand (negative = open): trails with a shoulder, minus ravine and solid objects. */
+export function walkDist(x: number, z: number, bridge: boolean) {
+  const dx = Math.abs(x - RAVINE.cx);
+  // No shoulder under the waterfall cliff.
+  const k = Math.min(1, Math.max(0, (z - FALL.z - 1.5) / 3, dx - 7.5));
+  let d = Math.min(shapeDist(x, z), Math.max(softDist(x, z) - SHOULDER * k, RAVINE.half - dx));
+  if (bridge) d = Math.min(d, boxDist(x - (GAP.x0 + GAP.x1) / 2, z - (GAP.z0 + GAP.z1) / 2, (GAP.x1 - GAP.x0) / 2 + 0.5, (GAP.z1 - GAP.z0) / 2));
+  return Math.max(d, -solidDist(x, z));
+}
+
 /** River ravine between the hub and the east beacon (crossed by the bridge). */
 export const RAVINE = { cx: 15.1, half: 2.6 };
 export const inRavine = (x: number, z: number) => Math.abs(x - RAVINE.cx) < RAVINE.half && shapeDist(x, z) > 0;
@@ -132,14 +178,15 @@ export const FALL = { z: -24, top: 7.5, upperWater: 6.9 };
 export const inVista = (x: number, z: number) => z < -35 && Math.abs(x + 2) < 4 + (-35 - z) * 0.75;
 
 export function groundHeight(x: number, z: number) {
-  const d = shapeDist(x, z);
-  if (d <= 0) return 0;
+  const raw = shapeDist(x, z);
+  if (raw <= 0) return 0;
+  const d = Math.max(0, raw - SHOULDER - 0.1); // the shoulder is level, hills start past it
   const dx = Math.abs(x - RAVINE.cx);
   const plateau = sstep(FALL.z + 0.5, FALL.z - 1.5, z) * sstep(7.5, 3.5, dx) * FALL.top;
   let h = Math.max(plateau, sstep(0, 12, d) * 3.5 + (fbm(x * 0.09, z * 0.09) - 0.5) * 3 * sstep(0, 6, d));
   // The vista corridor sinks to a low meadow so the view runs out to the mountains.
   const vw = 4 + Math.max(0, -35 - z) * 0.75;
-  const vista = sstep(-33, -38, z) * sstep(vw + 4, vw - 1, Math.abs(x + 2));
+  const vista = sstep(-33, -38, z) * sstep(vw + 4, vw - 1, Math.abs(x + 2)) * sstep(0, 3, d);
   h += (-0.6 + (fbm(x * 0.2, z * 0.2) - 0.5) * 0.6 - h) * vista;
   // The old town sits on a flat terrace (its blocks stay level; hills rise again past its edge).
   const tx = Math.max(-42 - x, 0, x + (z > 30 ? 1 : 10)), tz = Math.max(11 - z, 0, z - 58.5);
@@ -253,6 +300,10 @@ interface Wave { x: number; z: number; r: number; max: number; speed: number }
 /** What actors need from the floor they walk on: the shrine map, or a zone such as the cave. */
 export interface Ground {
   walkable(x: number, z: number): boolean;
+  /** Signed distance to open ground (negative = walkable); drives wall sliding. */
+  dist(x: number, z: number): number;
+  /** Open drops a roll may carry the knight into (the ravine). */
+  canFall?(x: number, z: number): boolean;
   polluteCircle(x: number, z: number, r: number, amount: number): void;
 }
 
@@ -325,10 +376,9 @@ export class ShrineMap implements Ground {
 
   get percent() { return this.restored / this.tiles.length; }
 
-  walkable(x: number, z: number) {
-    if (this.bridgeOpen && x >= GAP.x0 - 0.5 && x <= GAP.x1 + 0.5 && z >= GAP.z0 && z <= GAP.z1) return true;
-    return SHAPES.some((s) => inside(s, x, z)) && !inWreck(x, z, 0.35) && !inProp(x, z);
-  }
+  dist(x: number, z: number) { return walkDist(x, z, this.bridgeOpen); }
+  walkable(x: number, z: number) { return this.dist(x, z) < 0; }
+  canFall(x: number, z: number) { return inRavine(x, z) && !this.walkable(x, z); }
 
   openBridge() { this.bridgeOpen = true; this.bridge.visible = true; }
 

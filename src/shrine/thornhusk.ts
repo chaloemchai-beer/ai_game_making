@@ -3,6 +3,7 @@ import { toStandard } from './pbr';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import type { ShrineMap } from './map';
+import { slide } from './collide';
 import type { Knight } from './knight';
 
 type State = 'dormant' | 'walk' | 'windup' | 'slam' | 'recover' | 'chargeUp' | 'charge' | 'dying' | 'dead';
@@ -126,9 +127,7 @@ export class ThornHusk {
     const toward = Math.atan2(dx, dz);
     const turn = (rate: number) => { this.facing += Math.atan2(Math.sin(toward - this.facing), Math.cos(toward - this.facing)) * Math.min(1, dt * rate); };
     const step = (speed: number) => {
-      const nx = p.x + Math.sin(this.facing) * speed * dt, nz = p.z + Math.cos(this.facing) * speed * dt;
-      if (map.walkable(nx, nz)) { p.x = nx; p.z = nz; return true; }
-      return false;
+      return slide(map, p, Math.sin(this.facing) * speed * dt, Math.cos(this.facing) * speed * dt) > 0.4; // a charge glances off walls, stops only head-on
     };
     const enraged = this.hp < MAX_HP / 2;
     let slammed = false;

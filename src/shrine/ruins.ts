@@ -36,6 +36,8 @@ export class Ruins {
     const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
 
     for (const [cx, cz, w, d, floors, face] of OLD_TOWN.buildings) building(B, rnd, cx, cz, w, d, floors, face ?? (cz < OLD_TOWN.center.z ? 1 : -1));
+    // The quarter's landmark: an eight-storey block that has sagged out over the west end of main street.
+    building(B, rnd, -43.5, 25, 7, 7.5, 8, 1, -0.15);
     const [bus, carA, carB, fount, carC, van] = OLD_TOWN.wrecks;
     wreckBus(B, rnd, ...bus);
     wreckCar(B, rnd, carA[0], carA[1], carA[2], carA[3], carA[4], 0x7a3a30);
@@ -344,9 +346,9 @@ const CONCRETE = [0x6e6b64, 0x786f62, 0x646a67, 0x7c7262];
 const DARK = 0x16191a, VINE = 0x26401a, LEAF = 0x4a7628, RUST = 0x6a3b1e;
 
 /** A concrete shell: floor slabs, walls with dark window holes, a broken top floor, rebar, vines and rubble. */
-function building(B: Builder, rnd: () => number, cx: number, cz: number, w: number, d: number, floors: number, face: number) {
+function building(B: Builder, rnd: () => number, cx: number, cz: number, w: number, d: number, floors: number, face: number, tilt = 0) {
   const H = 3, T = 0.3, color = CONCRETE[Math.floor(rnd() * CONCRETE.length)];
-  B.at(cx, cz, 0, -0.1);
+  B.at(cx, cz, 0, tilt ? -0.9 : -0.1, 0, tilt);
   for (let f = 0; f < floors; f++) {
     const y0 = f * H, top = f === floors - 1;
     B.box(w + 0.3, 0.25, d + 0.3, 0, y0 + 0.12, 0, color, 0.5); // slab

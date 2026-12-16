@@ -174,7 +174,8 @@ export class Scenery {
     scene.add(sheet);
   }
 
-  update(t: number, k: number, westK: number) {
+  update(t: number, k: number, westK: number, horizon: THREE.Color) {
+    this.deadSky.copy(horizon).multiplyScalar(0.55);
     this.sky.uniforms.uZenith.value.copy(this.deadSky).lerp(this.liveSky, k);
     this.clouds.u.uTime.value = t; this.clouds.u.uAlpha.value = THREE.MathUtils.smoothstep(k, 0.25, 0.85) * 0.9;
     this.mist.u.uTime.value = t; this.mist.u.uAlpha.value = 0.3 * (1 - THREE.MathUtils.smoothstep(westK, 0.2, 0.8));

@@ -11,7 +11,7 @@ export const WORLD = {
   cardTime: 3,     // s, region title on the first visit
   tagTime: 2,      // s, small region name on re-entry
   travelFade: 450, // ms, each way
-  sweep: 4.5,      // s, viewpoint camera sweep
+  sweep: 5.5,      // s, viewpoint camera sweep (the last third holds on the Ancient Tree)
 };
 
 export type RegionId = 'hollow' | 'dawn' | 'ashen' | 'thorn' | 'river' | 'rusted' | 'moss';
@@ -19,7 +19,7 @@ export interface Region { id: RegionId; name: string; sub: string; label: [numbe
 
 /** First match wins, so the hub claims its rim and Dawnroot takes whatever is left. */
 export const REGIONS: Region[] = [
-  { id: 'hollow', name: 'Heartwood Hollow', sub: 'Where the Ancient Tree sleeps', label: [-2.5, -5], inside: (x, z) => Math.hypot(x + 2.5, z) < 15.5 },
+  { id: 'hollow', name: 'Heartwood Hollow', sub: 'Where the Ancient Tree sleeps', label: [-2.5, 5.5], inside: (x, z) => Math.hypot(x + 2.5, z) < 15.5 },
   { id: 'moss', name: 'Mossbrook Trail', sub: 'The road to a village that is gone', label: [-26, -17], inside: (x, z) => x < -18 && z < -9.5 },
   { id: 'thorn', name: 'Thornspire Heights', sub: 'Cliffs above the falling river', label: [0, -30], inside: (_x, z) => z < -12 },
   { id: 'ashen', name: 'Ashen Grove', sub: 'The wood the Blight burned grey', label: [-28, -4], inside: (x, z) => x < -12 && z < 11 },
@@ -40,9 +40,9 @@ const STONES: [RegionId, number, number, number][] = [
 ];
 /** [name, x, z, yaw at start, yaw at end, regions revealed]. Yaw 0 looks south (+z), PI looks north. */
 const VIEWS: [string, number, number, number, number, RegionId[]][] = [
-  ['Thornspire Cliff', 0, -34, -0.7, 0.6, ['thorn', 'hollow', 'moss']],
-  ['Riverbend Bluff', 33, -3, -Math.PI / 2 - 0.8, -Math.PI / 2 + 0.7, ['river', 'hollow', 'dawn']],
-  ['Old Plaza Steps', -26, 54, Math.PI - 0.7, Math.PI + 0.6, ['rusted', 'dawn', 'ashen']],
+  ['Thornspire Cliff', 0, -34, -0.9, 0, ['thorn', 'hollow', 'moss']],
+  ['Riverbend Bluff', 33, -3, -Math.PI / 2 - 0.9, -1.48, ['river', 'hollow', 'dawn']],
+  ['Old Plaza Steps', -26, 54, Math.PI + 0.75, 2.69, ['rusted', 'dawn', 'ashen']],
 ];
 
 export interface WorldEvent { region?: Region; first?: boolean; woke?: Seedstone }
@@ -178,12 +178,12 @@ function buildLandmarks(scene: THREE.Scene, mat: THREE.Material) {
     return o;
   };
   // Dawnroot sun-stone: a leaning monolith holding a golden disc, catching the low sun.
-  const mono = stoneGeometry(new THREE.BoxGeometry(1.6, 9, 1.0, 2, 9, 2), 0.07, 1.8, 0.36);
-  mono.translate(0, 4.4, 0);
+  const mono = stoneGeometry(new THREE.BoxGeometry(2.8, 15, 1.7, 3, 14, 3), 0.11, 1.3, 0.4);
+  mono.translate(0, 7.2, 0);
   const SUN_FACE = 2.2; // the disc faces the start clearing and the trail from the hub
   add(mono, mat, -9, 31, -0.2, SUN_FACE, 0.04);
-  const sun = new THREE.Mesh(new THREE.CircleGeometry(1.05, 28), new THREE.MeshBasicMaterial({ color: 0xffd983, side: THREE.DoubleSide, fog: false }));
-  sun.position.set(-9 + Math.sin(SUN_FACE) * 0.53, groundHeight(-9, 31) + 7.4, 31 + Math.cos(SUN_FACE) * 0.53);
+  const sun = new THREE.Mesh(new THREE.CircleGeometry(1.9, 36), new THREE.MeshBasicMaterial({ color: 0xffd983, side: THREE.DoubleSide, fog: false }));
+  sun.position.set(-9 + Math.sin(SUN_FACE) * 1.05 - 0.4, groundHeight(-9, 31) + 12, 31 + Math.cos(SUN_FACE) * 1.05);
   sun.rotation.y = SUN_FACE;
   scene.add(sun);
   // Mossbrook watchtower: a round stone tower snapped off at the top, swallowed by the forest.

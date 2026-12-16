@@ -55,6 +55,9 @@ export class Sfx {
   levelUp() { this.seq([523, 659, 784, 1047], 0.07, 0.25, 'triangle', 0.16); }
   boss() { this.tone(75, 1.4, 'sawtooth', 0.28, 38); }
   chain(n: number) { this.seq([659, 880, 1175, 1568].map((f) => f * (1 + n * 0.06)), 0.05, 0.5, 'sine', 0.2); this.tone(110, 0.8, 'sine', 0.3, 55); }
+  private warnAt = 0;
+  /** Enemy wind-up cue; overlapping cues are dropped. */
+  warn() { const t = performance.now(); if (t - this.warnAt < 140) return; this.warnAt = t; this.tone(620, 0.16, 'triangle', 0.11, 980); this.tone(1240, 0.1, 'sine', 0.05, 1500); }
   jump() { this.tone(320, 0.12, 'triangle', 0.07, 620); }
   heavy() { this.tone(140, 0.25, 'sawtooth', 0.12, 60); this.tone(2400, 0.12, 'triangle', 0.05, 900); }
   block() { this.tone(180, 0.12, 'square', 0.1, 140); this.tone(90, 0.15, 'sine', 0.2, 60); }

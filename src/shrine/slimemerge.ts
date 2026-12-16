@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { getSlime, slimeMaterial } from './enemies';
+import { getSlime, slimeMaterial, CORE_ORBIT } from './enemies';
 
 /**
  * Boss intro: misshapen slimes claw out of the ground around the Ancient Tree, shamble in, climb
@@ -56,7 +56,7 @@ export class SlimeMerge {
     this.hooks = hooks;
     this.t = 0; this.merged = false; this.said = 0; this.boss = null;
     this.yaw0 = yaw;
-    this.c.set(Math.sin(yaw) * 3.2, 0, Math.cos(yaw) * 3.2);
+    this.c.set(Math.sin(yaw) * CORE_ORBIT, 0, Math.cos(yaw) * CORE_ORBIT); // in front of the Ancient Tree
     this.active = true;
     this.bars.style.opacity = '1';
     let seed = 5;
@@ -141,7 +141,7 @@ export class SlimeMerge {
     // Camera: wide establishing orbit, push in as they pile up, then a low shot up at the Core.
     const yaw = this.yaw0 + t * 0.09;
     const p1 = ease(t / T.walk), p2 = ease((t - T.walk) / (T.fuse - T.walk)), p3 = ease((t - T.fuse) / (T.end - T.fuse));
-    const dist = 12.5 - 2 * p1 - 2.5 * p2 - 1 * p3, height = 7 - 2 * p1 - 1.5 * p2 - 1.6 * p3;
+    const dist = 9.5 - 0.8 * p1 - 0.9 * p2 - 0.6 * p3, height = 5.6 - 1.4 * p1 - 1.2 * p2 - 1.4 * p3;
     this.camPos.set(this.c.x + Math.sin(yaw) * dist, height, this.c.z + Math.cos(yaw) * dist);
     this.camLook.set(this.c.x, 1.1 + 1.5 * p2 + 0.6 * p3, this.c.z);
 
