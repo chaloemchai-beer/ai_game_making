@@ -706,7 +706,7 @@ function update(dt: number) {
   knight.move(dx, dz, dt, map);
   // The forest is solid: a dash can only carry you off the trail into the river ravine.
   if (!map.walkable(knight.pos.x, knight.pos.z) && !inRavine(knight.pos.x, knight.pos.z)) { knight.pos.x = px; knight.pos.z = pz; }
-  shrine.blockGate(knight.pos);
+  if (shrine.blockGate(knight.pos)) banner('The blight smoke is too thick to pass... Awaken the Ancient Beacons first.');
   if (shrine.pushBlock(knight.pos, map)) {
     map.openBridge();
     sfx.rumble();

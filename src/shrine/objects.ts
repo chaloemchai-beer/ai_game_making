@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { DarkTree } from './blighted';
 import { SPOTS, type ShrineMap } from './map';
-import { stoneMaterial, stoneGeometry } from './forest';
+import { stoneMaterial, stoneGeometry, NOISE_GLSL, useNoise } from './forest';
 
 const std = (color: number, extra: THREE.MeshStandardMaterialParameters = {}) => new THREE.MeshStandardMaterial({ color, flatShading: true, ...extra });
 
@@ -18,8 +18,30 @@ export class Shrine {
   plateMat = std(0x8a7a5a, { emissive: 0xffd36a, emissiveIntensity: 0.6 });
   plateDone = false;
   gateOpen = false;
-  private gate: THREE.Mesh;
-  private gateMat = new THREE.MeshBasicMaterial({ color: 0xb050ff, transparent: true, opacity: 0.28, side: THREE.DoubleSide, depthWrite: false });
+  /** Blight smoke around the Ancient Tree: three swirling layers that thin out once the beacons are lit. */
+  private gate = new THREE.Group();
+  private smoke = { uTime: { value: 0 }, uOp: { value: 1 }, uCol: { value: new THREE.Color(0x2b2236) } };
+  private gateMat = (() => {
+    const m = new THREE.ShaderMaterial({
+      uniforms: this.smoke, transparent: true, depthWrite: false, side: THREE.DoubleSide,
+      vertexShader: `varying vec3 vW; varying float vH;
+        void main(){ vH = uv.y; vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
+      fragmentShader: `uniform float uTime, uOp; uniform vec3 uCol; varying vec3 vW; varying float vH;
+        ${NOISE_GLSL}
+        void main(){
+          float t = uTime;
+          vec2 a = vec2(vW.x * 0.55 + t * 0.12, vW.y * 0.45 - t * 0.3), b = vec2(vW.z * 0.55 - t * 0.1, vW.y * 0.45 - t * 0.26);
+          float n = mix(dNoise(a * 3.0) * 0.6 + dNoise(a * 7.0 + 13.0) * 0.4, dNoise(b * 3.0 + 5.0) * 0.6 + dNoise(b * 7.0 + 31.0) * 0.4, 0.5);
+          float d = smoothstep(0.32, 0.72, n) * (1.0 - smoothstep(0.3, 1.0, vH)) * smoothstep(0.0, 0.06, vH);
+          vec3 c = uCol * (0.7 + 0.8 * n) + vec3(0.18, 0.05, 0.25) * smoothstep(0.7, 0.9, n) * (1.0 - vH);
+          gl_FragColor = vec4(c, (0.35 + 0.6 * d) * d * uOp);
+        }`,
+    });
+    useNoise(m);
+    return m;
+  })();
+  /** Seconds until the "too thick" message may show again. */
+  private smokeMsgCd = 0;
   private tree = new DarkTree();
   private static ONE = new THREE.Vector3(1, 1, 1);
   private treeBloom = 0;
@@ -56,8 +78,11 @@ export class Shrine {
     this.block.castShadow = true;
     scene.add(plate, this.block);
 
-    this.gate = new THREE.Mesh(new THREE.CylinderGeometry(6.4, 6.4, 5, 40, 1, true), this.gateMat);
-    this.gate.position.y = 2.5;
+    for (const [r, h] of [[5.6, 7], [6.3, 6], [7.0, 4.2]]) {
+      const layer = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.92, r, h, 48, 1, true).translate(0, h / 2 - 0.2, 0), this.gateMat);
+      layer.renderOrder = 2;
+      this.gate.add(layer);
+    }
     scene.add(this.gate);
 
     scene.add(this.tree.group);
@@ -86,7 +111,8 @@ export class Shrine {
     this.plateMat.emissive.setHex(0xffd36a);
     this.gateOpen = false;
     this.gate.visible = true;
-    this.gateMat.opacity = 0.28;
+    this.smoke.uOp.value = 1;
+    this.gate.scale.y = 1;
     this.tree.bloom = 0;
     this.tree.group.scale.setScalar(1);
     this.treeBloom = 0;
@@ -135,11 +161,15 @@ export class Shrine {
     return false;
   }
 
-  /** Keeps the knight out of the barrier while it's up. */
+  /** Keeps the knight out of the smoke while it's up. True when it just turned them back (show the message). */
   blockGate(kp: THREE.Vector3) {
-    if (this.gateOpen) return;
+    if (this.gateOpen) return false;
     const d = Math.hypot(kp.x, kp.z);
-    if (d < 6.9) { const k = 6.9 / (d || 1); kp.x *= k; kp.z *= k; }
+    if (d >= 7.1) return false;
+    const k = 7.1 / (d || 1); kp.x *= k; kp.z *= k;
+    if (this.smokeMsgCd > 0) return false;
+    this.smokeMsgCd = 4;
+    return true;
   }
 
   openGate() { this.gateOpen = true; }
@@ -151,11 +181,13 @@ export class Shrine {
       b.crystal.position.y = 3.6 + Math.sin(time * 2 + b.x) * 0.15;
     }
     for (const v of this.vines) { v.obj.rotation.y += dt * 0.6; v.obj.scale.lerp(Shrine.ONE, dt * 6); }
+    this.smokeMsgCd = Math.max(0, this.smokeMsgCd - dt);
+    this.smoke.uTime.value = time;
     if (this.gateOpen && this.gate.visible) {
-      this.gateMat.opacity -= dt * 0.3;
-      this.gate.scale.y = Math.max(0.01, this.gateMat.opacity / 0.28);
-      if (this.gateMat.opacity <= 0) this.gate.visible = false;
-    } else if (this.gate.visible) this.gate.rotation.y += dt * 0.3;
+      this.smoke.uOp.value -= dt * 0.35;
+      this.gate.scale.y = Math.max(0.01, 0.4 + 0.6 * this.smoke.uOp.value);
+      if (this.smoke.uOp.value <= 0) this.gate.visible = false;
+    } else if (this.gate.visible) this.gate.children.forEach((l, i) => { l.rotation.y += dt * (0.05 + i * 0.04) * (i % 2 ? -1 : 1); });
     if (this.treeBloom > 0 && this.treeBloom < 1) {
       this.treeBloom = Math.min(1, this.treeBloom + dt * 0.6);
       this.tree.bloom = this.treeBloom;

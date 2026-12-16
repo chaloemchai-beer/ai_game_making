@@ -22,7 +22,7 @@ export const GAP = { x0: 12.6, x1: 18, z0: -1.8, z1: 1.8 };
 // Hub with the Ancient Tree, start platform (south) and three beacon islands joined by paths.
 // Combat arenas: open clearings where monsters wait, kept free of trees, rocks and bushes.
 export const ARENAS = [
-  { x: 0, z: 0, r: 12 },     // hub
+  { x: -2.5, z: 0, r: 15 },  // hub: wide ring around the smoke; east edge stops at the ravine (x 12.5)
   { x: -26, z: 0, r: 10 },   // west
   { x: 0, z: -26, r: 11 },   // north, Thorn Husk
   { x: 27, z: 0, r: 9.5 },   // east (stops short of the ravine)
@@ -291,7 +291,7 @@ export class ShrineMap implements Ground {
     for (let i = 0; i < 8; i++) {
       const a = Math.PI / 8 + (i * Math.PI) / 4, h = 1.5 + Math.random() * 2.2;
       const p = new THREE.Mesh(stoneGeometry(new THREE.CylinderGeometry(0.42, 0.56, h, 14, Math.ceil(h * 3)), 0.07, 2.2, 0.21), stone);
-      p.position.set(Math.cos(a) * 9.6, h / 2 - 0.1, Math.sin(a) * 9.6);
+      p.position.set(Math.cos(a) * 11, h / 2 - 0.1, Math.sin(a) * 11);
       p.rotation.set(Math.random() * 0.06, Math.random() * 6, Math.random() * 0.06);
       p.castShadow = p.receiveShadow = true;
       scene.add(p);
