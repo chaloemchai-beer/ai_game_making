@@ -150,14 +150,19 @@ function onKill(e: Enemy) {
 }
 
 function doSlash() {
-  if (!knight.slash()) return;
+  const step = knight.slash();
+  if (!step) return;
+  const fin = step === 3; // combo finisher: wider, longer, 2 damage
+  const range = SLASH_RANGE * (fin ? 1.3 : 1), half = SLASH_HALF * (fin ? 1.4 : 1);
   sfx.slash();
+  if (fin) { sfx.heavy(); shake = Math.max(shake, 0.2); }
   const p = knight.pos, f = knight.facing;
+  arc.scale.setScalar(fin ? 1.3 : 1);
   arc.position.x = p.x; arc.position.z = p.z;
   arc.rotation.y = f - Math.PI / 2;
   arcMat.opacity = 0.75;
-  map.restoreFan(p.x, p.z, f, SLASH_RANGE, SLASH_HALF);
-  const hh = husk.slash(p.x, p.z, f, SLASH_RANGE, SLASH_HALF);
+  map.restoreFan(p.x, p.z, f, range, half);
+  const hh = husk.slash(p.x, p.z, f, range, half);
   if (hh) {
     sfx.hit();
     const hp = husk.pos;
@@ -176,10 +181,10 @@ function doSlash() {
       banner('The Thorn Husk crumbles!');
     }
   }
-  const killed = enemies.slash(p.x, p.z, f, SLASH_RANGE, SLASH_HALF, 1);
+  const killed = enemies.slash(p.x, p.z, f, range, half, fin ? 2 : 1);
   if (killed.length) sfx.hit();
   killed.forEach(onKill);
-  const cut = shrine.slashVines(p.x, p.z, f, SLASH_RANGE, SLASH_HALF);
+  const cut = shrine.slashVines(p.x, p.z, f, range, half);
   if (cut) { sfx.hit(); puffs.emit(p.x + knight.dirX * 2, p.z + knight.dirZ * 2, 12, 1, 2); if (!shrine.vines.length) banner('The vines are gone!'); }
 }
 
@@ -273,6 +278,7 @@ function update(dt: number) {
     banner('A bridge rises across the river!');
     shake = 0.4;
   }
+  if (knight.takeQueued()) doSlash();
   if (knight.update(dt, map) === 'fell') { sfx.hurt(); shake = 0.4; }
   if (knight.dashTime > 0) sparkles.emit(knight.pos.x, knight.pos.z, 2, 0.6, 1.2);
 

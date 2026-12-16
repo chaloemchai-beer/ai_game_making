@@ -33,7 +33,7 @@ export class Knight {
   invuln = 0; hurtTime = 0;
   dashTime = 0; dashCd = 0; rollBack = false; rollX = 0; rollZ = 1;
   running = false; blocking = false; private blockAt = -9; private t = 0; parryT = 0;
-  slashCd = 0; slashT = 0;
+  slashCd = 0; slashT = 0; combo = 0; private comboT = 0; private queued = false;
   falling = 0;
   kbx = 0; kbz = 0;
   lastSafe = new THREE.Vector3();
@@ -90,14 +90,14 @@ export class Knight {
         const a = this.acts[n]; if (!a) return;
         a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; a.timeScale = a.getClip().duration / seconds;
       };
-      once('Slash', 0.4); once('Roll', ROLL_T); once('RollBack', ROLL_T); once('Parry', 0.35);
+      once('Slash', 0.36); once('Slash2', 0.36); once('Slash3', 0.6); once('Roll', ROLL_T); once('RollBack', ROLL_T); once('Parry', 0.35);
       this.play('Idle');
     });
   }
 
   private play(name: string, fade = 0.15) {
     const next = this.acts[name];
-    if (!next || (this.cur === name && !['Slash', 'Parry'].includes(name))) return;
+    if (!next || (this.cur === name && !['Slash', 'Slash2', 'Slash3', 'Parry'].includes(name))) return;
     const prev = this.acts[this.cur];
     next.reset().setEffectiveWeight(1).play();
     if (prev && prev !== next) next.crossFadeFrom(prev, fade, false);
@@ -105,16 +105,31 @@ export class Knight {
   }
 
   reset(x: number, z: number) {
-    Object.assign(this, { facing: Math.PI, hearts: 5, maxHearts: 5, invuln: 0, hurtTime: 0, dashTime: 0, dashCd: 0, slashCd: 0, slashT: 0, falling: 0, kbx: 0, kbz: 0, blocking: false, running: false, parryT: 0 });
+    Object.assign(this, { facing: Math.PI, hearts: 5, maxHearts: 5, invuln: 0, hurtTime: 0, dashTime: 0, dashCd: 0, slashCd: 0, slashT: 0, combo: 0, comboT: 0, queued: false, falling: 0, kbx: 0, kbz: 0, blocking: false, running: false, parryT: 0 });
     this.obj.position.set(x, 0, z);
     this.lastSafe.set(x, 0, z);
   }
 
-  slash() {
-    if (this.slashCd > 0 || this.falling > 0 || this.dashTime > 0 || this.blocking) return false;
-    this.slashCd = 0.32;
-    this.slashT = 0.16;
-    this.play('Slash', 0.05);
+  /** Starts the next hit of the 3-hit combo and returns its step (1-3), or 0 if it can't swing yet.
+   *  A press during the last moments of a swing is buffered and fires when the swing ends (takeQueued). */
+  slash(): number {
+    if (this.falling > 0 || this.dashTime > 0 || this.blocking) return 0;
+    if (this.slashCd > 0) { if (this.slashCd < 0.22 && this.comboT > 0 && this.combo < 3) this.queued = true; return 0; }
+    const step = this.comboT > 0 && this.combo < 3 ? this.combo + 1 : 1;
+    this.combo = step;
+    this.slashCd = step === 3 ? 0.6 : 0.3;
+    this.slashT = step === 3 ? 0.22 : 0.16;
+    this.comboT = this.slashCd + 0.45;
+    this.queued = false;
+    if (step === 3) { this.kbx += this.dirX * 7; this.kbz += this.dirZ * 7; } // finisher lunge
+    this.play(['Slash', 'Slash2', 'Slash3'][step - 1], 0.06);
+    return step;
+  }
+
+  /** True once when a buffered combo press is ready to fire. */
+  takeQueued() {
+    if (!this.queued || this.slashCd > 0) return false;
+    this.queued = false;
     return true;
   }
 
@@ -199,6 +214,8 @@ export class Knight {
     this.dashTime = Math.max(0, this.dashTime - dt);
     this.slashCd = Math.max(0, this.slashCd - dt);
     this.slashT = Math.max(0, this.slashT - dt);
+    this.comboT = Math.max(0, this.comboT - dt);
+    if (this.comboT <= 0) { this.combo = 0; this.queued = false; }
     this.invuln = Math.max(0, this.invuln - dt);
     this.hurtTime = Math.max(0, this.hurtTime - dt);
     const decay = Math.exp(-dt * 10);
@@ -225,7 +242,7 @@ export class Knight {
     this.bob += dt * (this.moving ? 14 : 3);
     if (this.falling <= 0) p.y = this.moving && !this.model ? Math.abs(Math.sin(this.bob)) * 0.12 : 0;
     if (this.mixer) {
-      const busy = ['Slash', 'Parry', 'Roll', 'RollBack'].includes(this.cur) && this.acts[this.cur].isRunning();
+      const busy = ['Slash', 'Slash2', 'Slash3', 'Parry', 'Roll', 'RollBack'].includes(this.cur) && this.acts[this.cur].isRunning();
       if (!busy) this.play(this.blocking ? 'Block' : !this.moving ? 'Idle' : this.running ? 'Run' : 'Walk');
       this.mixer.update(dt);
     }
