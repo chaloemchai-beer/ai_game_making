@@ -7,7 +7,7 @@ import * as THREE from 'three';
 const $ = (id: string) => document.getElementById(id)!;
 export const HP_PER_HEART = 100;
 
-export interface MapMarker { x: number; z: number; kind: 'beacon' | 'beaconOn' | 'cave' | 'exit' | 'seed' | 'enemy' | 'boss' | 'village' | 'npc' | 'well' | 'relic' | 'nest' | 'memory' }
+export interface MapMarker { x: number; z: number; kind: 'beacon' | 'beaconOn' | 'cave' | 'exit' | 'seed' | 'enemy' | 'boss' | 'village' | 'npc' | 'well' | 'relic' | 'nest' | 'memory' | 'stone' | 'stoneOn' | 'view' }
 
 export class Hud {
   private lag = 1;
@@ -132,7 +132,7 @@ export class Hud {
   }
 }
 
-function drawMarker(g: CanvasRenderingContext2D, kind: MapMarker['kind']) {
+export function drawMarker(g: CanvasRenderingContext2D, kind: MapMarker['kind']) {
   switch (kind) {
     case 'enemy': g.fillStyle = '#ff5a6a'; g.beginPath(); g.arc(0, 0, 3, 0, 7); g.fill(); break;
     case 'boss': g.fillStyle = '#ff3050'; g.strokeStyle = '#fff'; g.lineWidth = 1.5; g.beginPath(); g.arc(0, 0, 6, 0, 7); g.fill(); g.stroke(); break;
@@ -150,6 +150,10 @@ function drawMarker(g: CanvasRenderingContext2D, kind: MapMarker['kind']) {
     case 'relic': g.fillStyle = '#ffd36a'; g.strokeStyle = '#3a2614'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(0, -6); g.lineTo(4, 0); g.lineTo(0, 6); g.lineTo(-4, 0); g.closePath(); g.fill(); g.stroke(); break;
     case 'nest': g.fillStyle = '#9a30ff'; g.strokeStyle = '#0c0a10'; g.lineWidth = 2; g.beginPath(); for (let i = 0; i < 10; i++) { const a = (i / 10) * Math.PI * 2, r = i % 2 ? 3 : 6.5; g.lineTo(Math.cos(a) * r, Math.sin(a) * r); } g.closePath(); g.fill(); g.stroke(); break;
     case 'memory': g.fillStyle = '#fff1c8'; g.strokeStyle = '#6a5a3a'; g.lineWidth = 1.2; g.beginPath(); g.arc(0, 0, 3, 0, 7); g.fill(); g.stroke(); break;
+    case 'stone': case 'stoneOn':
+      g.fillStyle = kind === 'stoneOn' ? '#9ffcf0' : '#6c6878'; g.strokeStyle = '#10282a'; g.lineWidth = 1.5;
+      g.beginPath(); g.moveTo(0, -7); g.lineTo(4, 0); g.lineTo(0, 7); g.lineTo(-4, 0); g.closePath(); g.fill(); g.stroke(); break;
+    case 'view': g.fillStyle = '#ffd77a'; g.strokeStyle = '#3a2a10'; g.lineWidth = 1.2; g.beginPath(); g.ellipse(0, 0, 6, 3.6, 0, 0, 7); g.fill(); g.stroke(); break;
     case 'seed': g.fillStyle = '#ff7fae'; g.strokeStyle = '#fff'; g.lineWidth = 1.5; g.beginPath(); g.arc(0, 0, 5, 0, 7); g.fill(); g.stroke(); break;
   }
 }

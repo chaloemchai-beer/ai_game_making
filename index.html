@@ -21,6 +21,8 @@
     </div>
     <div id="bossBar" class="hidden"><span id="bossName">Thorn Husk</span><div class="bar"><b></b><i></i></div></div>
     <div id="banner"></div>
+    <div id="regionCard"><small>Verdant Reach</small><h2 id="rcName"></h2><i id="rcSub"></i></div>
+    <div id="regionTag"></div>
     <div id="prompt"></div>
     <div id="talk" class="hidden"><b id="talkWho"></b><p id="talkText"></p><small>E to continue</small></div>
     <div id="hpbar"><span class="who">Wren &middot; Eco-Knight</span><div class="bar"><b id="hpLag"></b><i id="hpFill"></i></div><span id="hpText">500 / 500</span></div>
@@ -33,9 +35,15 @@
       <div class="sk big" id="skSlash"><svg viewBox="0 0 24 24"><path d="M19 3l2 2-11 11-2-2z"/><path d="M6 14l4 4-2 2-1-1-2 2-2-2 2-2-1-1z"/></svg><kbd>LMB</kbd></div>
     </div>
     <div id="dmg"></div>
-    <div id="hint">WASD move &middot; Shift run &middot; Mouse look (Esc frees the mouse) &middot; E interact &middot; Q Glimmerbuds &middot; hold F sword wave &middot; M mute</div>
+    <div id="hint">WASD move &middot; Shift run &middot; Mouse look (Esc frees the mouse) &middot; E interact &middot; Q Glimmerbuds &middot; hold F sword wave &middot; M world map &middot; N mute</div>
   </div>
 
+  <div id="worldmap" class="hidden">
+    <canvas id="wmCanvas"></canvas>
+    <div id="wmTitle"><small>World Map</small>Verdant Reach</div>
+    <div id="wmBar"><div id="wmInfo"></div><button id="wmGo" class="hidden">Travel</button></div>
+    <button id="wmClose">M / Esc &middot; Close</button>
+  </div>
   <div id="fade"></div>
 
   <div id="menu">
@@ -62,6 +70,7 @@
         <li><b>Sword wave:</b> hold <b>F</b> to gather light into your blade, release to fling a crescent that cuts through the Blight and heals the ground it crosses. Full charge hits harder.</li>
         <li><b>Glimmerbuds:</b> heal the forest and seed-pod friends sprout and follow you. Your hits fill <b>Bloom</b>; when full, press <b>Q</b> to send them at the Blight.</li>
         <li><b>E</b> by the cave mouth or the village gate enters a new area. The village well heals you.</li>
+        <li><b>World map:</b> press <b>M</b>. Walk up to a <b>Seedstone</b> to awaken it, then click it on the map to travel there. Press <b>E</b> on a golden-eye viewpoint to reveal the lands around it. <b>N</b> mutes the sound.</li>
       </ul>
       <p class="back">Esc / click to close</p>
     </div>

@@ -64,6 +64,9 @@ export function inRuins(x: number, z: number, pad = 0) {
   for (const [cx, cz, w, d] of OLD_TOWN.clear) if (Math.abs(x - cx) < w / 2 + pad && Math.abs(z - cz) < d / 2 + pad) return true;
   return false;
 }
+/** Small round props that block walking (Seedstones). Filled by the world builder. */
+export const PROPS: { x: number; z: number; r: number }[] = [];
+const inProp = (x: number, z: number) => PROPS.some((p) => (x - p.x) ** 2 + (z - p.z) ** 2 < p.r * p.r);
 /** True inside a wreck's footprint. */
 export function inWreck(x: number, z: number, pad = 0) {
   for (const [cx, cz, len, wid, yaw] of OLD_TOWN.wrecks) {
@@ -324,7 +327,7 @@ export class ShrineMap implements Ground {
 
   walkable(x: number, z: number) {
     if (this.bridgeOpen && x >= GAP.x0 - 0.5 && x <= GAP.x1 + 0.5 && z >= GAP.z0 && z <= GAP.z1) return true;
-    return SHAPES.some((s) => inside(s, x, z)) && !inWreck(x, z, 0.35);
+    return SHAPES.some((s) => inside(s, x, z)) && !inWreck(x, z, 0.35) && !inProp(x, z);
   }
 
   openBridge() { this.bridgeOpen = true; this.bridge.visible = true; }

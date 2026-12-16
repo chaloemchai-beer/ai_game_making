@@ -23,8 +23,10 @@ import { buildCaveMouth, CAVE_MOUTH } from './zones/cavemouth';
 import { SwordTrail } from './swordtrail';
 import { Ruins } from './ruins';
 import { SlimeMerge } from './slimemerge';
+import { World, WORLD, type Region, type Viewpoint, type Seedstone } from './world';
+import { WorldMap } from './worldmap';
 
-type State = 'menu' | 'play' | 'intro' | 'finale' | 'end';
+type State = 'menu' | 'play' | 'intro' | 'finale' | 'end' | 'map' | 'vista';
 
 const { renderer, scene, camera } = createScene(document.getElementById('app')!);
 const map = new ShrineMap(scene);
@@ -60,6 +62,8 @@ const merge = new SlimeMerge(scene);
 const buds = new Glimmerbuds(scene, groundHeight);
 let budBase = 0, budHint = false;
 const ui = new Hud();
+const world = new World(scene);
+const worldMap = new WorldMap((x, z) => map.walkable(x, z));
 let bossOverride: { name: string; frac: number } | null = null;
 /** Show a boss bar (e.g. from another boss's update); null hides it unless the husk or core is active. */
 function bossBar(name: string | null, frac = 1) { bossOverride = name ? { name, frac } : null; }
@@ -114,14 +118,20 @@ const keys = new Set<string>();
 addEventListener('keydown', (e) => {
   if (e.repeat) return;
   keys.add(e.code);
-  if (e.code === 'KeyM') { sfx.toggleMute(); soundLabel(); }
+  if (e.code === 'KeyN') { sfx.toggleMute(); soundLabel(); }
   if (state === 'menu') menuKey(e.code);
   else if (state === 'end' && (e.code === 'KeyR' || e.code === 'Enter')) startGame();
   else if (state === 'intro' && (e.code === 'Space' || e.code === 'Escape' || e.code === 'KeyE' || e.code === 'Enter')) merge.skip();
+  else if (state === 'map') {
+    if (e.code === 'KeyM' || e.code === 'Escape') closeMap();
+    if (e.code === 'Enter' || e.code === 'KeyE') worldMap.go();
+  }
+  else if (state === 'vista' && (e.code === 'Space' || e.code === 'Escape' || e.code === 'KeyE' || e.code === 'Enter')) vistaT = Math.max(vistaT, WORLD.sweep);
   else if (state === 'play') {
     if (e.code === 'Space' && knight.jump()) sfx.jump();
     if (e.code === 'KeyC') doDash();
     if (e.code === 'KeyE') interact();
+    if (e.code === 'KeyM' && !fading) openMap();
     if (e.code === 'KeyQ') commandBuds();
     if (e.code === 'KeyF' && !fading && knight.canCharge && wave.start()) sfx.orb();
   }
@@ -223,6 +233,7 @@ function startGame() {
   puffs.clear();
   map.reset();
   shrine.reset();
+  world.reset(); worldMap.close(); regionCard(null);
   knight.reset(SPOTS.start.x, SPOTS.start.z);
   const ring = (kind: 'slime' | 'wisp', c: { x: number; z: number }, n: number, zone: 'west' | 'north' | 'east' | 'hub', r = 4, off = 0) => {
     for (let i = 0; i < n; i++) { const a = off + (i / n) * Math.PI * 2; enemies.spawn(kind, c.x + Math.cos(a) * r, c.z + Math.sin(a) * r, zone); }
@@ -235,7 +246,7 @@ function startGame() {
   husk.spawn(SPOTS.north.x, SPOTS.north.z + 4);
   huskSeen = armorHint = false;
   // Old town: slimes nest among the wrecks, a wisp guards the relic.
-  ruins.reset(); townSeen = false;
+  ruins.reset();
   for (const [x, z] of [[-30, 24], [-21, 22.6], [-26, 31], [-34, 26.5], [-24, 45], [-15, 48], [-30, 51.5]]) enemies.spawn('slime', x, z, 'roam');
   enemies.spawn('wisp', -26, 52, 'roam');
   enemies.spawn('wisp', OLD_TOWN.relic.x + 1.5, OLD_TOWN.relic.z + 2.5, 'roam');
@@ -517,7 +528,84 @@ function startFinale() {
   shake = 0.8;
 }
 
-let townSeen = false;
+// ---- Verdant Reach: regions, Seedstones, viewpoints and the world map ----
+let cardTimer = 0, tagTimer = 0;
+function regionCard(r: Region | null, first = true) {
+  clearTimeout(cardTimer); clearTimeout(tagTimer);
+  $('regionCard').classList.remove('show'); $('regionTag').classList.remove('show');
+  if (!r) return;
+  if (first) {
+    $('rcName').textContent = r.name; $('rcSub').textContent = r.sub;
+    $('regionCard').classList.add('show');
+    cardTimer = window.setTimeout(() => $('regionCard').classList.remove('show'), WORLD.cardTime * 1000);
+    sfx.chain(0);
+  } else {
+    $('regionTag').textContent = r.name;
+    $('regionTag').classList.add('show');
+    tagTimer = window.setTimeout(() => $('regionTag').classList.remove('show'), WORLD.tagTime * 1000);
+  }
+}
+
+function tickWorld() {
+  const ev = world.tick(knight.pos.x, knight.pos.z);
+  if (ev.region) regionCard(ev.region, ev.first);
+  if (ev.woke) wakeFx(ev.woke);
+}
+
+function wakeFx(s: Seedstone) {
+  sfx.beacon(); shake = 0.25;
+  fx.ring(s.x, s.z, 6, 0x7ff6e6, 0.8);
+  sparkles.emit(s.x, s.z, 40, 1.5, 4);
+  banner('Seedstone awakened! Travel here from the map (M)');
+}
+
+function openMap() {
+  if (state !== 'play') return;
+  state = 'map';
+  knight.block(false); keys.clear();
+  if (locked()) document.exitPointerLock();
+  const at = cave ? exitSpot(cave.id) : { x: knight.pos.x, z: knight.pos.z, facing: knight.facing };
+  worldMap.open({
+    px: at.x, pz: at.z, facing: at.facing,
+    markers: overworldMarks([]),
+    stones: world.stones, views: world.views, revealed: world.revealed,
+    blocked: cave ? 'Step back out into the open world to travel.' : null,
+    travel: (s) => {
+      closeMap();
+      const a = world.arrival(s);
+      fadeTo(() => { placeKnight(a.x, a.z, a.facing); sfx.beacon(); }, WORLD.travelFade);
+    },
+  });
+  sfx.orb();
+}
+function closeMap() {
+  if (state !== 'map') return;
+  worldMap.close();
+  state = 'play';
+  lockMouse();
+}
+$('wmClose').addEventListener('click', closeMap);
+addEventListener('resize', () => worldMap.resize());
+
+let vista: Viewpoint | null = null, vistaT = 0;
+function startVista(v: Viewpoint) {
+  vista = v; vistaT = 0;
+  state = 'vista';
+  knight.block(false); keys.clear();
+  $('hud').style.opacity = '0';
+  for (const id of v.reveals) world.revealed.add(id);
+  v.used = true;
+  sfx.chain(2);
+}
+function endVista() {
+  if (state !== 'vista' || !vista) return;
+  state = 'play';
+  $('hud').style.opacity = '';
+  cam.yaw = vista.yaw1 + Math.PI; // stay looking the way the sweep ended
+  vista = null;
+  banner('The lands below are marked on your map (M)');
+}
+
 function prompt(): string {
   const p = knight.pos;
   if (ruins.nearRelic(p.x, p.z)) return ruins.sealed ? `Black thorns seal the Sunstone. Destroy the Blight Nests (${3 - ruins.nestsLeft}/3)` : 'Press E to take the Sunstone';
@@ -525,6 +613,7 @@ function prompt(): string {
   if (mem) return `Press E to pick up the ${mem.name}`;
   if (nearMouth()) return 'Press E to enter Rootbound Hollow';
   if (nearGate()) return 'Press E to enter the ruins of Mossbrook';
+  { const v = world.nearView(p.x, p.z); if (v) return `Press E to take in the view from ${v.name}`; }
   for (const b of shrine.beacons) {
     if (b.awake || Math.hypot(p.x - b.x, p.z - b.z) > 5) continue;
     return blockers(b) ?? 'Press E to awaken the beacon';
@@ -595,6 +684,7 @@ function interact() {
   }
   else if (nearMouth()) fadeTo(enterCave);
   else if (nearGate()) fadeTo(enterVillage);
+  else if (world.nearView(knight.pos.x, knight.pos.z)) startVista(world.nearView(knight.pos.x, knight.pos.z)!);
   else tryAwaken(true);
 }
 
@@ -608,7 +698,7 @@ function talk(t: { who: string; text: string } | null) {
 }
 
 /** Fade to black, run the swap (scene build / dispose happens unseen), fade back in. */
-function fadeTo(swap: () => void) {
+function fadeTo(swap: () => void, ms = 380) {
   fading = true;
   knight.block(false);
   $('fade').classList.add('on');
@@ -617,7 +707,7 @@ function fadeTo(swap: () => void) {
     renderer.compile(cave ? cave.scene : scene, camera); // shaders ready before the first visible frame
     $('fade').classList.remove('on');
     window.setTimeout(() => { fading = false; }, 200);
-  }, 380);
+  }, ms);
 }
 
 function placeKnight(x: number, z: number, facing: number) {
@@ -706,6 +796,16 @@ function hud(promptText: string, dt = 0.016) {
     marks.push(...cave.markers());
   } else {
     ui.bakeMap('shrine', (x, z) => map.walkable(x, z), -44, -44, 104);
+    overworldMarks(marks);
+  }
+  ui.drawMap(knight.pos.x, knight.pos.z, knight.facing, cam.yaw, marks);
+}
+
+/** Overworld markers shared by the minimap and the world map. */
+function overworldMarks(marks: MapMarker[]) {
+  {
+    for (const s of world.stones) marks.push({ x: s.x, z: s.z, kind: s.awake ? 'stoneOn' : 'stone' });
+    for (const v of world.views) marks.push({ x: v.x, z: v.z, kind: 'view' });
     for (const b of shrine.beacons) marks.push({ x: b.x, z: b.z, kind: b.awake ? 'beaconOn' : 'beacon' });
     marks.push({ x: CAVE_MOUTH.x, z: CAVE_MOUTH.z, kind: 'cave' }, { x: VILLAGE_GATE.x, z: VILLAGE_GATE.z, kind: 'village' });
     if (!ruins.relicTaken) marks.push({ x: OLD_TOWN.relic.x, z: OLD_TOWN.relic.z, kind: 'relic' });
@@ -715,7 +815,7 @@ function hud(promptText: string, dt = 0.016) {
     if (husk.alive) marks.push({ x: husk.pos.x, z: husk.pos.z, kind: 'boss' });
     if (heart.alive) marks.push({ x: heart.pos.x, z: heart.pos.z, kind: 'boss' });
   }
-  ui.drawMap(knight.pos.x, knight.pos.z, knight.facing, cam.yaw, marks);
+  return marks;
 }
 
 function hurtBy(list: Enemies, sp: Sparkles, x: number, z: number, e?: Enemy, boss: ThornHusk | BlightHeart | null = null) {
@@ -749,6 +849,7 @@ function update(dt: number) {
     banner('A bridge rises across the river!');
     shake = 0.4;
   }
+  if (time > 2) tickWorld();
   if (knight.takeQueued()) doSlash();
   { const st = knight.takeStrike(dt); if (st) doStrike(st); }
   if (knight.landed) { const lp = knight.pos; puffs.emit(lp.x, lp.z, 6, 0.5, 1.5); }
@@ -789,7 +890,6 @@ function update(dt: number) {
     enemies.spawn('slime', nest.x + Math.cos(a) * 1.8, nest.z + Math.sin(a) * 1.8, 'roam');
     puffs.emit(nest.x, nest.z, 10, 1, 2);
   }
-  if (!townSeen && knight.pos.x < -14 && knight.pos.z > 12) { townSeen = true; banner('The Old Town: ruins of the world before'); }
   const healed = life.update(dt, knight.pos, map);
   if (healed) { knight.hearts = Math.min(knight.maxHearts, knight.hearts + healed); sfx.heart(); ui.number(knight.pos.x, 2.2, knight.pos.z, `+${healed * HP_PER_HEART}`, 'heal'); }
 
@@ -828,6 +928,16 @@ function updateCamera(dt: number) {
     camera.lookAt(look);
     return;
   }
+  if (state === 'vista' && vista) {
+    // Rise above the viewpoint and pan across the land it overlooks.
+    const k = Math.min(1, vistaT / WORLD.sweep), e = k * k * (3 - 2 * k), v = vista;
+    const a = v.yaw0 + (v.yaw1 - v.yaw0) * e, gy = groundHeight(v.x, v.z);
+    camPos.set(v.x - Math.sin(a) * (3 + 3 * e), gy + 3 + 12 * e, v.z - Math.cos(a) * (3 + 3 * e));
+    look.set(v.x + Math.sin(a) * 34, gy + 2 + 2 * e, v.z + Math.cos(a) * 34);
+    camera.position.lerp(camPos, 1 - Math.exp(-dt * 3));
+    camera.lookAt(look);
+    return;
+  }
   const finale = state === 'finale';
   if (finale) { cam.yaw += dt * 0.35; cam.pitch += (0.45 - cam.pitch) * dt; }
   else if (knight.moving && cam.fwdHeld && performance.now() - cam.lastMouse > 1500) {
@@ -859,6 +969,7 @@ renderer.setAnimationLoop(() => {
 
   if (state === 'play') update(dt);
   if (state === 'intro') { time += dt; merge.update(dt); knight.update(dt, map); }
+  if (state === 'vista') { time += dt; vistaT += dt; knight.update(dt, map); if (vistaT >= WORLD.sweep + 0.4) endVista(); }
   if (state === 'finale') {
     finaleT -= dt;
     knight.update(dt, map);
@@ -879,6 +990,7 @@ renderer.setAnimationLoop(() => {
   if (state === 'menu') knight.update(dt, map); // idle pose on the title screen
   map.update(dt);
   shrine.update(dt, now / 1000);
+  world.update(now / 1000);
   fx.update(dt);
   sparkles.update(dt);
   puffs.update(dt);
@@ -893,4 +1005,4 @@ renderer.setAnimationLoop(() => {
 });
 
 // Dev-only handles for play-testing from the console.
-if (import.meta.env.DEV) Object.assign(window, { knight, map, enemies, shrine, renderer, scene, visuals, husk, heart, buds, doSlash, swordTrail, wave, releaseWave, tickWave, cam, ui, bossBar, ruins, merge, fx, sparkles, puffs, startIntro: () => startIntro(), zones: { enterCave, enterVillage, leaveZone, interact, get cave() { return cave; } } });
+if (import.meta.env.DEV) Object.assign(window, { knight, map, enemies, shrine, renderer, scene, visuals, husk, heart, buds, doSlash, swordTrail, wave, releaseWave, tickWave, cam, ui, bossBar, ruins, merge, fx, sparkles, puffs, world, worldMap, openMap, closeMap, startVista, startIntro: () => startIntro(), zones: { enterCave, enterVillage, leaveZone, interact, get cave() { return cave; } } });
