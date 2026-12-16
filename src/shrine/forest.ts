@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { type ShrineMap, shapeDist, groundHeight, pathAmount, fbm, noise2, RAVINE } from './map';
+import { type ShrineMap, shapeDist, arenaDist, groundHeight, pathAmount, fbm, noise2, RAVINE } from './map';
 
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
 const WORLD = 128, SEGS = 200;
@@ -276,17 +276,18 @@ export class Forest {
     for (let x = -half; x < half; x += 3.4)
       for (let z = -half; z < half; z += 3.4) {
         const tx = x + rand(-1.3, 1.3), tz = z + rand(-1.3, 1.3), d = shapeDist(tx, tz);
-        if (d > 2.4 && riverClear(tx, 1) && Math.random() < 0.9) { const s = rand(0.8, 1.25); put(trees, tx, tz, s, s * rand(0.9, 1.3), 0.1); }
+        if (d > 2.4 && arenaDist(tx, tz) > 4 && riverClear(tx, 1) && Math.random() < 0.9) { const s = rand(0.8, 1.25); put(trees, tx, tz, s, s * rand(0.9, 1.3), 0.1); }
       }
     for (let i = 0; i < 2600; i++) {
-      const x = rand(-half, half), z = rand(-half, half), d = shapeDist(x, z);
+      const x = rand(-half, half), z = rand(-half, half), d = shapeDist(x, z), ad = arenaDist(x, z);
+      if (ad < 1.2) continue;
       if (!riverClear(x, 0.3)) continue;
       if (d > 0.4 && d < 9 && bushes.length < 700 && Math.random() < 0.45) put(bushes, x, z, rand(0.7, 1.4), rand(0.6, 1.1));
       else if (d > -0.2 && ferns.length < 1300) put(ferns, x, z, rand(0.6, 1.3));
       if (d > 0 && d < 6 && rocks.length < 110 && Math.random() < 0.06) { const s = rand(0.4, 1.6); put(rocks, x, z, s, s, 0.15); }
     }
     // A few boulders on the riverbanks.
-    for (let i = 0; i < 18; i++) { const z = rand(-half, half), x = RAVINE.cx + (Math.random() < 0.5 ? -1 : 1) * rand(RAVINE.half - 0.6, RAVINE.half + 0.8); if (Math.abs(z) > 3) put(rocks, x, z, rand(0.6, 1.5)); }
+    for (let i = 0; i < 18; i++) { const z = rand(-half, half), x = RAVINE.cx + (Math.random() < 0.5 ? -1 : 1) * rand(RAVINE.half - 0.6, RAVINE.half + 0.8); if (Math.abs(z) > 3 && arenaDist(x, z) > 1.5) put(rocks, x, z, rand(0.6, 1.5)); }
 
     const inst = (g: THREE.BufferGeometry, mat: THREE.Material, list: THREE.Matrix4[], cast: boolean) => {
       const im = new THREE.InstancedMesh(g, mat, list.length);

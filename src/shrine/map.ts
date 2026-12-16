@@ -18,12 +18,26 @@ export const SPOTS = {
 export const GAP = { x0: 12.6, x1: 18, z0: -1.8, z1: 1.8 };
 
 // Hub with the Ancient Tree, start platform (south) and three beacon islands joined by paths.
+// Combat arenas: open clearings where monsters wait, kept free of trees, rocks and bushes.
+export const ARENAS = [
+  { x: 0, z: 0, r: 12 },     // hub
+  { x: -26, z: 0, r: 10 },   // west
+  { x: 0, z: -26, r: 11 },   // north, Thorn Husk
+  { x: 27, z: 0, r: 9.5 },   // east (stops short of the ravine)
+];
 const SHAPES: Shape[] = [
-  circle(0, 0, 11), circle(0, 25, 6.5), rect(-2.2, 10, 2.2, 19.5),
+  ...ARENAS.map((a) => circle(a.x, a.z, a.r)),
+  circle(0, 25, 6.5), rect(-2.2, 10, 2.2, 19.5),
   circle(-25, 0, 7.5), rect(-19, -2.2, -10, 2.2),
   circle(0, -25, 7.5), rect(-2.2, -19, 2.2, -10),
   rect(10, -2.6, 13, 2.6), circle(25, 0, 7.5),
 ];
+/** Distance from an arena's rim (negative inside). Clutter stays out past `pad`. */
+export function arenaDist(x: number, z: number) {
+  let d = Infinity;
+  for (const a of ARENAS) d = Math.min(d, Math.hypot(x - a.x, z - a.z) - a.r);
+  return d;
+}
 
 /** Signed distance to the walkable area (negative inside). */
 export function shapeDist(x: number, z: number) {
