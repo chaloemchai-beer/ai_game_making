@@ -12,6 +12,7 @@ import { Visuals } from './visuals';
 import { ThornHusk } from './thornhusk';
 import { BlightHeart } from './blightheart';
 import { MenuRays } from './menurays';
+import { Hud, HP_PER_HEART, type MapMarker } from './hud';
 import { CaveZone, CAVE } from './zones/cave';
 import { buildCaveMouth, CAVE_MOUTH } from './zones/cavemouth';
 
@@ -43,6 +44,10 @@ const sparkles = new Sparkles(scene, 0xb6ff6a);
 const puffs = new Sparkles(scene, 0x8a5aa8, 300, 0.45);
 const sfx = new Sfx();
 buildCaveMouth(scene);
+const ui = new Hud();
+let bossOverride: { name: string; frac: number } | null = null;
+/** Show a boss bar (e.g. from another boss's update); null hides it unless the husk or core is active. */
+function bossBar(name: string | null, frac = 1) { bossOverride = name ? { name, frac } : null; }
 /** The zone being played when not in the shrine world; built on entry, disposed on exit. */
 let cave: CaveZone | null = null;
 let caveSeed = false, fading = false;
@@ -210,7 +215,7 @@ function doSlash() {
   arc.rotation.y = f - Math.PI / 2;
   arcMat.opacity = 0.75;
   if (cave) {
-    const killed = cave.enemies.slash(p.x, p.z, f, range, half, fin ? 2 : 1);
+    const killed = slashNumbers(cave.enemies, fin, () => cave!.enemies.slash(p.x, p.z, f, range, half, fin ? 2 : 1));
     if (killed.length) sfx.hit();
     for (const e of killed) { sfx.kill(); cave.puffs.emit(e.obj.position.x, e.obj.position.z, 12, e.radius * 1.5, 3); }
     return;
@@ -220,6 +225,8 @@ function doSlash() {
   if (hh) {
     sfx.hit();
     const hp = husk.pos;
+    if (hh === 'armor') ui.number(hp.x, 2.6, hp.z, 'Deflected', 'note');
+    else ui.number(hp.x, 2.8, hp.z, `${dmgRoll(fin)}`, fin ? 'crit' : '');
     if (hh === 'armor') {
       fx.ring(hp.x, hp.z, 1.4, 0xffb070, 0.25);
       if (!armorHint) { armorHint = true; banner('Thorns deflect your blade! Strike its back.'); }
@@ -239,6 +246,7 @@ function doSlash() {
   if (bh) {
     sfx.hit();
     const hp = heart.pos;
+    ui.number(hp.x, 3.6, hp.z, bh === 'armor' ? 'Shrugged off' : `${dmgRoll(fin)}`, bh === 'armor' ? 'note' : fin ? 'crit' : '');
     if (bh === 'armor') fx.ring(hp.x, hp.z, 1.8, 0xc060ff, 0.25);
     else puffs.emit(hp.x, hp.z, 8, 1, 2.5);
     if (bh === 'kill') {
@@ -252,12 +260,24 @@ function doSlash() {
       banner('The Blight Heart withers away!');
     }
   }
-  const killed = enemies.slash(p.x, p.z, f, range, half, fin ? 2 : 1);
+  const killed = slashNumbers(enemies, fin, () => enemies.slash(p.x, p.z, f, range, half, fin ? 2 : 1));
   if (killed.length) sfx.hit();
   killed.forEach(onKill);
   const cut = shrine.slashVines(p.x, p.z, f, range, half);
   if (cut) { sfx.hit(); puffs.emit(p.x + knight.dirX * 2, p.z + knight.dirZ * 2, 12, 1, 2); if (!shrine.vines.length) banner('The vines are gone!'); }
 }
+
+/** Runs a slash against `list` and floats a damage number over every enemy it hurt. */
+function slashNumbers(list: Enemies, fin: boolean, run: () => Enemy[]) {
+  const before = new Map(list.list.map((e) => [e, e.hp] as const));
+  const killed = run();
+  for (const [e, hp0] of before) {
+    const lost = hp0 - (killed.includes(e) ? 0 : e.hp);
+    if (lost > 0) ui.number(e.obj.position.x, 1.4 + e.radius, e.obj.position.z, `${dmgRoll(fin) * Math.min(lost, 2)}`, fin ? 'crit' : '');
+  }
+  return killed;
+}
+const dmgRoll = (fin: boolean) => Math.round((fin ? 260 : 120) + Math.random() * (fin ? 90 : 50));
 
 function doDash() {
   const [dx, dz] = readMove();
@@ -413,21 +433,46 @@ function updateCave(dt: number, z: CaveZone) {
   if (knight.hearts <= 0) endGame(false);
 }
 
-function hud(promptText: string) {
-  $('hearts').innerHTML = Array.from({ length: knight.maxHearts }, (_, i) => `<span class="${i < knight.hearts ? '' : 'empty'}">&#9829;</span>`).join('');
+function hud(promptText: string, dt = 0.016) {
+  ui.hp(knight.hearts, knight.maxHearts, dt);
   $('timer').textContent = fmt(time);
   $('prompt').textContent = promptText;
-  const dash = $('dash');
-  dash.style.setProperty('--k', `${knight.dashReady}`);
-  dash.classList.toggle('ready', knight.dashReady >= 1);
+  ui.skill('skRoll', 1 - Math.min(1, knight.dashReady), (1 - Math.min(1, knight.dashReady)) * 0.75, knight.dashTime > 0);
+  ui.skill('skSlash', knight.slashCd > 0 ? Math.min(1, knight.slashCd / 0.78) : 0, 0, knight.slashT > 0);
+  ui.combo(knight.combo);
+  ui.skill('skGuard', 0, 0, knight.blocking);
+  ui.skill('skJump', 0, 0, knight.airborne);
+  // Boss bar: another boss's call wins, then the Blight Core, then the Thorn Husk.
+  const core = enemies.core;
+  if (cave) ui.boss(null);
+  else if (bossOverride) ui.boss(bossOverride.name, bossOverride.frac, dt);
+  else if (core) ui.boss('Blight Core', core.hp / core.maxHp, dt);
+  else ui.boss(husk.engaged ? 'Thorn Husk' : null, husk.hpFrac, dt);
+  // Minimap: baked once per world, turns with the camera.
+  const marks: MapMarker[] = [];
+  if (cave) {
+    ui.bakeMap('cave', (x, z) => cave!.walkable(x, z), -24, -52, 60);
+    marks.push({ x: CAVE.exit.x, z: CAVE.exit.z, kind: 'exit' });
+    if (!cave.seedTaken) marks.push({ x: CAVE.seed.x, z: CAVE.seed.z, kind: 'seed' });
+    for (const e of cave.enemies.list) marks.push({ x: e.obj.position.x, z: e.obj.position.z, kind: 'enemy' });
+  } else {
+    ui.bakeMap('shrine', (x, z) => map.walkable(x, z), -40, -40, 80);
+    for (const b of shrine.beacons) marks.push({ x: b.x, z: b.z, kind: b.awake ? 'beaconOn' : 'beacon' });
+    marks.push({ x: CAVE_MOUTH.x, z: CAVE_MOUTH.z, kind: 'cave' });
+    for (const e of enemies.list) marks.push({ x: e.obj.position.x, z: e.obj.position.z, kind: e.kind === 'core' ? 'boss' : 'enemy' });
+    if (husk.alive) marks.push({ x: husk.pos.x, z: husk.pos.z, kind: 'boss' });
+    if (heart.alive) marks.push({ x: heart.pos.x, z: heart.pos.z, kind: 'boss' });
+  }
+  ui.drawMap(knight.pos.x, knight.pos.z, knight.facing, cam.yaw, marks);
 }
 
 function hurtBy(list: Enemies, sp: Sparkles, x: number, z: number, e?: Enemy, boss: ThornHusk | BlightHeart | null = null) {
   const r = knight.hurt(x, z);
-  if (r === 'hit') { sfx.hurt(); shake = 0.35; }
-  else if (r === 'block') { sfx.block(); shake = 0.12; sp.emit(knight.pos.x + knight.dirX * 0.8, knight.pos.z + knight.dirZ * 0.8, 6, 0.6, 1.5); }
+  if (r === 'hit') { sfx.hurt(); shake = 0.35; ui.number(knight.pos.x, 2.2, knight.pos.z, `-${HP_PER_HEART}`, 'hurt'); }
+  else if (r === 'block') { ui.number(knight.pos.x, 2.2, knight.pos.z, 'Block', 'note'); sfx.block(); shake = 0.12; sp.emit(knight.pos.x + knight.dirX * 0.8, knight.pos.z + knight.dirZ * 0.8, 6, 0.6, 1.5); }
   else if (r === 'parry') {
     sfx.parry(); shake = 0.25;
+    ui.number(knight.pos.x, 2.4, knight.pos.z, 'Parry!', 'crit');
     sp.emit(knight.pos.x + knight.dirX * 0.9, knight.pos.z + knight.dirZ * 0.9, 18, 1.2, 2.5);
     if (e && list.parried(e, knight.pos.x, knight.pos.z)) { sfx.kill(); if (list === enemies) onKill(e); else sp.emit(e.obj.position.x, e.obj.position.z, 20, 1, 3); }
     boss?.stagger(2.2);
@@ -469,9 +514,7 @@ function update(dt: number) {
   if (husk.engaged && !huskSeen) { huskSeen = true; sfx.boss(); banner('A Thorn Husk guards the north beacon!'); }
   heart.update(dt, knight, map, (x, z) => onHurt(x, z, undefined, heart));
   if (heart.engaged && !heartSeen) { heartSeen = true; sfx.boss(); banner('The Blight Heart awakens in the dead grove!'); }
-  const boss = husk.engaged ? husk : heart.engaged ? heart : null;
-  show('bossBar', !!boss);
-  if (boss) { $('bossBar').firstElementChild!.textContent = boss === husk ? 'Thorn Husk' : heart.name; $('bossBar').style.setProperty('--k', `${boss.hpFrac}`); }
+  bossBar(heart.engaged ? heart.name : null, heart.hpFrac);
   tryAwaken(false);
 
   roamTimer -= dt;
@@ -482,12 +525,12 @@ function update(dt: number) {
   }
 
   const healed = life.update(dt, knight.pos, map);
-  if (healed) { knight.hearts = Math.min(knight.maxHearts, knight.hearts + healed); sfx.heart(); }
+  if (healed) { knight.hearts = Math.min(knight.maxHearts, knight.hearts + healed); sfx.heart(); ui.number(knight.pos.x, 2.2, knight.pos.z, `+${healed * HP_PER_HEART}`, 'heal'); }
 
   $('beacons').innerHTML = `Beacons <b>${shrine.awakeCount}/3</b>`;
   $('objective').textContent = shrine.awakeCount < 3 ? 'Follow the purple beams to the beacons' : 'Destroy the Blight Core at the Ancient Tree';
   $('restorePct').textContent = `${Math.floor(map.percent * 100)}%`;
-  hud(prompt());
+  hud(prompt(), dt);
 
   if (knight.hearts <= 0) endGame(false);
 }
@@ -549,6 +592,7 @@ renderer.setAnimationLoop(() => {
     arcMat.opacity = Math.max(0, arcMat.opacity - dt * 5);
     visuals.tick(dt, 1);
     updateCamera(dt);
+    ui.updateNumbers(dt, camera);
     visuals.render();
     return;
   }
@@ -564,8 +608,9 @@ renderer.setAnimationLoop(() => {
 
   menuRays.update(dt, state === 'menu');
   updateCamera(dt);
+  ui.updateNumbers(dt, camera);
   visuals.render();
 });
 
 // Dev-only handles for play-testing from the console.
-if (import.meta.env.DEV) Object.assign(window, { knight, map, enemies, shrine, renderer, scene, visuals, husk, heart, doSlash, cam, zones: { enterCave, leaveCave, interact, get cave() { return cave; } } });
+if (import.meta.env.DEV) Object.assign(window, { knight, map, enemies, shrine, renderer, scene, visuals, husk, heart, doSlash, cam, ui, bossBar, zones: { enterCave, leaveCave, interact, get cave() { return cave; } } });

@@ -9,23 +9,28 @@
   <div id="app"></div>
 
   <div id="hud" class="hidden">
-    <div class="top">
-      <div>
-        <div id="hearts"></div>
-        <div id="beacons">Beacons 0/3</div>
-        <div id="objective"></div>
-      </div>
-      <div class="restore">
-        <div id="restorePct">0%</div>
-        <small>World Restored</small>
-        <div id="timer">0:00</div>
-      </div>
+    <canvas id="minimap" width="150" height="150"></canvas>
+    <div id="quest">
+      <div id="beacons">Beacons 0/3</div>
+      <div id="objective"></div>
     </div>
-    <div id="bossBar" class="hidden"><span>Thorn Husk</span><i></i></div>
+    <div class="restore">
+      <div id="restorePct">0%</div>
+      <small>World Restored</small>
+      <div id="timer">0:00</div>
+    </div>
+    <div id="bossBar" class="hidden"><span id="bossName">Thorn Husk</span><div class="bar"><b></b><i></i></div></div>
     <div id="banner"></div>
     <div id="prompt"></div>
-    <div id="dash">ROLL<i></i></div>
-    <div id="hint">Mouse look (click to capture, Esc to release) &middot; WASD move &middot; Left click slash (3x = combo) &middot; Space jump &middot; Shift run &middot; C roll (S = back roll) &middot; Right click hold block (tap as it hits = parry) &middot; E awaken &middot; M mute</div>
+    <div id="hpbar"><span class="who">Wren &middot; Eco-Knight</span><div class="bar"><b id="hpLag"></b><i id="hpFill"></i></div><span id="hpText">500 / 500</span></div>
+    <div id="skills">
+      <div class="sk" id="skJump"><svg viewBox="0 0 24 24"><path d="M12 4l6 7h-4v6h-4v-6H6z"/><path d="M6 20h12" stroke-width="2"/></svg><kbd>Space</kbd></div>
+      <div class="sk" id="skGuard"><svg viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6z"/></svg><kbd>RMB</kbd></div>
+      <div class="sk" id="skRoll"><svg viewBox="0 0 24 24"><path d="M12 4a8 8 0 1 1-7.4 5h3.2A5 5 0 1 0 12 7V4z"/><path d="M4 4l4 5H3z"/></svg><span class="cd"></span><kbd>C</kbd></div>
+      <div class="sk big" id="skSlash"><svg viewBox="0 0 24 24"><path d="M19 3l2 2-11 11-2-2z"/><path d="M6 14l4 4-2 2-1-1-2 2-2-2 2-2-1-1z"/></svg><kbd>LMB</kbd></div>
+    </div>
+    <div id="dmg"></div>
+    <div id="hint">WASD move &middot; Shift run &middot; Mouse look (Esc frees the mouse) &middot; E interact &middot; M mute</div>
   </div>
 
   <div id="fade"></div>
