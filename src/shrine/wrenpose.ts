@@ -17,24 +17,28 @@ type V3 = [number, number, number];
 interface Key { arm: V3; fore: V3; sword: V3; twist: number; lean: number }
 /** Wind-up, strike, follow-through for: 1 right-to-left cut, 2 rising backhand, 3 overhead cleave, 4 air cleave. */
 const ATTACKS: Record<number, { keys: [Key, Key, Key]; wind: number; hit: number; stance: number }> = {
-  1: { wind: 0.16, hit: 0.4, stance: 1, keys: [
+  1: { wind: 0.26, hit: 0.46, stance: 1, keys: [
     { arm: [0.9, 0.3, -0.3], fore: [0.8, 0.4, -0.45], sword: [0.6, 0.35, -0.75], twist: 0.55, lean: 0.05 },
     { arm: [-0.3, 0, 1], fore: [-0.6, 0, 0.85], sword: [-0.85, 0, 0.5], twist: -0.45, lean: 0.18 },
     { arm: [-0.7, -0.2, 0.6], fore: [-0.85, -0.25, 0.45], sword: [-0.9, -0.3, 0.1], twist: -0.6, lean: 0.15 }] },
-  2: { wind: 0.16, hit: 0.4, stance: 1, keys: [
+  2: { wind: 0.24, hit: 0.44, stance: 1, keys: [
     { arm: [-0.6, -0.1, 0.6], fore: [-0.85, -0.3, 0.3], sword: [-0.8, -0.5, -0.25], twist: -0.55, lean: 0.1 },
     { arm: [0.4, 0.15, 1], fore: [0.7, 0.3, 0.7], sword: [0.85, 0.35, 0.4], twist: 0.4, lean: 0.15 },
     { arm: [0.85, 0.4, 0.35], fore: [0.9, 0.5, 0.1], sword: [0.75, 0.65, -0.3], twist: 0.55, lean: 0.08 }] },
-  3: { wind: 0.24, hit: 0.46, stance: 1.6, keys: [
+  3: { wind: 0.34, hit: 0.54, stance: 1.6, keys: [
     { arm: [0.25, 1, -0.25], fore: [0.15, 1, -0.55], sword: [0.05, 0.55, -1], twist: 0.3, lean: -0.12 },
     { arm: [0.1, -0.1, 1], fore: [0.05, -0.35, 1], sword: [0, -0.45, 1], twist: -0.1, lean: 0.45 },
     { arm: [0.15, -0.6, 0.75], fore: [0.1, -0.75, 0.6], sword: [0.05, -0.85, 0.45], twist: -0.1, lean: 0.4 }] },
-  4: { wind: 0.2, hit: 0.45, stance: 0, keys: [
+  4: { wind: 0.28, hit: 0.5, stance: 0, keys: [
     { arm: [0.2, 1, -0.3], fore: [0.1, 1, -0.6], sword: [0, 0.5, -1], twist: 0.25, lean: -0.15 },
     { arm: [0.1, -0.2, 1], fore: [0.05, -0.5, 0.9], sword: [0, -0.7, 0.8], twist: 0, lean: 0.4 },
     { arm: [0.1, -0.7, 0.6], fore: [0.05, -0.9, 0.4], sword: [0, -1, 0.2], twist: 0, lean: 0.45 }] },
 };
 const easeOut = (x: number) => 1 - (1 - x) ** 3;
+const easeInOut = (x: number) => (x < 0.5 ? 4 * x * x * x : 1 - (-2 * x + 2) ** 3 / 2);
+/** Fraction of an attack where the blade crosses the middle of its swing (when the hit lands). */
+export const attackPhases = (attack: number): [number, number] => { const a = ATTACKS[attack]; return a ? [a.wind, a.hit] : [0, 0]; };
+export const strikeAt = (attack: number) => { const a = ATTACKS[attack]; return a ? a.wind + (a.hit - a.wind) * 0.55 : 0; };
 
 /**
  * Procedural idle and walk for Wren, layered over the clips. The baked Walk only moves the legs
@@ -83,8 +87,8 @@ export class WrenPose {
   update(dt: number, t: number, active: boolean, walking: boolean, speed: number, running = false, attack = 0, ap = 0) {
     this.weight += ((active || attack ? 1 : 0) - this.weight) * Math.min(1, dt * 12);
     // Attack layer: snaps in, holds through the strike, eases out over the last fifth.
-    const atkTarget = attack ? (ap > 0.8 ? (1 - ap) / 0.2 : 1) : 0;
-    this.atkW += (atkTarget - this.atkW) * Math.min(1, dt * (attack ? 30 : 10));
+    const atkTarget = attack ? (ap > 0.75 ? (1 - ap) / 0.25 : 1) : 0;
+    this.atkW += (atkTarget - this.atkW) * Math.min(1, dt * (attack ? 18 : 8));
     this.walkW += ((walking || running ? 1 : 0) - this.walkW) * Math.min(1, dt * 8);
     this.runW += ((running ? 1 : 0) - this.runW) * Math.min(1, dt * 6);
     this.speed += (speed - this.speed) * Math.min(1, dt * 10);
@@ -127,9 +131,12 @@ export class WrenPose {
       const [k0, k1, k2] = A4.keys;
       // Ease from the wind-up into a fast strike, then into the follow-through.
       let a: Key, b: Key, f: number;
+      // Wind-up drifts a little further back (anticipation), the strike accelerates through,
+      // and the follow-through settles slowly.
       if (ap < A4.wind) { a = k0; b = k0; f = 0; }
-      else if (ap < A4.hit) { a = k0; b = k1; f = easeOut((ap - A4.wind) / (A4.hit - A4.wind)); }
-      else { a = k1; b = k2; f = easeOut(Math.min(1, (ap - A4.hit) / (0.85 - A4.hit))); }
+      else if (ap < A4.hit) { a = k0; b = k1; f = easeInOut((ap - A4.wind) / (A4.hit - A4.wind)); }
+      else { a = k1; b = k2; f = easeOut(Math.min(1, (ap - A4.hit) / (0.9 - A4.hit))); }
+      const pull = ap < A4.wind ? Math.sin((ap / A4.wind) * Math.PI * 0.5) : 1; // ease into the wind-up
       const R = -s; // her right in model x
       const mix = (n: string, u: V3, v: V3) => {
         this.ka.set(u[0] * R, u[1], u[2]).normalize().lerp(this.kb.set(v[0] * R, v[1], v[2]).normalize(), f);
@@ -140,21 +147,21 @@ export class WrenPose {
       this.ka.set(a.sword[0] * R, a.sword[1], a.sword[2]).normalize().lerp(this.kb.set(b.sword[0] * R, b.sword[1], b.sword[2]).normalize(), f);
       this.swordAim.lerp(this.ka, aw).normalize();
       const lean = a.lean + (b.lean - a.lean) * f;
-      twist = (a.twist + (b.twist - a.twist) * f) * R * aw; // + about +y turns the chest toward +x
+      twist = (a.twist + (b.twist - a.twist) * f) * (ap < A4.wind ? pull : 1) * R * aw; // + about +y turns the chest toward +x
       P.Spine.lerp(this.ka.set(0, 1, 0.08 + lean), aw);
       P.Spine2.lerp(this.ka.set(0, 1, 0.04 + lean * 0.4), aw);
       P.Neck.lerp(this.ka.set(0, 1, -0.06 - lean * 1.1), aw); // keep her eyes on the target
       // Shield arm tucked in front of the chest.
       P.LeftArm.lerp(this.ka.set(s * 0.45, -0.6, 0.65), aw);
       P.LeftForeArm.lerp(this.ka.set(-s * 0.35, 0.1, 0.9), aw);
-      const st = A4.stance;
+      const st = A4.stance, lw = aw * (1 - w); // while walking, the legs keep stepping
       if (st > 0) {
         // Lunge: left foot leads, right foot braces behind, knees bent.
-        P.LeftUpLeg.lerp(this.ka.set(s * 0.14, -0.9, 0.32 * st), aw);
-        P.LeftLeg.lerp(this.ka.set(s * 0.06, -1, -0.02), aw);
-        P.RightUpLeg.lerp(this.ka.set(-s * 0.14, -0.92, -0.3 * st), aw);
-        P.RightLeg.lerp(this.ka.set(-s * 0.05, -0.85, -0.5), aw);
-        drop = (0.05 + 0.04 * st) * aw;
+        P.LeftUpLeg.lerp(this.ka.set(s * 0.14, -0.9, 0.32 * st), lw);
+        P.LeftLeg.lerp(this.ka.set(s * 0.06, -1, -0.02), lw);
+        P.RightUpLeg.lerp(this.ka.set(-s * 0.14, -0.92, -0.3 * st), lw);
+        P.RightLeg.lerp(this.ka.set(-s * 0.05, -0.85, -0.5), lw);
+        drop = (0.05 + 0.04 * st) * lw;
       } else {
         // In the air: knees tucked up.
         P.LeftUpLeg.lerp(this.ka.set(s * 0.12, -0.4, 0.9), aw);
@@ -165,7 +172,7 @@ export class WrenPose {
     }
     // Body rises over the planted leg and dips as the legs spread.
     const air = R * 0.07 * Math.abs(Math.sin(this.phase)); // brief float between strides
-    this.model.position.y = this.baseY + ((-0.85 * dip * (1 - 0.4 * R) + 0.02 * w + air) * (1 - aw) - drop) * this.weight;
+    this.model.position.y = this.baseY + ((-0.85 * dip * (1 - 0.4 * R) + 0.02 * w + air) * (1 - aw * (1 - w)) - drop) * this.weight;
 
     const modelInv = this.qm.copy(this.model.getWorldQuaternion(this.qa)).invert();
     for (const n of ORDER) {

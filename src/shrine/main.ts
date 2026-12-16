@@ -64,13 +64,47 @@ let time = 0, kills = 0, shake = 0, menuAngle = 0, roamTimer = 0, finaleT = 0;
 map.onRestored = (t) => { if (Math.random() < 0.4) sparkles.emit(t.x, t.z); };
 
 // ---- slash arc visual ----
-const arcMat = new THREE.MeshBasicMaterial({ color: 0xb6ff8a, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false });
+const arcMat = new THREE.MeshBasicMaterial({ color: 0xc8ffa0, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending });
+const ARC_SEGS = 32;
 const arc = new THREE.Group();
-const arcMesh = new THREE.Mesh(new THREE.RingGeometry(0.6, SLASH_RANGE, 24, 1, -SLASH_HALF, SLASH_HALF * 2), arcMat);
+const arcMesh = new THREE.Mesh(new THREE.RingGeometry(1.1, SLASH_RANGE, ARC_SEGS, 1, -SLASH_HALF, SLASH_HALF * 2), arcMat);
+arcMesh.geometry.setDrawRange(0, 0);
 arcMesh.rotation.x = -Math.PI / 2;
 arc.add(arcMesh);
-arc.position.y = 0.6;
+arc.position.y = 0.85;
 scene.add(arc);
+/** Trail sweep state: waits `delay`, reveals over `len` in direction `dir`, then fades. */
+const trail = { delay: 0, len: 0, t: -1, dir: 1 as 1 | -1 | 0, peak: 0.6 };
+
+/** Starts the blade trail for an attack step (1 right-to-left, 2 left-to-right, 3/4 overhead from the centre out). */
+function startTrail(step: number) {
+  const [delay, len] = knight.swingWindow(step);
+  const big = step >= 3;
+  Object.assign(trail, { delay, len: Math.max(0.06, len), t: 0, dir: step === 1 ? 1 : step === 2 ? -1 : 0, peak: big ? 0.8 : 0.6 });
+  arc.scale.set(big ? 1.3 : 1, 1, big ? 1.3 : 1);
+  arc.position.y = step === 4 ? 0.4 : step === 3 ? 0.7 : 0.85;
+  arcMesh.geometry.setDrawRange(0, 0);
+  arcMat.opacity = 0;
+}
+
+function updateTrail(dt: number) {
+  if (trail.t < 0) return;
+  trail.t += dt;
+  // Follow Wren and her facing while the blade is out.
+  const p = knight.pos;
+  arc.position.x = p.x; arc.position.z = p.z;
+  arc.rotation.y = knight.facing - Math.PI / 2;
+  const u = (trail.t - trail.delay) / trail.len;
+  if (u <= 0) return;
+  const n = Math.max(1, Math.round(Math.min(1, u) * ARC_SEGS));
+  const start = trail.dir === 1 ? 0 : trail.dir === -1 ? ARC_SEGS - n : Math.round((ARC_SEGS - n) / 2);
+  arcMesh.geometry.setDrawRange(start * 6, n * 6);
+  const fade = Math.max(0, (u - 1) * trail.len - 0.06) / 0.38; // hold briefly, then fade over ~0.4 s
+  arcMat.opacity = trail.peak * Math.max(0, 1 - fade);
+  const g = 1 + Math.min(0.12, fade * 0.12);
+  arcMesh.scale.set(g, g, 1);
+  if (fade >= 1) { trail.t = -1; arcMat.opacity = 0; }
+}
 
 // ---- UI ----
 const $ = (id: string) => document.getElementById(id)!;
@@ -213,17 +247,17 @@ function onKill(e: Enemy) {
 
 function doSlash() {
   const step = knight.slash();
-  if (!step) return;
+  if (step) startTrail(step);
+}
+
+/** The blade connects: sound, shake and damage land on the swing, not on the click. */
+function doStrike(step: number) {
   const fin = step === 3; // combo finisher: wider, longer, 2 damage
   const air = step === 4; // jump attack: wide downward cleave
   const range = SLASH_RANGE * (fin ? 1.3 : air ? 1.15 : 1), half = SLASH_HALF * (fin ? 1.4 : air ? 1.5 : 1);
   sfx.slash();
   if (fin || air) { sfx.heavy(); shake = Math.max(shake, 0.2); }
   const p = knight.pos, f = knight.facing;
-  arc.scale.setScalar(fin ? 1.3 : 1);
-  arc.position.x = p.x; arc.position.z = p.z;
-  arc.rotation.y = f - Math.PI / 2;
-  arcMat.opacity = 0.75;
   if (cave) {
     const killed = slashNumbers(cave.enemies, fin, () => cave!.enemies.slash(p.x, p.z, f, range, half, fin ? 2 : 1));
     if (killed.length) sfx.hit();
@@ -525,6 +559,7 @@ function updateZone(dt: number, z: Zone) {
   knight.running = keys.has('ShiftLeft') || keys.has('ShiftRight');
   knight.move(dx, dz, dt, z);
   if (knight.takeQueued()) doSlash();
+  { const st = knight.takeStrike(dt); if (st) doStrike(st); }
   if (knight.landed) z.puffs.emit(knight.pos.x, knight.pos.z, 6, 0.5, 1.5);
   if (knight.slam) doSlam();
   knight.update(dt, z);
@@ -602,6 +637,7 @@ function update(dt: number) {
     shake = 0.4;
   }
   if (knight.takeQueued()) doSlash();
+  { const st = knight.takeStrike(dt); if (st) doStrike(st); }
   if (knight.landed) { const lp = knight.pos; puffs.emit(lp.x, lp.z, 6, 0.5, 1.5); }
   if (knight.slam) doSlam();
   if (knight.update(dt, map) === 'fell') { sfx.hurt(); shake = 0.4; }
@@ -696,7 +732,7 @@ renderer.setAnimationLoop(() => {
   }
   if (cave) {
     cave.update(dt, now / 1000, knight.pos);
-    arcMat.opacity = Math.max(0, arcMat.opacity - dt * 5);
+    updateTrail(dt);
     visuals.tick(dt, cave.grade);
     updateCamera(dt);
     ui.updateNumbers(dt, camera);
@@ -710,7 +746,7 @@ renderer.setAnimationLoop(() => {
   fx.update(dt);
   sparkles.update(dt);
   puffs.update(dt);
-  arcMat.opacity = Math.max(0, arcMat.opacity - dt * 5);
+  updateTrail(dt);
 
   visuals.update(dt, now / 1000, map.percent);
 
@@ -721,4 +757,4 @@ renderer.setAnimationLoop(() => {
 });
 
 // Dev-only handles for play-testing from the console.
-if (import.meta.env.DEV) Object.assign(window, { knight, map, enemies, shrine, renderer, scene, visuals, husk, heart, buds, doSlash, cam, ui, bossBar, zones: { enterCave, enterVillage, leaveZone, interact, get cave() { return cave; } } });
+if (import.meta.env.DEV) Object.assign(window, { knight, map, enemies, shrine, renderer, scene, visuals, husk, heart, buds, doSlash, updateTrail, cam, ui, bossBar, zones: { enterCave, enterVillage, leaveZone, interact, get cave() { return cave; } } });

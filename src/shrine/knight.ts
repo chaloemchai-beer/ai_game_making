@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { WrenPose } from './wrenpose';
+import { WrenPose, strikeAt, attackPhases } from './wrenpose';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import type { Ground } from './map';
@@ -10,7 +10,9 @@ export const SLASH_RANGE = 3.2;
 export const SLASH_HALF = 1.0; // radians, ~115 degree fan
 const JUMP_V = 7.5, GRAVITY = 24; // ~1.2 m apex, ~0.62 s airtime
 const JUMP_T = 0.62;
-const AIR_SLASH_T = 0.42;
+const AIR_SLASH_T = 0.6;
+/** Swing lengths per combo step (seconds). */
+const SWING = [0.62, 0.6, 0.95];
 const ROLL_T = 0.5;        // roll duration (s); 'dash' fields below now mean the roll
 const ROLL_CD = 0.75;
 const ROLL_SPEED = 10;
@@ -45,6 +47,8 @@ export class Knight {
   landed = false;
   /** Air slash: timer, one per jump; `slam` is set for one frame when an air slash lands. */
   airSlashT = 0; private airSlashed = false; slam = false;
+  /** Time until the current swing's blade crosses the target, and which step it is. */
+  private strikeT = 0; private strikeStep = 0;
   kbx = 0; kbz = 0;
   lastSafe = new THREE.Vector3();
   private wpose: WrenPose | null = null;
@@ -105,7 +109,7 @@ export class Knight {
         const a = this.acts[n]; if (!a) return;
         a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; a.timeScale = a.getClip().duration / seconds;
       };
-      once('Slash', 0.46); once('Slash2', 0.46); once('Slash3', 0.78); once('Jump', JUMP_T); once('Roll', ROLL_T); once('RollBack', ROLL_T); once('Parry', 0.35);
+      once('Slash', SWING[0]); once('Slash2', SWING[1]); once('Slash3', SWING[2]); once('Jump', JUMP_T); once('Roll', ROLL_T); once('RollBack', ROLL_T); once('Parry', 0.35);
       this.play('Idle');
       this.wpose = new WrenPose(m);
     });
@@ -121,7 +125,7 @@ export class Knight {
   }
 
   reset(x: number, z: number) {
-    Object.assign(this, { facing: Math.PI, hearts: 5, maxHearts: 5, invuln: 0, hurtTime: 0, dashTime: 0, dashCd: 0, slashCd: 0, slashT: 0, combo: 0, comboT: 0, queued: false, falling: 0, airY: 0, vy: 0, airSlashT: 0, airSlashed: false, slam: false, kbx: 0, kbz: 0, blocking: false, running: false, parryT: 0 });
+    Object.assign(this, { facing: Math.PI, hearts: 5, maxHearts: 5, invuln: 0, hurtTime: 0, dashTime: 0, dashCd: 0, slashCd: 0, slashT: 0, combo: 0, comboT: 0, queued: false, falling: 0, airY: 0, vy: 0, airSlashT: 0, airSlashed: false, slam: false, strikeT: 0, strikeStep: 0, kbx: 0, kbz: 0, blocking: false, running: false, parryT: 0 });
     this.obj.position.set(x, 0, z);
     this.lastSafe.set(x, 0, z);
   }
@@ -136,19 +140,38 @@ export class Knight {
       this.airSlashed = true;
       this.airSlashT = AIR_SLASH_T;
       this.vy = Math.max(this.vy, 2.5);
-      this.slashCd = 0.3; this.slashT = 0.2; this.combo = 0; this.comboT = 0;
+      this.slashCd = 0.45; this.slashT = 0.3; this.combo = 0; this.comboT = 0;
+      this.strikeT = AIR_SLASH_T * strikeAt(4); this.strikeStep = 4;
       return 4;
     }
-    if (this.slashCd > 0) { if (this.slashCd < 0.28 && this.comboT > 0 && this.combo < 3) this.queued = true; return 0; }
+    if (this.slashCd > 0) { if (this.slashCd < 0.36 && this.comboT > 0 && this.combo < 3) this.queued = true; return 0; }
     const step = this.comboT > 0 && this.combo < 3 ? this.combo + 1 : 1;
     this.combo = step;
-    this.slashCd = step === 3 ? 0.78 : 0.4;
-    this.slashT = step === 3 ? 0.28 : 0.2;
-    this.comboT = this.slashCd + 0.45;
+    const dur = SWING[step - 1];
+    this.slashCd = dur * (step === 3 ? 0.95 : 0.78);
+    this.strikeT = dur * strikeAt(step); this.strikeStep = step;
+    this.slashT = this.strikeT + 0.08; // facing locks and steps slow until the blade connects
+    this.comboT = this.slashCd + 0.5;
     this.queued = false;
-    if (step === 3) { this.kbx += this.dirX * 7; this.kbz += this.dirZ * 7; } // finisher lunge
+    if (step === 3) { this.kbx += this.dirX * 4; this.kbz += this.dirZ * 4; } // finisher step-in
     this.play(['Slash', 'Slash2', 'Slash3'][step - 1], 0.06);
     return step;
+  }
+
+  /** When (s from now) and for how long the blade sweeps for this attack step, for the trail effect. */
+  swingWindow(step: number): [number, number] {
+    const dur = step === 4 ? AIR_SLASH_T : SWING[step - 1], [w, h] = attackPhases(step);
+    return [dur * w, dur * (h - w)];
+  }
+
+  /** The combo step whose blade connects this frame (0 if none); main applies the damage then. */
+  takeStrike(dt: number): number {
+    if (this.strikeStep === 0) return 0;
+    this.strikeT -= dt;
+    if (this.strikeT > 0) return 0;
+    const s = this.strikeStep; this.strikeStep = 0;
+    if (s === 3) { this.kbx += this.dirX * 5; this.kbz += this.dirZ * 5; } // lunge into the cleave
+    return s;
   }
 
   /** True once when a buffered combo press is ready to fire. */
@@ -179,7 +202,7 @@ export class Knight {
       if (l > 0.01) this.facing = Math.atan2(dx, dz);
       this.rollX = this.dirX; this.rollZ = this.dirZ;
     }
-    this.dashTime = ROLL_T;
+    this.dashTime = ROLL_T; this.strikeStep = 0;
     this.dashCd = ROLL_CD;
     this.invuln = Math.max(this.invuln, ROLL_T * 0.8);
     this.play(back ? 'RollBack' : 'Roll', 0.05);
@@ -209,7 +232,7 @@ export class Knight {
     }
     this.hearts--;
     this.invuln = 1.1;
-    this.hurtTime = 1.1;
+    this.hurtTime = 1.1; this.strikeStep = 0;
     const dx = this.pos.x - fromX, dz = this.pos.z - fromZ, d = Math.hypot(dx, dz) || 1;
     this.kbx = (dx / d) * 9;
     this.kbz = (dz / d) * 9;
@@ -293,12 +316,12 @@ export class Knight {
       const si = ['Slash', 'Slash2', 'Slash3'].indexOf(this.cur), sa = si >= 0 ? this.acts[this.cur] : null;
       const atk = this.airSlashT > 0 ? 4 : sa && sa.isRunning() ? si + 1 : 0;
       const ap = atk === 4 ? 1 - this.airSlashT / AIR_SLASH_T : sa ? sa.time / sa.getClip().duration : 0;
-      this.wpose?.update(dt, this.t, this.cur === 'Idle' || this.cur === 'Walk' || this.cur === 'Run', this.cur === 'Walk', Math.min(gs, 9), this.cur === 'Run', atk, ap);
+      this.wpose?.update(dt, this.t, this.cur === 'Idle' || this.cur === 'Walk' || this.cur === 'Run', this.cur === 'Walk' || (atk > 0 && atk < 4 && this.moving && gs > 0.4), Math.min(gs, 9), this.cur === 'Run', atk, ap);
       if (this.head && this.cur.startsWith('Slash')) this.levelHead();
     }
     this.prevX = this.pos.x; this.prevZ = this.pos.z;
     // Sword sweeps right-to-left across the front while slashing.
-    const k = this.slashT > 0 ? 1 - this.slashT / 0.2 : -1;
+    const k = this.slashT > 0 ? 1 - Math.min(1, this.slashT / 0.3) : -1;
     this.sword.rotation.y = k >= 0 ? 1.4 - k * 2.8 : 0.35;
     this.obj.scale.setScalar(this.dashTime > 0 ? 0.9 : 1);
     const blink = this.hurtTime > 0 && Math.floor(this.hurtTime * 14) % 2 === 0;
