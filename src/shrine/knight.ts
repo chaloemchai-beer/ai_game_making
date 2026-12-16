@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { WrenPose } from './wrenpose';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import type { ShrineMap } from './map';
@@ -12,7 +13,7 @@ const JUMP_T = 0.62;
 const ROLL_T = 0.5;        // roll duration (s); 'dash' fields below now mean the roll
 const ROLL_CD = 0.75;
 const ROLL_SPEED = 10;
-const WALK_SPEED = 4.5;
+const WALK_SPEED = 3.4; // matched to the procedural stride (WrenPose) so the feet don't slide
 const RUN_SPEED = 8;
 const PARRY_WINDOW = 0.25; // block pressed this recently when a hit lands = parry
 const GUARD_ARC = 1.4;     // radians either side of facing that the shield covers
@@ -43,6 +44,8 @@ export class Knight {
   landed = false;
   kbx = 0; kbz = 0;
   lastSafe = new THREE.Vector3();
+  private wpose: WrenPose | null = null;
+  private prevX = 0; private prevZ = 0;
   private head: THREE.Bone | null = null;
   private hq = new THREE.Quaternion(); private hq2 = new THREE.Quaternion(); private hv = new THREE.Vector3(); private hAxis = new THREE.Vector3();
 
@@ -101,6 +104,7 @@ export class Knight {
       };
       once('Slash', 0.46); once('Slash2', 0.46); once('Slash3', 0.78); once('Jump', JUMP_T); once('Roll', ROLL_T); once('RollBack', ROLL_T); once('Parry', 0.35);
       this.play('Idle');
+      this.wpose = new WrenPose(m);
     });
   }
 
@@ -271,8 +275,11 @@ export class Knight {
       if (!busy && this.airY > 0) { if (this.cur !== 'Jump') this.play('Jump', 0.1); } else
       if (!busy) this.play(this.blocking ? 'Block' : !this.moving ? 'Idle' : this.running ? 'Run' : 'Walk');
       this.mixer.update(dt);
+      const gs = dt > 0 ? Math.hypot(this.pos.x - this.prevX, this.pos.z - this.prevZ) / dt : 0;
+      this.wpose?.update(dt, this.t, this.cur === 'Idle' || this.cur === 'Walk', this.cur === 'Walk', Math.min(gs, 6));
       if (this.head && this.cur.startsWith('Slash')) this.levelHead();
     }
+    this.prevX = this.pos.x; this.prevZ = this.pos.z;
     // Sword sweeps right-to-left across the front while slashing.
     const k = this.slashT > 0 ? 1 - this.slashT / 0.2 : -1;
     this.sword.rotation.y = k >= 0 ? 1.4 - k * 2.8 : 0.35;
