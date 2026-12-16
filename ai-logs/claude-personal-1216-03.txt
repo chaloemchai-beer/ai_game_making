@@ -4946,3 +4946,62 @@ Texture noise works: about 25% less GPU time with the same look. Building and sh
 f6ba790 Cheaper surface-detail shaders: baked noise texture instead of per-pixel hashing
 
 [2026-12-16 07:45:02] CLAUDE -> tool Bash: {"command": "cd \"D:/Side_Project/ai-game-making/.claude/worktrees/practical-lovelace-fcf7c6\"; python -I \"C:/Users/chale/AppData/Local/Temp/claude/s/936849843591/scratchpad/jsonl2txt.py\" \"C:/Users/chale/.claude/projects/D--Side-Project-ai-game-making--claude-worktrees-practical-lovelace-fcf7c6/7cd168a1-bebf-4041-a416-c9912a5a3742.jsonl\" ai-logs/claude-personal-1216-03.txt && python -I - <<'EOF'\nimport re,glob\npat=re.compile(r\"[REDACTED-EMAIL](?!-beer)|ABSK[A-Za-z0-9+/=]{20,}|sk-ant-[A-Za-z0-9_-]{10,}|ghp_[A-Za-z0-9]{20,}|AKIA[A-Z0-9]{16}\",re.I)\nbad=[(f,len(pat.findall(open(f,encoding='utf ...[573 more chars]
+
+[2026-12-16 07:45:16]   result: clean
+6f95964 Update AI session log
+6f95964 Update AI session log
+Shell cwd was reset to D:\Side_Project\ai-game-making\.claude\worktrees\practical-lovelace-fcf7c6
+
+[2026-12-16 07:45:22] CLAUDE -> tool SendMessage: {"to": "uds:\\\\.\\pipe\\LOCAL\\cc-msg-e797eb9bd5f1eee37e2892c7bfd44eef", "summary": "No uncommitted edits; pushed shader perf to forest.ts", "message": "No uncommitted edits anywhere, so map.ts and forest.ts are yours. Pull first: I just pushed f6ba790 plus the log 6f95964. It's the shader perf pass for the cost you measured:\n- forest.ts: the noise is now a baked 512² tileable R8 texture (NOISE_TEX), so each lookup is one fetch instead of hashing. Also a 2-octave dFbm, the broad terrain layer computed per vertex (vN1), and lighter rock/bark detail.\n- visuals.ts: grass patch noise moves to t ...[680 more chars]
+
+[2026-12-16 07:45:22]   result: {"success":true,"message":"“No uncommitted edits; pushed shader perf to forest.ts” → uds:\\\\.\\pipe\\LOCAL\\cc-msg-e797eb9bd5f1eee37e2892c7bfd44eef; in that session's inbox, not yet read by its Claude — a [Cross-session delivery notice] follows if that session holds it (usually a different permission mode) or refuses it","msg_id":"135dbd92-ea63-4039-97af-279b120188f6"}
+
+[2026-12-16 07:45:33] CLAUDE:
+ทำให้ shader พื้นดิน หญ้า หิน และเปลือกไม้เบาลงแล้ว push ขึ้น main แล้วที่ f6ba790 พร้อม log 6f95964
+
+**ผลวัดเวลา GPU ต่อเฟรม** (ฉากล้วน วาดที่ 2560×1440 เท่ากันทุกรอบ ยังไม่รวม bloom):
+
+| มุม | ก่อน | หลัง |
+|---|---|---|
+| จุดเริ่ม | 13.8 ms | 10.3 ms |
+| ลานกลาง | 12.3 ms | 9.7 ms |
+| ป่าตาย | 8.7 ms | 6.5 ms |
+| หน้าผา | 10.8 ms | 8.3 ms |
+
+เร็วขึ้นประมาณ 25% วัดซ้ำ 3 รอบ ค่าห่างกันไม่ถึง 0.1 ms ฉันวัดเทียบกับเวอร์ชันที่ปิดรายละเอียดผิวหมดด้วย ตอนนี้รายละเอียดผิวกินเวลาเหลือแค่ประมาณ 1 ถึง 1.7 ms จากเดิม 3.5 ถึง 5 ms
+
+**ที่เปลี่ยน:**
+- noise เดิมคำนวณสดทุกพิกเซล ตอนนี้สร้างเป็นเท็กซ์เจอร์ไว้ล่วงหน้าครั้งเดียว ทุกพิกเซลแค่อ่านค่าจากเท็กซ์เจอร์
+- ลาย noise ลดจาก 3 ชั้นเหลือ 2 ชั้น
+- สีหย่อมหญ้าและลายพื้นขนาดใหญ่ย้ายไปคำนวณต่อจุดยอด ไม่ต้องคำนวณทุกพิกเซล
+
+ภาพเทียบก่อนกับหลังแทบเหมือนเดิม ลายบนพื้นนุ่มขึ้นเล็กน้อย
+
+**ระหว่างทาง:** รอบแรกที่วัดได้ตัวเลขเร็วขึ้นมาก แต่ตรวจภาพแล้วพบว่า shader คอมไพล์ไม่ผ่าน พื้นกลายเป็นสีเทาเรียบ และหญ้าหายไปทั้งหมด ตัวเลขชุดนั้นจึงใช้ไม่ได้ ฉันแก้ให้คอมไพล์ผ่านแล้ววัดใหม่ ตัวเลขในตารางเป็นชุดหลังแก้ console ไม่มี error ใหม่ และ build ผ่าน
+
+อีก session กำลังจะเพิ่มย่านซากเมืองทางตะวันตกเฉียงใต้ของจุดเริ่ม ฉันแจ้งเขาแล้วว่าโค้ดฉันไม่มีอะไรค้าง ให้ดึงงานนี้ไปก่อนเริ่ม
+
+อย่าลืม `/export` ก่อน `/clear` หรือปิด session
+
+[2026-12-16 07:50:23] CLAUDE -> tool Bash: {"command": "cd \"D:/Side_Project/ai-game-making/.claude/worktrees/practical-lovelace-fcf7c6\"; git fetch -q && git merge -q --ff-only origin/main && git log --oneline -1 && npx tsc --noEmit && echo TSC-OK; git status --short", "description": "Pull Old Town push and typecheck"}
+
+[2026-12-16 07:50:31]   result: 573fbde Old Town: overgrown modern ruins district southwest of the start
+TSC-OK
+
+[2026-12-16 07:50:36] CLAUDE:
+อีก session push ย่านซากเมือง Old Town ขึ้น main แล้ว (573fbde) ฉันดึงมาแล้ว typecheck ผ่าน
+
+Old Town อยู่ทางตะวันตกเฉียงใต้ของจุดเริ่ม มี:
+- ถนนแตก และตึกคอนกรีตเก่า
+- ลานสู้ตรงสี่แยก
+- มอนสเตอร์ประจำย่าน
+- วัตถุโบราณ Sunstone ที่เก็บแล้วหัวใจสูงสุดเพิ่ม 1 ดวง
+
+แผนที่ขยายออกจากเดิม แต่ตัวซากเมืองรวมเป็นเมชเดียว ประมาณ 8k สามเหลี่ยม ส่วนความเก่าของพื้นผิวลงสีไว้ที่จุดยอดตั้งแต่สร้าง ไม่ได้คำนวณใน shader จึงไม่น่าทำให้หนักขึ้นมาก
+
+ฉันยังไม่ได้เปิดเกมเดินดู Old Town และไม่มีงานค้าง
+
+[2026-12-16 08:02:50] USER:
+อัปเดต log แล้ว commit push ให้ด้วย
+
+[2026-12-16 08:02:58] CLAUDE -> tool Bash: {"command": "cd \"D:/Side_Project/ai-game-making/.claude/worktrees/practical-lovelace-fcf7c6\"; git fetch -q && git merge -q --ff-only origin/main; python -I \"C:/Users/chale/AppData/Local/Temp/claude/s/936849843591/scratchpad/jsonl2txt.py\" \"C:/Users/chale/.claude/projects/D--Side-Project-ai-game-making--claude-worktrees-practical-lovelace-fcf7c6/7cd168a1-bebf-4041-a416-c9912a5a3742.jsonl\" ai-logs/claude-personal-1216-03.txt && python -I - <<'EOF'\nimport re,glob\npat=re.compile(r\"[REDACTED-EMAIL](?!-beer)|ABSK[A-Za-z0-9+/=]{20,}|sk-ant-[A-Za-z0-9_-]{10,}|ghp_[A-Za-z0-9]{20,}|AKIA[A-Z0-9]{16}\" ...[565 more chars]
