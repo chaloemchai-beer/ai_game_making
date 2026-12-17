@@ -34,12 +34,13 @@ npm run dev
 ### Tech
 - Game code: TypeScript, running in the browser.
 - Libraries (all in `package.json`): three.js r187 for rendering, Vite for the build, TypeScript, and @gltf-transform/cli for compressing the GLB models. No game engine.
+- Music, ambience and most sound effects: generated with ElevenLabs (paid plan). Every prompt is in `tools/gen-audio.mjs`; the files are in `public/audio/`.
 - 3D models: generated with Tripo. The models are Wren, Thorn Husk, Blight Heart, Glimmerbud and the slime.
 - Everything else is generated in code:
   - Terrain, trees, rocks and leaf textures are procedural canvas or noise textures.
   - Shaders: wind, moss and bark detail, blight smoke, sword trail and particle effects.
-  - Music and sound effects are synthesized live with the Web Audio API.
-  - The story illustrations in `public/story/` are painted by our own code in the browser and saved as images. No outside images or audio are used.
+  - A few sounds (bells, thunder, the Blight drone) are synthesized live with the Web Audio API, which also covers for recorded files until they load.
+  - The story illustrations in `public/story/` are painted by our own code in the browser and saved as images. No outside images are used.
 - Visual references from other games were used for mood and style only. No assets, art or code from any other game are included.
 
 ### How AI was used
