@@ -393,27 +393,66 @@ export class MirestoneWarden extends Boss {
       this.adopt(rig);
     });
   }
-  /** River stone grown onto it: pauldrons, a spine of slabs, and a maul made from the ring. */
+  /** River stone grown onto it: fitted plates on shoulders, spine and arms, and a maul made from the broken ring. */
   private wear(rig: Rig) {
-    const stone = new THREE.MeshLambertMaterial({ vertexColors: true, color: 0xb4c4bc }), rune = new THREE.MeshBasicMaterial({ color: 0x5ff0dc });
-    const rock = (sx: number, sy: number, sz: number) => { const g = stoneGeometry(new THREE.IcosahedronGeometry(0.5, 3).scale(sx, sy, sz), 0.1, 2.1, 0.85); const m = new THREE.Mesh(g, stone); m.castShadow = true; return m; };
+    const B = rig.bones, obj = this.obj, at = (n: string) => B[n].getWorldPosition(new THREE.Vector3());
+    const stone = new THREE.MeshLambertMaterial({ vertexColors: true, color: 0x93a39b, flatShading: true }), rune = new THREE.MeshBasicMaterial({ color: new THREE.Color(0x2fc4b4).multiplyScalar(1.3) });
+    const wood = new THREE.MeshStandardMaterial({ color: 0x3d2f22, roughness: 1, flatShading: true }), cord = new THREE.MeshStandardMaterial({ color: 0x7a6746, roughness: 1 });
+    const rock = (sx: number, sy: number, sz: number) => { const m = new THREE.Mesh(stoneGeometry(new THREE.IcosahedronGeometry(0.5, 2).scale(sx, sy, sz), 0.16, 2.6, 0.85), stone); m.castShadow = true; return m; };
     const put = (bone: string, o: THREE.Object3D, x: number, y: number, z: number, rx = 0, rz = 0) => {
-      const b = rig.bones[bone];
-      if (!b) return;
-      this.obj.updateMatrixWorld(true);
-      const at = b.getWorldPosition(new THREE.Vector3());
-      o.position.set(at.x - this.obj.position.x + x, at.y + y, at.z - this.obj.position.z + z); o.rotation.set(rx, 0, rz);
-      this.obj.add(o); o.updateMatrixWorld(true); b.attach(o);
+      if (!B[bone]) return;
+      obj.updateMatrixWorld(true);
+      o.position.copy(at(bone)).sub(obj.position).add(new THREE.Vector3(x, y, z)); o.rotation.set(rx, 0, rz);
+      obj.add(o); o.updateMatrixWorld(true); B[bone].attach(o);
     };
-    const L = Math.sign((rig.bones.LeftArm?.getWorldPosition(new THREE.Vector3()).x ?? 1) - this.obj.position.x) || 1;
-    put('LeftArm', rock(0.85, 0.6, 0.8), L * 0.2, 0.12, 0, 0, L * -0.5); put('RightArm', rock(1, 0.72, 0.9), -L * 0.24, 0.14, 0, 0, L * 0.5);
-    put('Spine2', rock(0.75, 0.9, 0.4), 0, 0.05, -0.42, -0.4); put('Spine1', rock(0.6, 0.65, 0.36), 0, 0, -0.4, -0.2); put('LeftForeArm', rock(0.45, 0.45, 0.45), L * 0.25, 0, 0);
-    // Maul: haft along the hand's grip, a chunk of the ring at its end.
-    const maul = new THREE.Group(), haft = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.12, 2.1, 7).translate(0, 0.65, 0), new THREE.MeshStandardMaterial({ color: 0x4a3c2c, roughness: 1, flatShading: true }));
-    const head = rock(1.1, 0.85, 0.85); head.position.y = 1.75;
-    const band = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.05, 5, 18).rotateX(Math.PI / 2), rune); band.position.y = 1.75; band.scale.set(1.14, 1, 0.9);
-    haft.castShadow = true; maul.add(haft, head, band);
-    put('RightHand', maul, -L * 0.05, -0.1, 0.05, 0.25, L * 0.35);
+    obj.updateMatrixWorld(true);
+    const L = Math.sign(at('LeftArm').x - obj.position.x) || 1;
+    put('LeftArm', rock(0.62, 0.42, 0.6), L * 0.07, 0.1, 0, 0, L * -0.5); put('RightArm', rock(0.78, 0.52, 0.74), -L * 0.08, 0.12, 0, 0, L * 0.5);
+    put('RightArm', rock(0.5, 0.3, 0.52), -L * 0.2, -0.08, 0, 0, L * 0.8);
+    put('Spine2', rock(0.6, 0.62, 0.34), 0, 0.02, -0.26, -0.4); put('Spine1', rock(0.46, 0.46, 0.28), 0, 0, -0.24, -0.2);
+    /** A stone sleeve lying along a forearm. */
+    const sleeve = (side: string, r: number) => {
+      const a = at(side + 'ForeArm'), b = at(side + 'Hand'), m = rock(r * 2, a.distanceTo(b) * 0.95, r * 2);
+      m.position.copy(a).lerp(b, 0.48).sub(obj.position); m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.sub(a).normalize()); obj.add(m); m.updateMatrixWorld(true); B[side + 'Hand'].parent!.attach(m);
+    };
+    sleeve('Right', 0.155); sleeve('Left', 0.13);
+
+    // The grip. The rig never moves wrists or fingers, so they are set once: the wrist turns until the knuckles line up
+    // with an upright haft, then every finger closes round it.
+    const spin = (bone: THREE.Object3D, axis: THREE.Vector3, a: number) => { // about a world axis
+      const q = bone.parent!.getWorldQuaternion(new THREE.Quaternion()).invert();
+      bone.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(axis.clone().applyQuaternion(q), a)); obj.updateMatrixWorld(true);
+    };
+    const frame = () => { const h = at('RightHand'), f = at('RightHandMiddle1').sub(h).normalize(), k = at('RightHandIndex1').sub(at('RightHandPinky1')); k.addScaledVector(f, -k.dot(f)).normalize(); return { h, f, k }; };
+    {
+      const { f, k } = frame(), want = new THREE.Vector3(-L * 0.3, 1, 0.1); want.addScaledVector(f, -want.dot(f)).normalize();
+      spin(B.RightHand, f, Math.atan2(new THREE.Vector3().crossVectors(k, want).dot(f), k.dot(want)));
+    }
+    const { h, f, k } = frame(), n = new THREE.Vector3().crossVectors(f, k).normalize(); // out of the palm, or the back of the hand:
+    if (at('RightHandThumb4').sub(h).dot(n) < 0) n.negate(); // the thumb knows which
+    const curl = Math.sign(new THREE.Vector3().crossVectors(k, f).dot(n)) || 1;
+    for (const finger of ['Index', 'Middle', 'Ring', 'Pinky']) for (const [i, a] of [[1, 1.15], [2, 1.45], [3, 0.95]]) { const b = B[`RightHand${finger}${i}`]; if (b) spin(b, k, curl * a); }
+    for (const [i, a] of [[1, 0.35], [2, 0.6], [3, 0.6]]) { const b = B[`RightHandThumb${i}`]; if (b) spin(b, k, curl * a); }
+
+    // The maul, built along +y with the grip at its origin.
+    const maul = new THREE.Group(), haft = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.07, 2.5, 8, 6).translate(0, 0.6, 0), wood), p = haft.geometry.attributes.position;
+    for (let i = 0; i < p.count; i++) { const y = p.getY(i); p.setX(i, p.getX(i) + Math.sin(y * 2.6) * 0.018); p.setZ(i, p.getZ(i) + Math.cos(y * 3.1) * 0.014); }
+    haft.geometry.computeVertexNormals(); haft.castShadow = true; maul.add(haft);
+    const wrap = (y: number, r: number, t = 0.02) => { const m = new THREE.Mesh(new THREE.TorusGeometry(r, t, 5, 14).rotateX(Math.PI / 2 + 0.12), cord); m.position.y = y; maul.add(m); };
+    for (let i = 0; i < 9; i++) wrap(-0.2 + i * 0.05, 0.068); // under the hand
+    for (let i = 0; i < 5; i++) wrap(1.2 + i * 0.045, 0.068, 0.024);
+    const cap = rock(0.2, 0.2, 0.2); cap.position.y = -0.66; maul.add(cap);
+    // Its head: a length of the old ring, broken at both ends, the carving still lit.
+    const head = new THREE.Group(), block = new THREE.Mesh(stoneGeometry(new THREE.BoxGeometry(1.25, 0.66, 0.66, 7, 4, 4), 0.085, 2.4, 0.85), stone); block.castShadow = true; head.add(block);
+    for (const s of [-1, 1]) { const c = rock(0.42, 0.74, 0.74); c.position.x = s * 0.56; c.rotation.x = s * 0.5; head.add(c); }
+    for (const x of [-0.2, 0.2]) { const m = new THREE.Mesh(new THREE.TorusGeometry(0.47, 0.04, 5, 4).rotateZ(Math.PI / 4).rotateY(Math.PI / 2), cord); m.position.x = x; head.add(m); }
+    for (const s of [-1, 1]) { const ring = new THREE.Mesh(new THREE.TorusGeometry(0.14, 0.018, 4, 18), rune), bar = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.42, 0.02), rune); ring.position.z = bar.position.z = s * 0.385; head.add(ring, bar); }
+    head.position.y = 1.66; head.rotation.y = Math.PI / 2; maul.add(head); // the blunt end leads the swing
+    // Through the closed hand, leaning past the knuckles, so the head meets the ground at the end of a blow.
+    const up = k.clone().addScaledVector(f, 0.55).normalize();
+    maul.position.copy(h).lerp(at('RightHandMiddle1'), 0.86).addScaledVector(n, 0.075).sub(obj.position);
+    maul.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3().crossVectors(up, f).normalize(), up, new THREE.Vector3().crossVectors(new THREE.Vector3().crossVectors(up, f).normalize(), up).normalize()));
+    obj.add(maul); maul.updateMatrixWorld(true); B.RightHand.attach(maul);
   }
   protected armor(_rel: number, open: boolean) { return open ? 1.6 : 0.8; }
   protected hurt() { if (this.phase === 1 && this.hp < this.maxHp / 2) { this.phase = 2; this.haz.cancel(this); this.pos.y = 0; this.begin('roar'); this.onPhase(2); } }
