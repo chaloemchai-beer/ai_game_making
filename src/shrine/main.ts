@@ -40,6 +40,9 @@ import { CityZone } from './zones/cityzone';
 import { CITIES, CITY_LIST, CityState, type CityId } from './cities';
 import { FarCities } from './farcities';
 import { CityMap, drawCity } from './citymap';
+import { batch } from './batch';
+import { stoneMaterial } from './forest';
+import { BAKING, loadLightmaps } from './lightmap';
 import { warePicture } from './wares';
 import { Dread } from './dread';
 import { Targeting } from './targeting';
@@ -1162,7 +1165,7 @@ function enterZone(z: Zone) {
   visuals.setScene(z.scene); fx.setScene(z.scene);
   $('hud').classList.add('zone');
   objEl.textContent = z.objective();
-  banner(z.title);
+  if (!(z instanceof CityZone)) banner(z.title); // a city shows its own card
 }
 function enterCave() { enterZone(new CaveZone(caveSeed)); }
 function enterVillage() { knowsVillage = true; doorClear = false; enterZone(new VillageZone(purse.owned)); }
@@ -1430,6 +1433,9 @@ function updateCamera(dt: number) {
 }
 
 guessQuality(renderer.getContext());
+batch(land, stoneMaterial(), 34, [shrine.block]); // pillars, ruins and pedestals of the hub
+visuals.cull.add(land, 150); for (const d of doors) visuals.cull.add(d.obj, 40);
+window.setTimeout(loadLightmaps, 2500); // after the title is up
 setScreen.init();
 requestAnimationFrame(() => requestAnimationFrame(() => { $('boot').classList.add('gone'); window.setTimeout(() => $('boot').remove(), 1000); }));
 let last = performance.now();
@@ -1502,3 +1508,11 @@ renderer.setAnimationLoop(() => {
 
 // Dev-only handles for play-testing from the console.
 if (import.meta.env.DEV) Object.assign(window, { prog, autosave, continueGame, sfx, aim, dread, knight, map, enemies, shrine, renderer, scene, visuals, husk, heart, warden, bosses, bossIntro, startBossIntro, cine, buds, ult, doUlt, story, tutorial, settings, purse, shop, openShop, closeShop, doSlash, swordTrail, wave, waveKey, tickWave, cam, ui, bossBar, merge, wild, far, cities, toPlace, DOORS, groundY, fx, sparkles, puffs, world, worldMap, openMap, closeMap, startVista, startIntro: () => startIntro(), zones: { enterCave, enterVillage, enterCity, leaveZone, interact, get cave() { return cave; } } });
+/** Bakes a place's light and hands it to the local saver (tools/save-bake.mjs), which writes public/bake. */
+if (import.meta.env.DEV) Object.assign(window, { bakeLight: async (id: Place) => {
+  BAKING.on = true; leaveZone(); if (id === 'village') enterVillage(); else enterCity(id);
+  const z = cave as CityZone | VillageZone, job = z.bakeJob(); job.hide.push(knight.obj, swordTrail.mesh, aim.sprite);
+  const blob = await (await import('./lightbake')).bake(renderer, job); BAKING.on = false; leaveZone();
+  await fetch(`http://127.0.0.1:5199/${id}`, { method: 'POST', body: new Blob([blob], { type: 'text/plain' }) });
+  return Math.round(blob.size / 1024);
+} });

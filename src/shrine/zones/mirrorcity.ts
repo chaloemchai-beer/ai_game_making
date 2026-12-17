@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { CITIES } from '../cities';
 import { MERE_SOLIDS, Mirrormere, shapeDist } from '../mirrormere';
 import { S } from '../map';
+import { chart } from '../lightmap';
 import { loreStone, type CityPlan, type Site } from './citykit';
 
 const LORE = [{ x: -31, z: 30.6 }, { x: 31, z: 30.6 }, { x: 31, z: -30.6 }];
@@ -15,6 +16,8 @@ export function buildMirrorCity(site: Site): CityPlan {
     c = mix(vec3(0.46, 0.74, 0.84), vec3(0.06, 0.26, 0.55), pow(h, 0.55)) + vec3(1.0, 0.85, 0.6) * (pow(s, 6.0) * 0.22 + pow(s, 60.0) * 0.6);
     float a = cl(p * 0.8 + uT * 0.004), b = cl((p + L.xz * 0.2) * 0.8 + uT * 0.004); c = mix(c, mix(vec3(0.52, 0.68, 0.80), vec3(1.05, 1.02, 0.96), clamp(0.6 + (a - b) * 5.0, 0.0, 1.0)), smoothstep(0.48, 0.7, a) * smoothstep(0.0, 0.18, d.y) * 0.85);`);
   const mere = new Mirrormere(site.land);
+  site.statics.push(...mere.statics); const sheet = new THREE.Mesh(new THREE.PlaneGeometry(116, 116).rotateX(-Math.PI / 2)); sheet.position.y = 0.05; site.flats.push(sheet, mere.pave); // the sheet is never drawn: it only gives the baker level ground
+  for (const [x, z, r] of mere.towers) site.charts.push(chart(x, z, r * 2, r * 2));
   state.seals.forEach((on, i) => { if (on) mere.ring(mere.bells[i]); });
   if (state.saved) mere.woken = 1;
   for (const l of LORE) loreStone(site, l, 0xb9b7ab);

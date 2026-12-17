@@ -404,9 +404,22 @@ export function shrubGeometry(tiers: Array<[y: number, r: number, cards: number]
 }
 
 // ---------- the forest ----------
+/** One big sheet of ground as many meshes over the same vertices, so only the blocks in view are drawn. */
+function blocks(g: THREE.BufferGeometry, mat: THREE.Material, size: number) {
+  const p = g.attributes.position, idx = g.index!.array, cells = new Map<string, number[]>(), out = new THREE.Group();
+  for (let i = 0; i < idx.length; i += 3) { const k = `${Math.floor(p.getX(idx[i]) / size)}:${Math.floor(p.getZ(idx[i]) / size)}`, l = cells.get(k); if (l) l.push(idx[i], idx[i + 1], idx[i + 2]); else cells.set(k, [idx[i], idx[i + 1], idx[i + 2]]); }
+  const v = new THREE.Vector3(), box = new THREE.Box3();
+  for (const l of cells.values()) {
+    const b = new THREE.BufferGeometry(); for (const n of Object.keys(g.attributes)) b.setAttribute(n, g.attributes[n]);
+    b.setIndex(l); box.makeEmpty(); for (const i of l) box.expandByPoint(v.fromBufferAttribute(p as THREE.BufferAttribute, i)); b.boundingSphere = box.getBoundingSphere(new THREE.Sphere());
+    const m = new THREE.Mesh(b, mat); m.receiveShadow = true; out.add(m);
+  }
+  return out;
+}
+
 export class Forest {
   readonly time = WIND;
-  private terrain: THREE.Mesh;
+  private terrain: THREE.Group;
   private terrainR: THREE.BufferAttribute;
   private vtxTile: Int32Array;
   readonly global = { value: 0 };
@@ -494,8 +507,7 @@ export class Forest {
           vec4 diffuseColor = vec4(c, opacity);`)
         .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n normal = dBump(normal, -vViewPosition, tH, tK);');
     };
-    this.terrain = new THREE.Mesh(geo, tmat);
-    this.terrain.receiveShadow = true;
+    this.terrain = blocks(geo, tmat, 32);
     scene.add(this.terrain);
     // The country beyond: four coarser strips out to the mountains, sharing the same ground shader.
     const W2 = WORLD / 2, FAR = OPEN + 34;
@@ -506,7 +518,7 @@ export class Forest {
       g.computeVertexNormals();
       const gn = g.attributes.normal as THREE.BufferAttribute;
       g.setAttribute('aR', fill(() => -2)); g.setAttribute('aPath', fill(() => 0)); g.setAttribute('aN', fill((i) => fbm(gp.getX(i) * 0.35, gp.getZ(i) * 0.35))); g.setAttribute('aSlope', fill((i) => 1 - gn.getY(i)));
-      const t = new THREE.Mesh(g, tmat); t.receiveShadow = true; scene.add(t);
+      scene.add(blocks(g, tmat, 52));
     }
 
     // River at the bottom of the ravine.
@@ -586,6 +598,8 @@ export class Forest {
     }
     // Boulders tumbled at the foot of the waterfall.
     for (let i = 0; i < 9; i++) { const x = RAVINE.cx + rand(-1, 1) * (RAVINE.half + 0.4), z = FALL.z + rand(0.6, 3.5); const s = rand(0.5, 1.2); put(rocks, x, z, s, s, 0.3); }
+    // Where the rides toward the cities run out, boulders line the lip of the cliff.
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) for (let i = 0; i < 22; i++) { const t = rand(0, 27), flip = i % 2, s = rand(0.9, 2.2); put(rocks, sx * (flip ? OPEN + 0.9 : OPEN - t), sz * (flip ? OPEN - t : OPEN + 0.9), s, s, 0.2); }
     // A few boulders on the riverbanks.
     for (let i = 0; i < 18; i++) { const z = rand(-half, half), x = RAVINE.cx + (Math.random() < 0.5 ? -1 : 1) * rand(RAVINE.half - 0.6, RAVINE.half + 0.8); if (Math.abs(z) > 3 && arenaDist(x, z) > 1.5) put(rocks, x, z, rand(0.6, 1.5)); }
 

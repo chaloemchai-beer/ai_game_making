@@ -3,6 +3,7 @@ import { Enemies, type Enemy } from '../enemies';
 import { Sparkles } from '../../game/effects';
 import { CITIES, type City, type CityId, type CityState } from '../cities';
 import { S } from '../map';
+import { lightmapOf, unwrap } from '../lightmap';
 import type { MapMarker } from '../hud';
 import { pillar, Site, type CityPlan, type Solid } from './citykit';
 import { buildFireCity } from './firecity';
@@ -56,7 +57,10 @@ export class CityZone implements Zone {
     const site = new Site(this.scene, state, 17 + id.length * 31 + id.charCodeAt(0));
     const p = (this.plan = BUILD[id](site));
     const post = pillar(site, p.pillar, this.city.light);
+    site.solids.push(...p.solids.filter((s) => !site.solids.includes(s)));
     site.finish();
+    this.site = site;
+    const lit = lightmapOf(id); if (lit) site.applyLight(lit, p.R + 10);
     this.tick = (t) => { site.clock.value = t; post(t, state.mapped); };
     this.walls = new Walls([...p.solids, { ...p.pillar, r: 0.7 }]);
     this.awake = state.saved ? 1 : 0;
@@ -69,6 +73,8 @@ export class CityZone implements Zone {
     this.sparkles = new Sparkles(this.scene, 0xb6ff6a, 260); this.puffs = new Sparkles(this.scene, 0x8a7a8a, 160, 0.45, 'smoke');
   }
   private tick: (t: number) => void;
+  /** Kept for the light baker. */
+  readonly site: Site;
   /** Wren has just touched the pillar. */
   onMapped: () => void = () => {};
   /** The chart of this city, once drawn. */
@@ -152,5 +158,11 @@ export class CityZone implements Zone {
   }
   /** The one that leads the others: bigger, and harder to put down. */
   private brute(e: Enemy) { e.hp = e.maxHp = CITY.brute.hp; e.radius *= CITY.brute.size; e.obj.scale.setScalar(CITY.brute.size); }
+  /** What the light baker needs (development only). */
+  bakeJob() {
+    const s = this.site, L = s.sunlight!, E = this.plan.R + 10, charts = s.boxes();
+    unwrap(s.statics.map((m) => m.geometry), charts, E);
+    return { scene: this.scene, land: s.land, charts, E, ground: s.flats.slice(0, 1).map((m) => m.geometry), sun: { dir: new THREE.Vector3(...L.from), color: new THREE.Color(L.sun), power: L.power }, sky: new THREE.Color(L.sky), below: new THREE.Color(L.below), hemi: L.hemi, lamps: s.lamps, hide: [...this.enemies.list.flatMap((e) => [e.obj, e.blob]), ...s.flats] };
+  }
   dispose() { disposeScene(this.scene); }
 }

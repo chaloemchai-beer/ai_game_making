@@ -137,6 +137,7 @@ export abstract class Boss {
     this.map = map; this.hit = hit;
     const p = this.pos, kp = knight.pos, dx = kp.x - p.x, dz = kp.z - p.z, d = Math.hypot(dx, dz) || 1, R = this.rig;
     this.kx = kp.x; this.kz = kp.z;
+    if (this.state === 'dormant') { this.obj.visible = d < 95; if (!this.obj.visible) return; } // asleep behind the haze: not drawn, not posed
     const turn = (rate: number, to = Math.atan2(dx, dz)) => { this.facing += Math.atan2(Math.sin(to - this.facing), Math.cos(to - this.facing)) * Math.min(1, dt * rate); };
     let rate = 12;
     switch (this.state) {

@@ -48,7 +48,7 @@ export function sky(scene: THREE.Scene, clock: { value: number }) {
   scene.add(dome);
 }
 
-export function ground({ land, clock }: Build) {
+export function ground({ land, clock, flats }: Build) {
   const g = new THREE.PlaneGeometry(96, 96, 120, 120).rotateX(-Math.PI / 2);
   const p = g.attributes.position as THREE.BufferAttribute, col = new Float32Array(p.count * 3), c = new THREE.Color();
   const grass = new THREE.Color(0x5f8a35), grass2 = new THREE.Color(0x86a548), dirt = new THREE.Color(0xa8845a), pebble = new THREE.Color(0x8c8676), hill = new THREE.Color(0x56803a);
@@ -65,7 +65,7 @@ export function ground({ land, clock }: Build) {
   g.computeVertexNormals();
   const floor = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true }));
   floor.receiveShadow = true;
-  land.add(floor);
+  land.add(floor); flats.push(floor);
 
   // The brook: a ribbon of moving light.
   const pos: number[] = [], uv: number[] = [], idx: number[] = [];
@@ -156,11 +156,11 @@ export function forest({ land, rnd: r }: Build) {
 export function tuftGeometry(petals = false) {
   const pos: number[] = [], nor: number[] = [], col: number[] = [];
   const tri = (p: number[][], c: number[]) => { for (const q of p) { pos.push(...q); nor.push(0, 1, 0); const k = 0.4 + 0.6 * Math.min(1, q[1] * 3); col.push(c[0] * k, c[1] * k, c[2] * k); } };
-  for (let i = 0; i < (petals ? 5 : 9); i++) {
+  for (let i = 0; i < (petals ? 4 : 6); i++) {
     const a = i * 2.4, r = 0.04 + (i % 4) * 0.045, x = Math.cos(a) * r, z = Math.sin(a) * r, w = petals ? 0.007 : 0.017, wx = -Math.sin(a) * w, wz = Math.cos(a) * w, h = (petals ? 0.24 : 0.2) + (i % 4) * 0.055, o = 0.04 + (i % 3) * 0.05, cx = Math.cos(a), cz = Math.sin(a);
     const l = [x - wx, 0, z - wz], q = [x + wx, 0, z + wz], ml = [x - wx * 0.7 + cx * o * 0.4, h * 0.6, z - wz * 0.7 + cz * o * 0.4], mr = [x + wx * 0.7 + cx * o * 0.4, h * 0.6, z + wz * 0.7 + cz * o * 0.4], t = [x + cx * o, h, z + cz * o];
-    tri([l, q, ml, q, mr, ml, ml, mr, t], petals ? [0.3, 0.6, 0.2] : [0.14, 0.34, 0.05]);
-    if (petals) for (let p = 0; p < 5; p++) { const b = p * 1.257 + i, f = (d: number, k: number) => [t[0] + Math.cos(b + d) * 0.055 * k, h + 0.012 * k, t[2] + Math.sin(b + d) * 0.055 * k], mid = [t[0], h - 0.004, t[2]]; tri([mid, f(-0.5, 0.8), f(0, 1.15), mid, f(0, 1.15), f(0.5, 0.8)], [1.5, 1.5, 1.5]); }
+    tri(petals ? [l, q, t] : [l, q, ml, q, mr, ml, ml, mr, t], petals ? [0.3, 0.6, 0.2] : [0.14, 0.34, 0.05]);
+    if (petals) for (let p = 0; p < 5; p++) { const b = p * 1.257 + i, f = (d: number, k: number) => [t[0] + Math.cos(b + d) * 0.055 * k, h + 0.012 * k, t[2] + Math.sin(b + d) * 0.055 * k], mid = [t[0], h - 0.004, t[2]]; tri([mid, f(-0.42, 1.05), f(0.42, 1.05)], [1.5, 1.5, 1.5]); }
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
@@ -173,14 +173,14 @@ export function bladeMaterial() {
 }
 
 /** Grass on the greens, flower beds along walls and path, shrubs at every corner. */
-export function flora({ land, rnd: r }: Build, leaf: ReturnType<typeof leafMaterial>, solids: Spot[]) {
+export function flora({ land, rnd: r, low }: Build, leaf: ReturnType<typeof leafMaterial>, solids: Spot[]) {
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), s = new THREE.Vector3(), e = new THREE.Euler(), c = new THREE.Color();
   const lay = (g: THREE.BufferGeometry, n: number, pick: () => [number, number] | null, size: () => number, color: (x: number, z: number) => THREE.Color, mat: THREE.Material) => {
     const at: [number, number][] = [];
     for (let i = 0; at.length < n && i < n * 12; i++) { const p = pick(); if (p) at.push(p); }
     const im = new THREE.InstancedMesh(g, mat, at.length);
     at.forEach(([x, z], i) => { const k = size(); im.setMatrixAt(i, m.compose(v.set(x, groundY(x, z) - 0.01, z), q.setFromEuler(e.set(0, r() * 6.3, 0)), s.set(k, k, k))); im.setColorAt(i, color(x, z)); });
-    im.receiveShadow = true; land.add(im);
+    im.receiveShadow = true; land.add(im); low.push(im);
     return im;
   };
   const free = (x: number, z: number, gap: number) => solids.every((o) => Math.hypot(x - o.x, z - o.z) > o.r * gap) && Math.abs(z - brookZ(x)) > 1.7 && Math.hypot(x, z - 24) > 3 && Math.hypot(x - STALL.x + 1.9, z - STALL.z - 1.7) > 2.3; // Oren keeps the front of the stall clear
@@ -190,12 +190,12 @@ export function flora({ land, rnd: r }: Build, leaf: ReturnType<typeof leafMater
     const x = (r() - 0.5) * 40, z = (r() - 0.5) * 46, p = path(x, z), bed = HOUSES.some((h) => { const d = Math.hypot(x - h.x, z - h.z); return d > 2.8 && d < 4.2; }), bank = Math.abs(Math.abs(z - brookZ(x)) - 2.3) < 0.6;
     return free(x, z, 0.85) && p < 0.4 && (bed || bank || noise2(x * 0.35 + 8, z * 0.35) > 0.66 || p > 0.02) ? [x, z] : null;
   }, () => 0.9 + r() * 0.8, (x, z) => c.set(PETAL[Math.floor(noise2(x * 0.5, z * 0.5 + r() * 1.5) * 4.99)]), bladeMaterial());
-  const bush = lay(shrubGeometry([[0.3, 0.55, 22]]), 120, () => {
-    const x = (r() - 0.5) * 40, z = (r() - 0.5) * 44, wall = Math.abs(Math.hypot(x, z) - PLAZA.r - 0.5) < 1.1 && Math.abs(x) > 3.4;
+  const bush = lay(shrubGeometry([[0.3, 0.55, 18]]), 150, () => {
+    const x = (r() - 0.5) * 40, z = (r() - 0.5) * 57, wall = Math.abs(Math.hypot(x, z) - PLAZA.r - 0.5) < 1.1 && Math.abs(x) > 3.4 || (Math.abs(Math.abs(x) - 3.5) < 0.5 && z > 13) || (z > 26.8 && z < 28.6 && Math.abs(x) < 4);
     const house = HOUSES.some((h) => { const l = Math.hypot(h.x, h.z); return Math.abs(Math.hypot(x - h.x, z - h.z) - 2.9) < 0.35 && (x * h.x + z * h.z) / l > l - 1.4; });
     return (wall || house) && Math.abs(z - brookZ(x)) > 2 ? [x, z] : null;
   }, () => 0.8 + r() * 0.9, () => c.setHSL(0.2 + r() * 0.1, 0.4, 0.7 + r() * 0.2), leaf.mat);
-  bush.castShadow = true; bush.customDepthMaterial = leaf.depth;
+  bush.castShadow = true; bush.customDepthMaterial = leaf.depth; low.pop(); // leaves keep their own shading
 }
 
 /** Blossom on the wind, and fireflies low over the grass; moved entirely on the GPU. */

@@ -30,7 +30,7 @@ export function buildFireCity(site: Site): CityPlan {
     float a = cl(p * 0.8 + uT * 0.012), b = cl((p + vec2(0.1, 0.14)) * 0.8 + uT * 0.012); c = mix(c, mix(vec3(0.035, 0.025, 0.035), vec3(0.62, 0.19, 0.07), clamp(0.35 + (a - b) * 6.0, 0.0, 1.0)), smoothstep(0.34, 0.6, a) * smoothstep(0.0, 0.2, d.y) * 0.93);
     vec3 V = normalize(vec3(0.0, 0.46, -1.0)); c += vec3(1.0, 0.25, 0.05) * pow(max(0.0, dot(d, V)), 14.0) * 0.5;`);
   const rock = new THREE.Color(0x5a4c4c), ash = new THREE.Color(0x80706a), glow = new THREE.Color(0xb8431a), pave = new THREE.Color(0xa08c82);
-  site.ground(96, 150, (x, z, c) => {
+  site.ground(96, 120, (x, z, c) => {
     const d = Math.hypot(x, z), L = lava(x, z), way = Math.min(Math.min(Math.abs(x), Math.abs(z)) - 2.6, Math.abs(d - ROAD) - 2.6, d - 19);
     c.copy(rock).lerp(ash, noise2(x * 0.2, z * 0.2)).lerp(pave, d < R ? Math.min(1, Math.max(0, 0.6 - way)) * 0.8 : 0).lerp(glow, Math.min(1, Math.max(0, (L + 1.5) / 1.5)) * 0.75);
   }, (x, z) => { const d = Math.hypot(x, z); return (d > R ? Math.min(30, ((d - R) * 0.42) ** 1.4) * (0.7 + 0.6 * noise2(x * 0.12, z * 0.12)) : 0) - Math.min(1, Math.max(0, lavaBed(x, z) + 0.5)) * 1.1; });
@@ -111,7 +111,7 @@ export function buildFireCity(site: Site): CityPlan {
   }
   // Basalt columns crowding the foot of the crater wall.
   const cols: Parameters<Site['scatter']>[2] = [];
-  for (let i = 0; i < 560; i++) { const a = r() * 6.283, d = R - 0.6 + r() ** 1.6 * 13, x = Math.cos(a) * d, z = Math.sin(a) * d, L = (Math.abs(x) + Math.abs(z)) * Math.SQRT1_2, v = Math.abs(Math.abs(x) - Math.abs(z)) * Math.SQRT1_2; if ((z > 40 && Math.abs(x) < 5) || (v < 3 && L < R + 5)) continue; const h = 1.5 + (d - R + 1) * 0.75 + r() * 4; cols.push({ x, z, y: h / 2 - 0.6, s: [0.75 + r() * 0.45, h, 0.75 + r() * 0.45], ry: 0.2, c: new THREE.Color().setHSL(0.02, 0.1, 0.22 + r() * 0.12) }); }
+  for (let i = 0; i < 560; i++) { const a = r() * 6.283, d = R - 0.6 + r() ** 1.6 * 13, x = Math.cos(a) * d, z = Math.sin(a) * d, L = (Math.abs(x) + Math.abs(z)) * Math.SQRT1_2, v = Math.abs(Math.abs(x) - Math.abs(z)) * Math.SQRT1_2; if ((z > 40 && z < R + 1.5 && Math.abs(x) < 5) || (v < 3 && L < R + 5)) continue; const h = 1.5 + (d - R + 1) * 0.75 + r() * 4; cols.push({ x, z, y: h / 2 - 0.6, s: [0.75 + r() * 0.45, h, 0.75 + r() * 0.45], ry: 0.2, c: new THREE.Color().setHSL(0.02, 0.1, 0.22 + r() * 0.12) }); }
   site.scatter(new THREE.CylinderGeometry(1, 1, 1, 6), new THREE.MeshLambertMaterial({ flatShading: true }), cols, true);
   site.peaks(98, 17, [34, 62], 19, (y, n, c) => { c.setRGB(0.07 + n * 0.05, 0.05 + n * 0.03, 0.055 + n * 0.03); if (n > 0.7 && y < 0.6) c.setRGB(0.9, 0.2, 0.03); }, (a) => Math.sin(a) < -0.86);
   // The mountain itself, behind the north furnace, spilling fire.

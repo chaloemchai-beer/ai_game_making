@@ -156,6 +156,8 @@ export class Merchant {
     R.want[16] += Math.sin(t * 2.2) * 0.12 * this.near; // the open hand beckons
     R.update(dt, 8);
   }
+  /** The booth's own shadow is in the baked light already. */
+  still() { this.stall.traverse((o) => { o.castShadow = false; }); }
   /** Holds up a ware (or none, with -1). */
   pick(i: number) { this.sel = i; }
   private show(dt: number, t: number) {

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { barkMaterial, buildFoliage, leafMaterial, NOISE_GLSL, stoneGeometry, surface, useNoise } from '../forest';
 import { haloTexture, Kit } from '../kit';
+import { bakeLit, chart, MAX_CHARTS, unwrap, unwrapFlat, type Chart } from '../lightmap';
 import { noise2, S } from '../map';
 import { tube } from '../blighted';
 import type { CityState } from '../cities';
@@ -50,6 +51,28 @@ export class Site {
   };
   private kits = new Map<string, Kit>();
   private halos: number[] = [];
+  /** Everything that stands still: kit meshes, the ground and roads, and instanced props. They take the baked light. */
+  readonly statics: THREE.Mesh[] = []; readonly flats: THREE.Mesh[] = []; readonly copies: THREE.InstancedMesh[] = [];
+  /** Buildings with walls worth a strip of the atlas, beyond those in `solids`. */
+  readonly charts: Chart[] = [];
+  /** What the baker needs to know about the light here. */
+  sunlight: { sky: number; below: number; hemi: number; sun: number; power: number; from: [number, number, number] } | null = null;
+  get lamps() { const out: number[][] = []; for (let i = 0; i < this.halos.length; i += 7) out.push(this.halos.slice(i, i + 7)); return out; }
+
+  /** The atlas charts: one per building big enough to have walls. */
+  boxes() {
+    for (const s of this.solids) { if ('r' in s) { if (s.r > 1.3) this.charts.push(chart(s.x, s.z, s.r * 2, s.r * 2)); } else if (Math.min(s.w, s.d) > 2.6) this.charts.push(chart(s.x, s.z, s.w, s.d, s.yaw ?? 0)); }
+    if (this.charts.length > MAX_CHARTS) this.charts.length = MAX_CHARTS;
+    return this.charts;
+  }
+  /** Hands everything static over to the baked light: no shadows cast, no lamps or sun worked out. `E`: half the ground covered. */
+  applyLight(tex: THREE.Texture, E: number) {
+    unwrap(this.statics.map((m) => m.geometry), this.boxes(), E);
+    this.land.traverse((o) => { o.castShadow = false; });
+    for (const m of this.statics) { bakeLit(m.material as THREE.Material, tex); m.castShadow = m.receiveShadow = false; }
+    for (const m of this.flats) { unwrapFlat(m.geometry, E); bakeLit(m.material as THREE.Material, tex); m.receiveShadow = true; m.castShadow = false; }
+    for (const m of this.copies) { m.castShadow = m.receiveShadow = false; if (m.userData.low) bakeLit(m.material as THREE.Material, tex, { E, scale: S }); }
+  }
   readonly rnd: () => number;
   constructor(readonly scene: THREE.Scene, readonly state: CityState, seed: number, private cell = 26) { this.land.scale.setScalar(S); scene.add(this.land); this.rnd = makeRnd(seed); }
 
@@ -65,7 +88,7 @@ export class Site {
   halo(x: number, y: number, z: number, size: number, r: number, g: number, b: number) { this.halos.push(x, y, z, size, r, g, b); }
 
   finish() {
-    for (const [key, k] of this.kits) { const m = k.build(this.land, !key.startsWith('glow')); if (m && key.startsWith('glow')) m.receiveShadow = false; }
+    for (const [key, k] of this.kits) { const m = k.build(this.land, !key.startsWith('glow')); if (m && key.startsWith('glow')) m.receiveShadow = false; else if (m) this.statics.push(m); }
     this.kits.clear();
     if (!this.halos.length) return;
     const g = new THREE.InstancedBufferGeometry(), q = new THREE.PlaneGeometry(1, 1), n = this.halos.length / 7, P = new Float32Array(n * 4), C = new Float32Array(n * 3);
@@ -88,7 +111,7 @@ export class Site {
     for (let i = 0; i < p.count; i++) { const x = p.getX(i), z = p.getZ(i); p.setY(i, height(x, z)); color(x, z, c); col.set([c.r, c.g, c.b], i * 3); }
     g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.computeVertexNormals();
     const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true })); m.receiveShadow = true;
-    this.land.add(m);
+    this.land.add(m); this.flats.push(m);
     return m;
   }
 
@@ -111,6 +134,7 @@ export class Site {
   }
 
   light(sky: number, below: number, hemi: number, sun: number, power: number, from: [number, number, number]) {
+    this.sunlight = { sky, below, hemi, sun, power, from };
     const s = new THREE.DirectionalLight(sun, power);
     s.castShadow = true; s.shadow.mapSize.set(2048, 2048);
     Object.assign(s.shadow.camera, { left: -34, right: 34, top: 34, bottom: -34, near: 5, far: 190 });
@@ -153,15 +177,24 @@ export class Site {
     const t = new THREE.InstancedMesh(bark, barkMaterial(true), spots.length), l = new THREE.InstancedMesh(crown, leaf.mat, spots.length), m = new THREE.Matrix4();
     spots.forEach((q, i) => { const k = size * (0.75 + r() * 0.6); m.makeRotationY(r() * 6).scale(V(k, k, k)).setPosition(q.x, 0, q.z); t.setMatrixAt(i, m); l.setMatrixAt(i, m); l.setColorAt(i, tint(r)); });
     t.castShadow = l.castShadow = true; l.customDepthMaterial = leaf.depth;
-    this.land.add(t, l);
+    this.land.add(t, l); this.copies.push(t, l);
   }
 
-  /** Many copies of one shape in a single draw. */
-  scatter(g: THREE.BufferGeometry, mat: THREE.Material, list: { x: number; y?: number; z: number; s: number | [number, number, number]; ry?: number; rx?: number; rz?: number; c?: THREE.Color }[], shadow = false) {
+  /** Many copies of one shape in a single draw. `low` ones hug the ground and share its baked light; they are also cut into
+   *  blocks, so only the blocks in view are drawn. */
+  scatter(g: THREE.BufferGeometry, mat: THREE.Material, list: { x: number; y?: number; z: number; s: number | [number, number, number]; ry?: number; rx?: number; rz?: number; c?: THREE.Color }[], shadow = false, low = false): THREE.InstancedMesh | null {
     if (!list.length) return null;
+    if (low && list.length > 300) {
+      const C = 30, cells = new Map<string, typeof list>(); for (const o of list) { const k = `${Math.floor(o.x / C)}:${Math.floor(o.z / C)}`, l = cells.get(k); if (l) l.push(o); else cells.set(k, [o]); }
+      for (const l of cells.values()) this.scatterOne(g, mat, l, shadow, true);
+      return null;
+    }
+    return this.scatterOne(g, mat, list, shadow, low);
+  }
+  private scatterOne(g: THREE.BufferGeometry, mat: THREE.Material, list: { x: number; y?: number; z: number; s: number | [number, number, number]; ry?: number; rx?: number; rz?: number; c?: THREE.Color }[], shadow: boolean, low: boolean) {
     const im = new THREE.InstancedMesh(g, mat, list.length), m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(0, 0, 0, 'YXZ'), v = new THREE.Vector3(), s = new THREE.Vector3();
     list.forEach((o, i) => { if (typeof o.s === 'number') s.setScalar(o.s); else s.set(...o.s); im.setMatrixAt(i, m.compose(v.set(o.x, o.y ?? 0, o.z), q.setFromEuler(e.set(o.rx ?? 0, o.ry ?? 0, o.rz ?? 0)), s)); if (o.c) im.setColorAt(i, o.c); });
-    im.castShadow = shadow; im.receiveShadow = true; this.land.add(im);
+    im.castShadow = shadow; im.receiveShadow = true; im.userData.low = low; this.land.add(im); this.copies.push(im);
     return im;
   }
 

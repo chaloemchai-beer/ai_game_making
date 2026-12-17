@@ -11,12 +11,13 @@ import { Scenery } from './scenery';
 import { WildGrass } from './wildgrass';
 import { Landmarks } from './landmarks';
 import { Atmosphere } from './mood';
+import { Culler } from './culler';
 
 /** Colour the haze takes when lightning shows far behind it. */
 const BOLT = new THREE.Color(0x8f7fc4);
 const CLUMPS_PER_TILE = 8;
 /** Tile grass is cut into blocks this wide (plan units), so only what is near gets drawn and updated. */
-const BLOCK = 13;
+const BLOCK = 22;
 const BLADES = 6;
 
 /** One grass clump: a few tapered blades. aH = 0 at the root, 1 at the tip. */
@@ -302,6 +303,7 @@ export class Visuals {
   setQuality(q: { level: 0 | 1 | 2; scale: number; auto: boolean; bloom: boolean; grass: number; shadows: boolean }) {
     Visuals.budget = [1.3e6, 2.4e6, 4.2e6][q.level]; Visuals.scale = q.scale;
     this.auto = q.auto; this.view = [0.62, 1, 1.25][q.level];
+    this.everyFrame = q.level === 2;
     const samples = [0, 2, 4][q.level];
     if (this.target.samples !== samples) { for (const t of [this.composer.renderTarget1, this.composer.renderTarget2]) { t.samples = samples; t.dispose(); } this.target.samples = samples; }
     this.bloom.enabled = q.bloom;
@@ -379,6 +381,8 @@ export class Visuals {
   /** 0..1 from dread.ts: how near the Blight is. */
   set dread(k: number) { this.air.dread = k; this.scenery.gloom = k; this.dreadTo = k; }
   private dreadTo = 0;
+  /** Skips whatever the haze hides. */
+  readonly cull = new Culler();
   /** Above 1, the haze draws back (wide shots). */
   vista = 1;
 
@@ -398,6 +402,7 @@ export class Visuals {
     this.grass.update(t, x / S, z / S, (Math.min(fog.far, 78) * this.view) / S);
     this.forest.update(t, k, x, z, (fog.far + 12) * Math.min(1, this.view));
     this.wild.update(x, z);
+    if (this.vista > 1) this.cull.showAll(); else this.cull.update(x, z, fog.far * 1.02);
     this.scenery.update(t, k, this.forest.westK, this.air.dead, this.air.sunColor);
     this.landmarks.update(t);
     this.ambience.update(t, k, this.camera);
@@ -424,5 +429,10 @@ export class Visuals {
 
   cameraLimit(fx: number, fz: number, dx: number, dz: number, dist: number) { return this.forest.cameraLimit(fx, fz, dx, dz, dist); }
 
-  render() { this.composer.render(); }
+  /** The shadow map is redrawn every frame on High, every other frame below it. */
+  private everyFrame = false; private odd = false;
+  render() {
+    this.odd = !this.odd; this.renderer.shadowMap.autoUpdate = false; this.renderer.shadowMap.needsUpdate = this.everyFrame || this.odd;
+    this.composer.render();
+  }
 }

@@ -9,6 +9,8 @@ import { BROOK } from './villageland';
 export interface Build {
   land: THREE.Group; rnd: () => number; clock: { value: number };
   stone: Kit; wood: Kit; plaster: Kit; paint: Kit;
+  /** The ground, and instanced props that hug it: they take the baked light. */
+  flats: THREE.Mesh[]; low: THREE.InstancedMesh[];
   fire: THREE.BufferGeometry[]; halos: [number, number, number, number][];
 }
 
@@ -123,7 +125,7 @@ export function plaza(b: Build) {
   const slab = stoneGeometry(new THREE.CylinderGeometry(0.88, 1, 0.5, 8, 1), 0.08, 2, 0.5).toNonIndexed(); slab.computeVertexNormals(); { const k = slab.attributes.color as THREE.BufferAttribute; for (let i = 0; i < k.count; i++) k.setXYZ(i, 0.42, 0.39, 0.34); } // clean, trodden tops
   const cob = new THREE.InstancedMesh(slab, surface('rock'), at.length), m = new THREE.Matrix4(), q4 = new THREE.Quaternion(), e = new THREE.Euler(), c = new THREE.Color();
   at.forEach(([x, z, s], i) => { cob.setMatrixAt(i, m.compose(V.set(x, -0.02, z), q4.setFromEuler(e.set((r() - 0.5) * 0.08, r() * 6, (r() - 0.5) * 0.08)), S.set(s, 0.16, s * (0.8 + r() * 0.3)))); cob.setColorAt(i, c.setHSL(0.09, 0.14, 0.62 + r() * 0.3)); });
-  cob.receiveShadow = true; b.land.add(cob);
+  cob.receiveShadow = true; b.land.add(cob); b.low.push(cob);
 
   // The well: dressed stone, shingled roof, bucket on its rope, light in the water.
   for (let k = 0; k < 3; k++) for (let i = 0; i < 13; i++) { const a = ((i + k * 0.5) / 13) * Math.PI * 2; stone.add(stoneGeometry(new THREE.BoxGeometry(0.6, 0.3, 0.32, 3, 2, 2), 0.035, 2.8, 0.36), 0xffffff, WELL.x + Math.cos(a) * 1.2, 0.17 + k * 0.29, WELL.z + Math.sin(a) * 1.2, 0, Math.PI / 2 - a); }
@@ -142,6 +144,13 @@ export function plaza(b: Build) {
     for (const z of [-2.3, 0, 2.3]) { wood.box(OAK, 0.2, 1.15, 0.2, s * 2.3, 0.5, BROOK + z); paint.add(new THREE.ConeGeometry(0.17, 0.16, 4), 0x3a2a1c, s * 2.3, 1.14, BROOK + z, 0, Math.PI / 4); }
     for (const y of [0.5, 0.88]) wood.pole(PALE, [s * 2.3, y, BROOK - 2.3], [s * 2.3, y, BROOK + 2.3], 0.055, 0.055, 6);
   }
+  // Split-rail fences keep the road, with hedges behind them; the last stretch closes behind the portal.
+  for (const s of [-1, 1]) for (let z = 14.2; z < 26.4; z += 1.5) {
+    if (Math.abs(z - BROOK) < 2.7 || Math.abs(z + 1.5 - BROOK) < 2.4) continue;
+    wood.box(OAK, 0.16, 1.1, 0.16, s * 2.62, 0.5, z, 0, 0, (r() - 0.5) * 0.08);
+    for (const y of [0.42, 0.84]) wood.pole(PALE, [s * 2.62, y, z], [s * 2.62, y + (r() - 0.5) * 0.06, z + 1.5], 0.06, 0.05, 5);
+  }
+  for (let x = -2.6; x < 2.6; x += 1.3) { wood.box(OAK, 0.16, 1.1, 0.16, x, 0.5, 26.4); for (const y of [0.42, 0.84]) wood.pole(PALE, [x, y, 26.4], [x + 1.3, y, 26.4], 0.06, 0.05, 5); }
   // Lamp posts down the road and round the square, joined by strings of small lights and pennants.
   const posts: [number, number][] = [[-2.9, 20.6], [2.9, 20.6], [-3.1, 9.6], [3.1, 9.6], [-5.4, 3.4], [4.6, -5.6], [-5, -5.4]];
   for (const [x, z] of posts) {

@@ -57,8 +57,17 @@ export function buildOldCity(site: Site): CityPlan {
     if (rnd() < 0.2) site.halo(px - s * 1, 4.1, z, 2.4, 0.5, 0.36, 0.18);
   }
   { const B = at(0, 0); fountain(B, rnd, 0, 0); for (let i = 0; i < 8; i++) { const a = (i / 8) * 6.283 + 0.39; B.at(Math.cos(a) * 8.6, Math.sin(a) * 8.6, -a); B.box(0.5, 0.45, 1.9, 0, 0.22, 0, 0x8f8a80, 0.7); } }
+  // Every street ends under a fallen front: slabs, spoil and rebar heaped from wall to wall. Gaps between towers are bricked up.
+  for (const c of STREETS) for (const [x, z, along] of [[c, -55.4, 1], [c, 56.2, 1], [-55.4, c, 0], [55.4, c, 0]]) {
+    if (c === 0 && z > 50) continue; // the portal's own end
+    const B = at(x, z), W = half(c) * 2 + 4.6; B.at(x, z, along ? 0 : Math.PI / 2); site.solids.push(along ? { x, z, w: W, d: 4.4 } : { x, z, w: 4.4, d: W });
+    for (let q = 0; q < 16; q++) { const k = 1 + rnd() * 1.7, t = (q / 15 - 0.5) * W; B.box(k * 2, k * 0.5, k * 1.5, t, 0.5 + (1 - Math.abs(t) / W) * rnd() * 3.4, (rnd() - 0.5) * 3, [0x7a746c, 0x8a8278, 0x6e6860][q % 3], 0.8, (rnd() - 0.5) * 1.1, rnd() * 3, (rnd() - 0.5) * 1.1); }
+    B.box(W * 0.8, 0.5, 4.2, 0, 2.6, 0.6, 0x8a867e, 0.8, 0.55, 0.1, 0.12); B.box(W * 0.55, 0.45, 3.4, W * 0.16, 1.5, -1, 0x77736b, 0.8, -0.5, -0.2, -0.16);
+    for (let q = 0; q < 9; q++) B.box(0.06, 1.4 + rnd(), 0.06, (rnd() - 0.5) * W, 3 + rnd(), (rnd() - 0.5) * 2, 0x6a3b1e, 0, (rnd() - 0.5), 0, (rnd() - 0.5));
+  }
+  for (const s of [-1, 1]) for (const [x, z, w, d] of [[s * 57.6, 0, 1, 118], [0, s * 58.4, 118, 1]]) for (let q = -5; q <= 5; q++) { const u = w > d ? q * 10.6 : x, v = w > d ? z : q * 10.6, B = at(u, v); B.at(u, v); B.box(w > d ? 10.7 : 0.6, 5.4 + ((q * 7 + 70) % 5) * 0.7, w > d ? 0.6 : 10.7, 0, 2.6, 0, 0x756f67, 0.7); }
   const mat = surface('plaster');
-  for (const l of cells.values()) { const m = new THREE.Mesh(mergeGeometries(l)!, mat); l.forEach((g) => g.dispose()); m.castShadow = m.receiveShadow = true; site.land.add(m); }
+  for (const l of cells.values()) { const m = new THREE.Mesh(mergeGeometries(l)!, mat); l.forEach((g) => g.dispose()); m.castShadow = m.receiveShadow = true; site.land.add(m); site.statics.push(m); }
 
   // Cracked asphalt down every street.
   const tex = asphaltTexture(); tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
@@ -68,14 +77,14 @@ export function buildOldCity(site: Site): CityPlan {
     for (let k = 0; k < uv.count; k++) uv.setX(k, uv.getX(k) * (R * 2) / 8 + i * 0.37);
     strips.push(g.translate(along ? 0 : c, along ? 0.035 : 0.045, along ? c : 0));
   } });
-  const road = new THREE.Mesh(mergeGeometries(strips)!, new THREE.MeshLambertMaterial({ color: new THREE.Color(1.7, 1.6, 1.5), map: tex, alphaTest: 0.5, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })); road.receiveShadow = true; site.land.add(road);
+  const road = new THREE.Mesh(mergeGeometries(strips)!, new THREE.MeshLambertMaterial({ color: new THREE.Color(1.7, 1.6, 1.5), map: tex, alphaTest: 0.5, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })); road.receiveShadow = true; site.land.add(road); site.flats.push(road);
   const street = (x: number, z: number) => Math.min(...STREETS.map((c) => Math.min(Math.abs(x - c), Math.abs(z - c)) - half(c)));
   const dirt = new THREE.Color(0x6a5e4a), moss = new THREE.Color(0x55662f), ash = new THREE.Color(0x5b525a);
   site.ground(86, 110, (x, z, c) => { c.copy(dirt).lerp(moss, noise2(x * 0.22, z * 0.22)).lerp(ash, noise2(x * 0.07 + 9, z * 0.07) * 0.6); });
   // Grass through the pavement, thin on the streets.
   const tufts: { x: number; z: number; s: number; ry: number; c: THREE.Color }[] = [];
   for (let i = 0; tufts.length < 4200 && i < 20000; i++) { const x = (rnd() - 0.5) * 104, z = (rnd() - 0.5) * 104, d = street(x, z); if (d < -0.8 && rnd() < 0.9 && Math.hypot(x, z) > 7) continue; tufts.push({ x, z, s: 0.8 + rnd() * 1.1, ry: rnd() * 6, c: new THREE.Color().setHSL(0.14 + rnd() * 0.1, 0.35, 0.5 + rnd() * 0.25) }); }
-  site.scatter(tuftGeometry(), bladeMaterial(), tufts);
+  site.scatter(tuftGeometry(), bladeMaterial(), tufts, false, true);
   site.trees([...trees, ...[[7.5, 12], [-9, 11.5], [10.5, -9], [-11, -8]].map(([x, z]) => ({ x, z }))], (r) => new THREE.Color().setHSL(0.13 + r() * 0.1, 0.4, 0.5 + r() * 0.15), 0.9);
   for (const l of LORE) loreStone(site, l, 0x8a867c);
 

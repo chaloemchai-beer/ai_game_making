@@ -6,6 +6,7 @@ import { Sparkles } from '../../game/effects';
 import type { MapMarker } from '../hud';
 import { stoneGeometry, surface, WIND } from '../forest';
 import { haloTexture, Kit } from '../kit';
+import { bakeLit, chart, lightmapOf, unwrap, unwrapFlat } from '../lightmap';
 import { PORTAL, Portal } from './portal';
 import { cottage, plaza, type Build } from './villagehouses';
 import { blossomTree, flora, forest, ground, petals, sky } from './villageland';
@@ -81,6 +82,10 @@ const NOTES: { name: string; at: { x: number; z: number }; kind: 'book' | 'post'
   ] },
 ];
 
+const LIGHT = { sky: 0xdfeaff, below: 0x8a7a4c, hemi: 1.55, sun: 0xffdb9e, power: 3.4, from: [-34, 33, 22] as [number, number, number] };
+/** Half the ground the baked light covers (plan units). */
+const LIT = 30;
+
 export class VillageZone implements Zone {
   readonly id = 'village';
   readonly title = 'Mossbrook';
@@ -106,9 +111,9 @@ export class VillageZone implements Zone {
     // Late gold light, and a haze the colour of it.
     s.fog = new THREE.Fog(0xf3d9ac, 30, 150);
     this.land.scale.setScalar(K); s.add(this.land);
-    s.add(new THREE.HemisphereLight(0xdfeaff, 0x8a7a4c, 1.55));
-    const sun = new THREE.DirectionalLight(0xffdb9e, 3.4);
-    sun.position.set(-34, 33, 22);
+    s.add(new THREE.HemisphereLight(LIGHT.sky, LIGHT.below, LIGHT.hemi));
+    const sun = new THREE.DirectionalLight(LIGHT.sun, LIGHT.power);
+    sun.position.set(...LIGHT.from);
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
     const sc = sun.shadow.camera;
@@ -117,7 +122,7 @@ export class VillageZone implements Zone {
     s.add(sun, sun.target);
 
     const b: Build = {
-      land: this.land, rnd: makeRnd(11), clock: this.clock, fire: [], halos: [],
+      land: this.land, rnd: makeRnd(11), clock: this.clock, fire: [], halos: [], flats: [], low: [],
       stone: new Kit(surface('rock'), 0.1), wood: new Kit(surface('bark'), 0.14), plaster: new Kit(surface('plaster'), 0.03),
       paint: new Kit(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), 0.05),
     };
@@ -129,7 +134,7 @@ export class VillageZone implements Zone {
     const leaf = forest(b);
     flora(b, leaf, SOLIDS);
     this.buildNotes(b);
-    for (const k of [b.stone, b.wood, b.plaster, b.paint]) k.build(this.land);
+    const still = [b.stone, b.wood, b.plaster, b.paint].map((k) => k.build(this.land)!);
     this.land.add(new THREE.Mesh(mergeGeometries(b.fire)!, new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffc267).multiplyScalar(1.7) })));
     this.buildHalos(b.halos);
     this.petals = petals(b);
@@ -137,8 +142,28 @@ export class VillageZone implements Zone {
     this.portal = new Portal(s, GATE.x * K, 0.02, GATE.z * K, Math.PI, false, 'village', 'The Verdant Reach');
     this.merchant = new Merchant(s, STALL.x * K, STALL.z * K, STALL_FACE, owned);
     this.enemies = new Enemies(s); // nothing hunts here
+    this.kept = { still, flats: b.flats, halos: b.halos };
+    const tex = lightmapOf('village');
+    if (tex) {
+      unwrap(still.map((m) => m.geometry), this.boxes(), LIT);
+      this.land.traverse((o) => { o.castShadow = false; });
+      this.merchant.still();
+      for (const m of still) { bakeLit(m.material as THREE.Material, tex); m.receiveShadow = false; }
+      for (const m of b.flats) { unwrapFlat(m.geometry, LIT); bakeLit(m.material as THREE.Material, tex); }
+      for (const m of b.low) { bakeLit(m.material as THREE.Material, tex, { E: LIT, scale: K }); m.receiveShadow = false; }
+    }
     this.sparkles = new Sparkles(s, 0xb6ff6a, 200);
     this.puffs = new Sparkles(s, 0xa89a7c, 120, 0.4);
+  }
+
+  private kept: { still: THREE.Mesh[]; flats: THREE.Mesh[]; halos: [number, number, number, number][] };
+  private boxes() { return [...HOUSES.map((h) => chart(h.x, h.z, 4.2, 3.9, Math.atan2(-h.x, -h.z))), chart(WELL.x, WELL.z, 2.9, 2.9)]; }
+  /** What the light baker needs (development only). */
+  bakeJob() {
+    const charts = this.boxes(), { still, flats, halos } = this.kept;
+    unwrap(still.map((m) => m.geometry), charts, LIT);
+    return { scene: this.scene, land: this.land, charts, E: LIT, ground: flats.map((m) => m.geometry), sun: { dir: new THREE.Vector3(...LIGHT.from), color: new THREE.Color(LIGHT.sun), power: LIGHT.power }, sky: new THREE.Color(LIGHT.sky), below: new THREE.Color(LIGHT.below), hemi: LIGHT.hemi,
+      lamps: halos.map(([x, y, z, s]) => (s < 0 ? [x, y, z, -s, 0.12, 0.55, 0.5] : [x, y, z, s, 0.62, 0.34, 0.11])), hide: [this.merchant.obj, this.petals, ...flats] as THREE.Object3D[] };
   }
 
   walkable(x: number, z: number) { return openDist(x / K, z / K) < 0; }

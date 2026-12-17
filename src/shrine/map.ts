@@ -206,7 +206,7 @@ function campLevel(x: number, z: number) {
 export function groundHeight(x: number, z: number) {
   const raw = shapeDist(x, z);
   if (raw <= 0) return 0;
-  const far = sstep(10, 42, raw), edge = sstep(OPEN - 8, OPEN + 14, Math.max(Math.abs(x), Math.abs(z)));
+  const far = sstep(10, 42, raw), edge = sstep(OPEN - 2.5, OPEN + 7, Math.max(Math.abs(x), Math.abs(z))); // a wall of cliffs closes the country
   const d = Math.max(0, raw - SHOULDER - 0.1), north = sstep(-46, -84, z); // the shoulder is level, hills start past it
   const dx = Math.abs(x - RAVINE.cx);
   const plateau = sstep(FALL.z + 0.5, FALL.z - 1.5, z) * sstep(7.5, 3.5, dx) * FALL.top;
@@ -217,7 +217,8 @@ export function groundHeight(x: number, z: number) {
   h += (-0.6 + (fbm(x * 0.2, z * 0.2) - 0.5) * 0.6 - h) * vista;
   // The rides toward the four cities lie low, and the rim opens at their ends.
   const ru = (Math.abs(x) + Math.abs(z)) * Math.SQRT1_2, rv2 = Math.abs(Math.abs(x) - Math.abs(z)) * Math.SQRT1_2, rw = 3.4 + (ru - 22) * 0.3;
-  h *= 1 - 0.88 * sstep(20, 34, ru) * sstep(rw + 14, rw, rv2);
+  const ride = sstep(20, 34, ru) * sstep(rw + 14, rw, rv2);
+  h = h * (1 - 0.88 * ride) - 34 * ride * sstep(OPEN + 0.5, OPEN + 5, Math.max(Math.abs(x), Math.abs(z))); // and past the rides' ends it falls away
   for (const [cx, cz] of CAMPS) { const c = Math.hypot(x - cx, z - cz); if (c < 16) h += (campLevel(cx, cz) - h) * sstep(16, 9, c); } // camps sit on levelled ground
   const rv = sstep(RAVINE.half + 0.2, RAVINE.half - 1.2, dx);
   const bed = -4.5 + (FALL.top - 1.2 + 4.5) * sstep(FALL.z + 0.3, FALL.z - 0.6, z);

@@ -37,9 +37,9 @@ const FALL_A0 = Math.PI / 2 + 0.2, FALL_A1 = Math.PI * 2.5 - 0.2, TOP = 19;
 let seed = 41;
 const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 
-/** Collects coloured primitives into one mesh. */
+/** Collects coloured primitives into one mesh per block of the map. */
 class Kit {
-  private parts: THREE.BufferGeometry[] = [];
+  private cells = new Map<string, THREE.BufferGeometry[]>();
   add(g: THREE.BufferGeometry, m: THREE.Matrix4, color: number, stain = true) {
     if (g.index) g = g.toNonIndexed();
     g.deleteAttribute('uv'); g.applyMatrix4(m);
@@ -51,15 +51,17 @@ class Kit {
       col.set([C.r, C.g, C.b], i * 3);
     }
     g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-    this.parts.push(g);
+    const at = `${Math.floor(m.elements[12] / 26)}:${Math.floor(m.elements[14] / 26)}`, l = this.cells.get(at);
+    if (l) l.push(g); else this.cells.set(at, [g]);
   }
   build(mat: THREE.Material, scene: THREE.Scene, shadow = true) {
-    const g = mergeGeometries(this.parts, false)!;
-    this.parts.forEach((p) => p.dispose());
-    const m = new THREE.Mesh(g, mat);
-    m.castShadow = shadow; m.receiveShadow = true;
-    scene.add(m);
-    return m;
+    return [...this.cells.values()].map((parts) => {
+      const m = new THREE.Mesh(mergeGeometries(parts, false)!, mat);
+      parts.forEach((p) => p.dispose());
+      m.castShadow = shadow; m.receiveShadow = true;
+      scene.add(m);
+      return m;
+    });
   }
 }
 const TIDE = new THREE.Color(0x2f6a5c);
@@ -69,6 +71,8 @@ export interface Bell { x: number; z: number; rung: boolean; swing: number; obj:
 
 export class Mirrormere {
   readonly bells: Bell[] = [];
+  /** For the baked light: meshes that stand still, the paving, and the towers' places and radii. */
+  readonly statics: THREE.Mesh[] = []; pave!: THREE.Mesh; readonly towers: [number, number, number][] = [];
   /** 0 = asleep; climbs to 1 once all three bells have rung. */
   woken = 0;
   private time = { value: 0 }; private clear = { value: 0 };
@@ -184,7 +188,7 @@ export class Mirrormere {
     });
     const pave = new THREE.Mesh(mergeGeometries(parts.map((p) => { const g = p.toNonIndexed(); g.deleteAttribute('uv'); return g; }), false)!, mat);
     pave.receiveShadow = true;
-    sc.add(pave);
+    sc.add(pave); this.pave = pave;
     // Posts: knee-high, so nothing to bump into.
     const post: THREE.Matrix4[] = [], lamp: THREE.Matrix4[] = [];
     const place = (x: number, z: number, nx: number, nz: number, n: number) => {
@@ -200,7 +204,7 @@ export class Mirrormere {
     }
     const inst = (g: THREE.BufferGeometry, m: THREE.Material, list: THREE.Matrix4[], shadow: boolean) => { const im = new THREE.InstancedMesh(g, m, list.length); list.forEach((q, i) => im.setMatrixAt(i, q)); im.castShadow = shadow; im.computeBoundingSphere(); sc.add(im); };
     inst(new THREE.CylinderGeometry(0.09, 0.14, 0.5, 6), new THREE.MeshLambertMaterial({ color: 0xb4ad98 }), post, true);
-    inst(new THREE.SphereGeometry(0.13, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffd98a }), lamp, false);
+    inst(new THREE.SphereGeometry(0.13, 6, 4), new THREE.MeshBasicMaterial({ color: 0xffd98a }), lamp, false);
     const pads: THREE.Matrix4[] = [];
     for (let i = 0; i < 1200 && pads.length < 220; i++) { const a = rnd() * 6.28, d = Math.sqrt(rnd()) * 44, x = LAKE.x + Math.cos(a) * d, z = LAKE.z + Math.sin(a) * d; if (shapeDist(x, z) > 0.7 && noise2(x * 0.3, z * 0.3) > 0.45) pads.push(T(x, -0.36, z, 0.35 + rnd() * 0.5, 1, undefined, 0, rnd() * 6)); }
     pads.forEach((p) => { p.elements[10] = p.elements[0]; });
@@ -221,14 +225,14 @@ export class Mirrormere {
         const a = (i / n) * Math.PI * 2 + j * 0.6, y = 2.6 + 1.3 + j * 2.4;
         if (y > H - 0.7) continue;
         const m = base.clone().multiply(T(Math.sin(a) * r * 0.95, y, Math.cos(a) * r * 0.95, 1, 1, 1, 0, a));
-        (rnd() < 0.55 ? glass : k).add(new THREE.CapsuleGeometry(0.24, 0.6, 3, 8).scale(1, 1, 0.35), m, rnd() < 0.55 ? 0xffd590 : 0x27424c, false);
+        (rnd() < 0.55 ? glass : k).add(new THREE.CapsuleGeometry(0.24, 0.6, 1, 6).scale(1, 1, 0.35), m, rnd() < 0.55 ? 0xffd590 : 0x27424c, false);
       }
     };
     const set: [number, number, number][] = [];
     for (let i = 0; i < 3000 && set.length < 74; i++) {
       const a = rnd() * 6.28, d = 9 + Math.sqrt(rnd()) * 35, x = Math.cos(a) * d, z = Math.sin(a) * d, big = rnd() < 0.3, r = big ? 1.9 + rnd() * 0.9 : 1.1 + rnd() * 0.7;
       if (shapeDist(x, z) < r + 0.7 || d > LAKE.r - r - 2.5 || (Math.abs(x) < 7 && z > 30) || set.some(([u, v, w]) => Math.hypot(u - x, v - z) < w + r + 0.9)) continue;
-      set.push([x, z, r]);
+      set.push([x, z, r]); this.towers.push([x, z, r]);
       tower(x, z, r, (big ? 8 + rnd() * 9 : 3 + rnd() * 5) * (0.8 + d / 70), rnd() < 0.6 ? ROOF : ROOF2, rnd() < 0.25 ? 0.07 + rnd() * 0.12 : 0, rnd() * 6);
     }
 
@@ -254,7 +258,7 @@ export class Mirrormere {
       k.add(new THREE.BoxGeometry(len + 0.2, 0.7, 1.7), T(mx, 10, mz, 1, 1, 1, 0, ya), TRIM, false);
     }
     const mat = surface('plaster');
-    k.build(mat, sc);
+    this.statics.push(...k.build(mat, sc));
     glass.build(new THREE.MeshBasicMaterial({ vertexColors: true }), sc, false);
 
     // Little skiffs, moored and bobbing.

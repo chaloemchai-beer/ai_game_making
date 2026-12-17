@@ -27,7 +27,7 @@ export function buildIceCity(site: Site): CityPlan {
       c += vec3(1.0) * step(0.985, dNoise(p * 60.0)) * smoothstep(0.35, 0.8, h) * 0.5; }
     float a = cl(p * 0.7 + uT * 0.004); c = mix(c, vec3(0.80, 0.87, 0.97), smoothstep(0.55, 0.8, a) * smoothstep(0.0, 0.16, d.y) * 0.5);`);
   const snow = new THREE.Color(0xdfeaf6), drift = new THREE.Color(0xb4cbe6), slab = new THREE.Color(0x7688a0), ice = new THREE.Color(0x6aa6cf);
-  site.ground(98, 140, (x, z, c) => {
+  site.ground(98, 104, (x, z, c) => {
     const d = Math.hypot(x, z), way = Math.min(avenue(x, z) - 2.2, Math.abs(d - ROAD) - 2.2, d - 15);
     c.copy(snow).lerp(drift, noise2(x * 0.16, z * 0.16) * 0.8); if (d < R) c.lerp(slab, Math.min(1, Math.max(0, 0.6 - way + (noise2(x, z) - 0.6) * 1.6)) * 0.75);
     c.lerp(ice, Math.min(1, Math.max(0, 3.4 - Math.abs(d - CANAL))));
@@ -105,6 +105,9 @@ export function buildIceCity(site: Site): CityPlan {
     if (i % 3 === 0 && i) { const q = a + 0.105, tx = Math.cos(q) * (R + 1.5), tz = Math.sin(q) * (R + 1.5), h = 11 + r() * 5; site.kit('stone', tx, tz).add(ashlar(new THREE.CylinderGeometry(2.1, 2.5, h, 14, 8), 0.08, 1.2, 0.52), 0xc0cede, 0, h / 2, 0); site.kit('wood', tx, tz).add(new THREE.ConeGeometry(2.9, 5.6, 14), BLUE, 0, h + 2.7, 0); site.kit('paint', tx, tz).add(new THREE.ConeGeometry(2.1, 3.9, 14), SNOW, 0, h + 3.75, 0).add(new THREE.TorusGeometry(2.6, 0.28, 6, 20).rotateX(Math.PI / 2), SNOW, 0, h + 0.1, 0); for (let w = 0; w < 5; w++) site.kit('glow', tx, tz).add(new THREE.CapsuleGeometry(0.26, 0.6, 3, 8), WARM, Math.cos(w * 1.256) * 2.15, h * 0.72, Math.sin(w * 1.256) * 2.15); }
   }
   for (const s of [-1, 1]) { const x = s * 4.2, z = R + 0.4; site.kit('stone', x, z).add(ashlar(new THREE.CylinderGeometry(1.5, 1.9, 10, 12, 8), 0.08, 1.2, 0.52), 0xc0cede, 0, 5, 0); site.kit('wood', x, z).add(new THREE.ConeGeometry(2.1, 4.4, 12), BLUE, 0, 12.1, 0); site.kit('paint', x, z).add(new THREE.ConeGeometry(1.5, 3.1, 12), SNOW, 0, 12.9, 0); solids.push({ x, z, r: 1.8 }); }
+
+  // The south gate, shut for the winter: oak leaves, iron bands, snow blown up against them.
+  { const z = R + 0.6, w = site.kit('wood', 0, z), p = site.kit('paint', 0, z); for (let i = -5; i <= 5; i++) w.box(i % 2 ? TIMBER : 0x6a5650, 0.62, 6.6, 0.4, i * 0.62, 3.3, 0); for (const y of [1.2, 3.4, 5.6]) w.box(0x39424e, 7, 0.34, 0.6, 0, y, 0); site.kit('stone', 0, z).box(0xc0cede, 8, 1.5, 1.6, 0, 7.4, 0); p.box(SNOW, 8.2, 0.4, 1.9, 0, 8.3, 0).add(new THREE.SphereGeometry(1, 12, 6, 0, 6.2832, 0, 1.5708), SNOW, -1.6, -0.1, -0.5, 0, 0, 0, 2.2, 1.1, 1.2).add(new THREE.SphereGeometry(1, 12, 6, 0, 6.2832, 0, 1.5708), SNOW, 1.9, -0.1, -0.5, 0, 0, 0, 1.9, 0.8, 1.1); }
 
   // Lamp posts along the avenues, snowed-in pines between the houses, ice breaking through at the corners.
   for (const a of AV) for (const d of [16.6, 26, 34, 42.4, 50]) for (const s of [-1, 1]) {
