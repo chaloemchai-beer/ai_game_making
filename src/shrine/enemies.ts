@@ -147,7 +147,8 @@ export class Enemies {
   private hit: (x: number, z: number, e?: Enemy) => void = () => {};
   /** Dust and shake for heavy landings. */
   onThud: (x: number, z: number, big: boolean) => void = () => {};
-  constructor(private scene: THREE.Scene) {
+  /** `skin`: body tint and glow for the Blight's creatures in this place. */
+  constructor(private scene: THREE.Scene, private skin?: [number, number]) {
     this.haz = new Hazards(scene);
     // Slimes spawned before the model arrived switch over once it loads.
     onSlime(() => { for (const e of this.list) if (e.kind !== 'wisp') this.dress(e); });
@@ -158,7 +159,8 @@ export class Enemies {
   private wing(e: Enemy) {
     if (e.fly) return;
     e.obj.clear(); e.mat.dispose();
-    e.mat = spitterMaterial(EMISSIVE.wisp);
+    e.mat = spitterMaterial(this.skin?.[1] ?? EMISSIVE.wisp);
+    if (this.skin) e.mat.color.setHex(this.skin[0]);
     e.fly = new Spitter(e.mat);
     e.obj.add(e.fly.model);
   }
@@ -171,7 +173,7 @@ export class Enemies {
     e.obj.rotation.order = 'YXZ'; // lean in the facing frame
     e.obj.clear();
     e.mat.dispose();
-    e.mat = slimeMaterial(a, EMISSIVE[e.kind], e.kind === 'core' ? 0x8a6a9a : 0xffffff);
+    e.mat = slimeMaterial(a, this.skin?.[1] ?? EMISSIVE[e.kind], e.kind === 'core' ? 0x8a6a9a : this.skin?.[0] ?? 0xffffff);
     const core = e.kind === 'core';
     e.rig = slimeBody(e.mat, core ? 2.7 : 0.92 + Math.random() * 0.18);
     if (!e.rig) return;
@@ -484,7 +486,7 @@ export class Enemies {
       // Wind-up glow: the body heats from its own violet to a hot crimson.
       const wind = e.kind === 'core' ? CORE[e.move as 'ring']?.hit ?? 1 : MOVES[e.move as 'lunge']?.wind ?? 1;
       const warn = e.phase === 'wind' ? (e.kind === 'wisp' ? 1 - Math.max(0, e.pt) / WISP_WIND : Math.min(1, e.mt / wind)) : e.phase === 'strike' ? 1 : 0;
-      if (e.flash > 0) e.mat.emissive.setHex(0xffffff); else e.mat.emissive.setHex(EMISSIVE[e.kind]).lerp(HOT, warn * (e.fly ? 0.45 : 0.8));
+      if (e.flash > 0) e.mat.emissive.setHex(0xffffff); else e.mat.emissive.setHex(this.skin?.[1] ?? EMISSIVE[e.kind]).lerp(HOT, warn * (e.fly ? 0.45 : 0.8));
       e.mat.emissiveIntensity = (e.obj.userData.dressed || e.fly ? 0.85 : 0.7) + warn * (e.fly ? 0.35 : 1.1);
 
       // Slimes hurt only during the strike itself; brushing past one is harmless. The Core's body always burns.

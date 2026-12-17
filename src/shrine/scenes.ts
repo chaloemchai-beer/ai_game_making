@@ -41,15 +41,15 @@ export function arrivalScene(start: At, done: () => void): CineScene {
   };
 }
 
-/** The Heart of the Mere wakes. */
-export function mereScene(c: At, on: { stir(): void; wake(): void }, done: () => void): CineScene {
+/** The heart of a city wakes: up at it from below, then back over the roofs as its light climbs. (y: its height.) */
+export function heartScene(c: At, y: number, line: string, on: { stir(): void; wake(): void }, done: () => void): CineScene {
   return {
     shots: [
-      { dur: 2.1, from: [c.x - 9.5, 1.5, c.z - 7], to: [c.x - 7.6, 1.2, c.z - 5.4], look: [c.x, 6, c.z], lookTo: [c.x, 11, c.z], fov: [62, 70] },
-      { dur: 3.6, from: [c.x - 12, 15, c.z - 15], to: [c.x - 19, 31, c.z - 25], look: [c.x, 8, c.z], lookTo: [c.x, 5, c.z], fov: [54, 58] },
+      { dur: 2.1, from: [c.x - 2.6, 1.5, c.z + 12.5], to: [c.x - 2, 1.2, c.z + 10], look: [c.x, y, c.z], lookTo: [c.x, y + 5, c.z], fov: [62, 70] },
+      { dur: 3.8, from: [c.x - 3, 12, c.z + 23], to: [c.x - 6, 27, c.z + 42], look: [c.x, y + 3, c.z], lookTo: [c.x, y, c.z], fov: [54, 60] },
     ],
     cues: [[0.2, on.stir], [2.15, on.wake]],
-    lines: [[2.6, 'The water remembers.']], done,
+    lines: [[2.6, line]], done,
   };
 }
 

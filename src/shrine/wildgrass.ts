@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { NOISE_GLSL, useNoise } from './forest';
-import { groundHeight, inRuins, lakeDist, noise2, OPEN, RAVINE, shapeDist, S } from './map';
+import { groundHeight, noise2, OPEN, RAVINE, shapeDist, S } from './map';
 
 /**
  * Meadow grass for the open country. One patch of clumps rides along with the camera and wraps on the GPU; a baked
@@ -18,7 +18,7 @@ export class WildGrass {
       const x = -HALF + ((i + 0.5) / TEX) * HALF * 2, z = -HALF + ((j + 0.5) / TEX) * HALF * 2, d = shapeDist(x, z), o = (j * TEX + i) * 4;
       const dry = noise2(x * 0.05 + 4, z * 0.05), snow = Math.min(1, Math.max(0, (-z - 50 + (noise2(x * 0.1, z * 0.1) - 0.5) * 10) / 12));
       let cover = Math.min(1, Math.max(0, (d - 0.1) / 0.8)) * Math.min(1, 0.35 + noise2(x * 0.16, z * 0.16) * 1.2);
-      if (Math.abs(x - RAVINE.cx) < RAVINE.half + 1.4 || lakeDist(x, z) < 9 || inRuins(x, z, 0.6) || (x > -50 && x < -8 && z > 12 && z < 60 && d < 5)) cover = 0;
+      if (Math.abs(x - RAVINE.cx) < RAVINE.half + 1.4) cover = 0;
       data[o] = half(groundHeight(x, z) * S); data[o + 1] = half(cover * (1 - snow * 0.85)); data[o + 2] = half(dry); data[o + 3] = one;
     }
     const tex = new THREE.DataTexture(data, TEX, TEX, THREE.RGBAFormat, THREE.HalfFloatType);

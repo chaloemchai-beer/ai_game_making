@@ -1,6 +1,8 @@
-import { noise2, inRavine, inLake, lakeDist, LAKE, groundHeight, pathAmount, shapeDist, trailDist, OPEN, CAMPS, OLD_TOWN, LANDMARK_CLEAR, DEAD_GROVE, S } from './map';
+import { noise2, inRavine, groundHeight, pathAmount, shapeDist, trailDist, OPEN, CAMPS, LANDMARK_CLEAR, DEAD_GROVE, S } from './map';
 import type { MapMarker } from './hud';
 import { tr } from './i18n';
+import { CITIES, CITY_LIST } from './cities';
+import { DOORS, type Place } from './zones/portal';
 import { REGIONS, type Region, type RegionId, type Seedstone, type Viewpoint } from './world';
 
 /** Full-screen world map (M): a painted relief of Verdant Reach you can drag and zoom, round badge icons,
@@ -21,13 +23,14 @@ export interface MapView {
   goal: { text: string; at: { x: number; z: number }[] };
   /** Why travel is not possible right now, or null. */
   blocked: string | null;
-  /** Steps straight into Mossbrook; null until Wren has been there. */
-  village: (() => void) | null;
+  /** Steps straight into the village or a city; null until Wren has been there. */
+  enter: (to: Place) => (() => void) | null;
+  saved: (to: Place) => boolean;
   travel: (s: Seedstone) => void;
 }
 
-type Icon = 'stone' | 'stoneOn' | 'beacon' | 'beaconOn' | 'cave' | 'village' | 'view' | 'relic' | 'nest' | 'memory' | 'boss' | 'bell' | 'camp';
-interface Pin { x: number; z: number; icon: Icon; title: string; text: string; stone?: Seedstone }
+type Icon = 'stone' | 'stoneOn' | 'beacon' | 'beaconOn' | 'cave' | 'village' | 'city' | 'view' | 'relic' | 'nest' | 'memory' | 'boss' | 'bell' | 'camp';
+interface Pin { x: number; z: number; icon: Icon; title: string; text: string; stone?: Seedstone; to?: Place }
 /** Name, description and the zoom from which the icon shows (small finds stay hidden on the overview). */
 const INFO: Record<Icon, [string, string, number]> = {
   stone: ['Dormant Seedstone', 'Reach it on foot to awaken it.', 0],
@@ -36,6 +39,7 @@ const INFO: Record<Icon, [string, string, number]> = {
   beaconOn: ['Ancient Beacon', 'Awakened. Its light holds the Blight back.', 0],
   cave: ['Rootbound Hollow', 'A cave under the roots. Something glows deep inside.', 0],
   village: ['Mossbrook', 'A portal to a hidden village where nothing hunts. Oren trades here, and the well heals.', 0],
+  city: ['City portal', 'A portal to one of the four cities round the Ancient Tree.', 0],
   view: ['Viewpoint', 'Take in the view to reveal the lands around it.', 0],
   relic: ['Sunstone', 'Sealed behind black thorns until every Blight Nest is gone.', 1.5],
   nest: ['Blight Nest', 'Breeds slimes. Destroy it.', 1.5],
@@ -116,7 +120,8 @@ export class WorldMap {
     for (const m of v.markers) {
       if (!(m.kind in INFO) || m.kind === 'stone' || m.kind === 'stoneOn' || m.kind === 'view' || m.kind === 'boss') continue;
       const icon = m.kind as Icon;
-      this.pins.push({ x: m.x / S, z: m.z / S, icon, title: INFO[icon][0], text: INFO[icon][1] });
+      if (m.to && m.to !== 'village') { const c = CITIES[m.to]; this.pins.push({ x: m.x / S, z: m.z / S, icon, to: m.to, title: c.name, text: v.saved(m.to) ? 'The city is at peace. The portal leads back out' : c.sub }); continue; }
+      this.pins.push({ x: m.x / S, z: m.z / S, icon, to: m.to, title: INFO[icon][0], text: INFO[icon][1] });
     }
     for (const w of v.views) this.pins.push({ x: w.x / S, z: w.z / S, icon: 'view', title: w.name, text: w.used ? 'You have taken in this view.' : INFO.view[1] });
     for (const st of v.stones) {
@@ -139,7 +144,8 @@ export class WorldMap {
   /** Travel to the selected Seedstone, if allowed. */
   go() {
     const v = this.view, st = this.sel?.stone;
-    if (v?.village && !v.blocked && this.sel?.icon === 'village') { v.village(); return; }
+    const to = this.sel?.to, enter = to && v && !v.blocked ? v.enter(to) : null;
+    if (enter) { enter(); return; }
     if (v && st?.awake && !v.blocked) v.travel(st);
   }
 
@@ -180,7 +186,7 @@ export class WorldMap {
     };
     const go = (p: Pin) => () => { this.zoom = Math.max(this.zoom, 2.6); this.cx = p.x; this.cz = p.z; this.fit(); this.select(p); };
     for (const p of this.pins.filter((q) => q.stone)) { const on = v.revealed.has(p.stone!.region); row(p.title, p.stone!.awake ? 'Travel' : on ? 'Visited' : 'Not visited', on, go(p)); }
-    for (const p of this.pins.filter((q) => q.icon === 'cave' || q.icon === 'village')) row(p.title, p.icon === 'village' ? 'Trader' : 'Cave', true, go(p));
+    for (const p of this.pins.filter((q) => q.icon === 'cave' || q.to)) row(p.title, p.icon === 'village' ? 'Trader' : p.icon === 'city' ? (v.saved(p.to!) ? 'Saved' : v.enter(p.to!) ? 'Travel' : 'City') : 'Cave', true, go(p));
     for (const p of this.pins.filter((q) => q.icon === 'view')) row(p.title, 'Viewpoint', v.views.some((w) => w.used && w.name === p.title), go(p));
   }
 
@@ -206,7 +212,7 @@ export class WorldMap {
     const st = p.stone;
     $('wmKind').textContent = p.title === INFO[p.icon][0] ? '' : tr(INFO[p.icon][0]);
     $('wmName').textContent = tr(p.title);
-    const can = !!st?.awake || (p.icon === 'village' && !!v.village);
+    const can = !!st?.awake || (!!p.to && !!v.enter(p.to));
     $('wmText').textContent = tr(can && v.blocked ? v.blocked : p.text);
     $('wmGo').classList.toggle('hidden', !can || !!v.blocked);
   }
@@ -224,10 +230,7 @@ export class WorldMap {
       const up = j ? this.h0[i] : h, relief = Math.max(-0.28, Math.min(0.28, ((h - (i ? left : h)) + (h - up)) * -0.55));
       left = h; this.h0[i] = h;
       let r: number, g: number, b: number;
-      if (inLake(x, z)) {
-        const w = 0.94 + 0.1 * noise2(x * 0.7, z * 0.7), bank = Math.min(1, Math.min(-lakeDist(x, z), shapeDist(x, z)) / 1.4);
-        r = (200 - 110 * bank) * w; g = (232 - 40 * bank) * w; b = (236 - 14 * bank) * w;
-      } else if (inRavine(x, z) && wd > 0) {
+      if (inRavine(x, z) && wd > 0) {
         const bank = Math.min(1, Math.max(0, 2.6 - Math.abs(x - 15.1)) / 0.9), w = 0.94 + 0.1 * noise2(x * 1.2, z * 0.4);
         r = (206 - 108 * bank) * w; g = (226 - 46 * bank) * w; b = (222 - 18 * bank) * w;
       } else if (wd < 0 || shapeDist(x, z) < 0) {
@@ -257,21 +260,13 @@ export class WorldMap {
     for (let z = Z0; z < Z0 + SIZE; z += 2.5)
       for (let x = X0; x < X0 + SIZE; x += 2.5) {
         const tx = x + rnd() * 2, tz = z + rnd() * 2, r = 0.8 + rnd() * 0.5;
-        if (shapeDist(tx, tz) < 2.6 || Math.abs(tx - 15.1) < 4 || lakeDist(tx, tz) < 1.5 || rnd() < 0.25) continue;
-        if (OLD_TOWN.buildings.some(([cx, cz, w, d]) => Math.abs(tx - cx) < w / 2 + 1.5 && Math.abs(tz - cz) < d / 2 + 1.5) || LANDMARK_CLEAR.some(([lx, lz, lr]) => Math.hypot(tx - lx, tz - lz) < lr)) continue;
+        if (shapeDist(tx, tz) < 2.6 || Math.abs(tx - 15.1) < 4 || rnd() < 0.25) continue;
+        if (LANDMARK_CLEAR.some(([lx, lz, lr]) => Math.hypot(tx - lx, tz - lz) < lr)) continue;
         const P = PAINT[REGIONS.find((q) => q.inside(tx, tz))!.id], dead = Math.hypot(tx - DEAD_GROVE.x, tz - DEAD_GROVE.z) < DEAD_GROVE.r;
         const dot = (ox: number, oz: number, rr: number, k: number) => { g.fillStyle = `rgba(${P[3] * k | 0},${P[4] * k | 0},${P[5] * k | 0},.9)`; g.beginPath(); g.arc(tx + ox, tz + oz, rr, 0, 7); g.fill(); };
         dot(0.25, 0.3, r, 0.58); dot(0, 0, dead ? r * 0.6 : r, 0.86); dot(-r * 0.25, -r * 0.3, r * 0.5, 1.12);
       }
-    const roof = (x: number, z: number, w: number, d: number, tall: number) => {
-      g.fillStyle = 'rgba(60,44,36,.45)'; g.fillRect(x - w / 2 + tall * 0.25, z - d / 2 + tall * 0.25, w, d);
-      g.fillStyle = '#a08a74'; g.fillRect(x - w / 2, z - d / 2, w, d);
-      g.fillStyle = '#b9a48c'; g.fillRect(x - w / 2 + 0.5, z - d / 2 + 0.5, w - 1, d - 1);
-      g.strokeStyle = '#5c4a3c'; g.lineWidth = 0.3; g.strokeRect(x - w / 2, z - d / 2, w, d);
-    };
-    for (const [x, z, w, d, f] of OLD_TOWN.buildings) roof(x, z, w, d, f);
-    roof(-42.5, 25, 7, 7.5, 7);
-    for (const [x, z, l, w, a] of OLD_TOWN.wrecks.slice(0, 1)) { g.save(); g.translate(x, z); g.rotate(-a); g.fillStyle = '#c89a44'; g.strokeStyle = '#5c4a3c'; g.fillRect(-l / 2, -w / 2, l, w); g.strokeRect(-l / 2, -w / 2, l, w); g.restore(); }
+    this.cityArt(g);
     // The Ancient Tree's crown, seen from above.
     for (const [k, c] of [[1, 'rgba(40,30,58,.45)'], [0.92, '#4b3f66'], [0.62, '#5f5180'], [0.3, '#7767a0']] as const) {
       g.fillStyle = c; g.beginPath();
@@ -279,15 +274,29 @@ export class WorldMap {
       g.fill();
     }
     for (const [x, z] of CAMPS) { g.strokeStyle = 'rgba(70,40,60,.8)'; g.lineWidth = 0.6; g.setLineDash([1.2, 0.8]); g.beginPath(); g.arc(x, z, 7.6, 0, 7); g.stroke(); g.setLineDash([]); }
-    // Mirrormere: falls along the far shore, the rotunda, and drowned roofs.
-    g.strokeStyle = 'rgba(255,255,255,.85)'; g.lineWidth = 1.3; g.setLineDash([1.1, 0.7]); g.beginPath(); g.arc(LAKE.x, LAKE.z, LAKE.r + 0.3, -0.95, 2.2); g.stroke(); g.setLineDash([]);
-    g.strokeStyle = '#8a8470'; g.lineWidth = 0.7; g.beginPath(); g.arc(LAKE.x, LAKE.z, 5.2, 0, 7); g.stroke(); g.fillStyle = '#4fc3d8'; g.beginPath(); g.arc(LAKE.x, LAKE.z, 2.2, 0, 7); g.fill();
-    for (const [x, z, r, c] of [[29.5, 28, 1.7, 0], [41.5, 23, 1.9, 0], [45, 25.5, 1.3, 1], [50.5, 24.5, 1.5, 0], [52, 38.5, 2, 0], [47, 47.5, 1.7, 0], [34, 46.5, 1.9, 1], [27.5, 45, 1.5, 1]]) { g.fillStyle = c ? '#d9785f' : '#3f9c9a'; g.strokeStyle = '#4b5a58'; g.lineWidth = 0.25; g.beginPath(); g.arc(x, z, r, 0, 7); g.fill(); g.stroke(); }
     // Riverbend's stone ring and Thornspire's horns.
     g.strokeStyle = '#6d7670'; g.lineWidth = 1.1; g.beginPath(); g.moveTo(41, -8); g.lineTo(41, 8); g.stroke();
     g.fillStyle = '#3b3550';
     for (const [x, z, , ] of LANDMARK_CLEAR.slice(0, 5)) { g.beginPath(); g.moveTo(x - 1.3, z + 1.4); g.quadraticCurveTo(x - 0.9, z - 2, x + 0.8, z - 3.6); g.quadraticCurveTo(x + 0.4, z - 0.8, x + 1.5, z + 1.4); g.fill(); }
     g.setTransform(1, 0, 0, 1, 0, 0);
+  }
+
+  /** The four cities, sketched at the corners of the sheet where their skylines stand, a dotted way from each door. */
+  private cityArt(g: CanvasRenderingContext2D) {
+    g.lineJoin = 'round';
+    for (const c of CITY_LIST) {
+      const x = Math.sign(c.far.x) * 78, z = Math.sign(c.far.z) * 74, [deep, mid, pale] = c.light.map((v) => `#${v.toString(16).padStart(6, '0')}`), d = DOORS.find((q) => q.to === c.id)!, dx = d.x / S, dz = d.z / S;
+      g.strokeStyle = pale; g.globalAlpha = 0.75; g.lineWidth = 0.8; g.setLineDash([1.6, 1.8]); g.beginPath(); g.moveTo(dx, dz); g.quadraticCurveTo((dx + x) / 2 + 8, (dz + z) / 2 - 6, x, z); g.stroke(); g.setLineDash([]);
+      const halo = g.createRadialGradient(x, z, 2, x, z, 19); halo.addColorStop(0, pale); halo.addColorStop(0.5, mid); halo.addColorStop(1, 'rgba(0,0,0,0)'); g.globalAlpha = 0.5; g.fillStyle = halo; g.beginPath(); g.arc(x, z, 19, 0, 7); g.fill(); g.globalAlpha = 1;
+      g.strokeStyle = deep; g.lineWidth = 0.55;
+      const block = (bx: number, w: number, h: number, kind: number) => {
+        const u = x + bx, b = z + 8; g.fillStyle = kind % 2 ? pale : mid; g.beginPath();
+        if (c.id === 'old') { g.rect(u - w / 2, b - h, w, h); } else if (c.id === 'mere') { g.moveTo(u - w / 2, b); g.lineTo(u - w / 2, b - h * 0.7); g.arc(u, b - h * 0.7, w / 2, Math.PI, 0); g.lineTo(u + w / 2, b); g.closePath(); }
+        else if (c.id === 'fire') { g.moveTo(u - w * 0.7, b); g.lineTo(u - w * 0.35, b - h * 0.8); g.lineTo(u, b - h); g.lineTo(u + w * 0.35, b - h * 0.8); g.lineTo(u + w * 0.7, b); g.closePath(); } else { g.moveTo(u - w / 2, b); g.lineTo(u - w * 0.4, b - h * 0.6); g.lineTo(u, b - h * 1.15); g.lineTo(u + w * 0.4, b - h * 0.6); g.lineTo(u + w / 2, b); g.closePath(); }
+        g.fill(); g.stroke();
+      };
+      [[-11, 4, 7], [9.5, 4.4, 8], [-7, 4.4, 12], [5.6, 4, 13], [-2.6, 4.6, 16], [1.6, 4.4, 19], [-9, 3.4, 5], [7.4, 3.6, 6]].forEach(([bx, w, h], i) => block(bx, w, h, i));
+    }
   }
 
   /** Cloud over every region not yet revealed, softened by two box-blur passes and by upscaling. */
@@ -331,6 +340,7 @@ export class WorldMap {
 
     g.textAlign = 'center'; g.textBaseline = 'middle';
     for (const r of REGIONS) this.label(r, v.revealed.has(r.id));
+    for (const c of CITY_LIST) this.name(tr(c.name), Math.sign(c.far.x) * 78, Math.sign(c.far.z) * 74 + 12, true);
     // Where to go next: a slow golden pulse under the icon.
     for (const q of v.goal.at) {
       const x = this.sx(q.x), y = this.sy(q.z), p = (t * 0.6) % 1;
@@ -361,9 +371,12 @@ export class WorldMap {
   }
 
   private label(r: Region, on: boolean) {
-    const g = this.g, [lx, lz] = LABEL[r.id], x = this.sx(lx), y = this.sy(lz), fs = Math.max(11, Math.min(24, this.s * 3));
+    const [lx, lz] = LABEL[r.id];
+    this.name(tr(r.name), lx, lz, on);
+  }
+  private name(text: string, lx: number, lz: number, on: boolean) {
+    const g = this.g, x = this.sx(lx), y = this.sy(lz), fs = Math.max(11, Math.min(24, this.s * 3));
     g.font = `500 ${on ? fs : fs * 0.8}px Trirong, Georgia, serif`;
-    const text = tr(r.name);
     g.lineJoin = 'round'; g.lineWidth = 4;
     g.strokeStyle = on ? 'rgba(52,44,34,.72)' : 'rgba(60,74,88,.55)'; g.fillStyle = on ? '#fffaf0' : 'rgba(240,246,250,.9)';
     g.strokeText(text, x, y); g.fillText(text, x, y);
@@ -395,6 +408,7 @@ function badge(g: CanvasRenderingContext2D, icon: Icon, r: number) {
     case 'beacon': case 'beaconOn': g.moveTo(0, -7); g.bezierCurveTo(6, -1, 5, 5.5, 0, 6); g.bezierCurveTo(-5, 5.5, -5, 1, -2.4, -1.6); g.bezierCurveTo(-1.6, 0, -0.6, -2.5, 0, -7); g.fill(); break;
     case 'bell': g.moveTo(-6, 4); g.quadraticCurveTo(-4.2, -6.5, 0, -7); g.quadraticCurveTo(4.2, -6.5, 6, 4); g.closePath(); g.fill(); g.beginPath(); g.arc(0, 5.6, 1.7, 0, 7); g.fill(); break;
     case 'cave': g.moveTo(-6, 5); g.bezierCurveTo(-6, -8, 6, -8, 6, 5); g.lineTo(2.6, 5); g.bezierCurveTo(2.6, -1.5, -2.6, -1.5, -2.6, 5); g.closePath(); g.fill(); break;
+    case 'city': g.rect(-6, -1, 3.4, 6.5); g.rect(-1.7, -7, 3.4, 12.5); g.rect(2.6, -3.5, 3.4, 9); g.fill(); break;
     case 'village': g.moveTo(0, -6.5); g.lineTo(6.5, -0.5); g.lineTo(4.6, -0.5); g.lineTo(4.6, 5.5); g.lineTo(-4.6, 5.5); g.lineTo(-4.6, -0.5); g.lineTo(-6.5, -0.5); g.closePath(); g.fill(); break;
     case 'view': g.moveTo(-7, 0); g.quadraticCurveTo(0, -7.5, 7, 0); g.quadraticCurveTo(0, 7.5, -7, 0); g.stroke(); g.beginPath(); g.arc(0, 0, 2.2, 0, 7); g.fill(); break;
     case 'relic': g.arc(0, 0, 3, 0, 7); g.fill(); for (let i = 0; i < 8; i++) { const a = (i / 8) * Math.PI * 2; g.beginPath(); g.moveTo(Math.cos(a) * 4.8, Math.sin(a) * 4.8); g.lineTo(Math.cos(a) * 7, Math.sin(a) * 7); g.stroke(); } break;

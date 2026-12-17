@@ -153,7 +153,7 @@ export function forest({ land, rnd: r }: Build) {
 }
 
 /** A clump of grass, or (with `petals`) five small flowers on stems. */
-function tuftGeometry(petals = false) {
+export function tuftGeometry(petals = false) {
   const pos: number[] = [], nor: number[] = [], col: number[] = [];
   const tri = (p: number[][], c: number[]) => { for (const q of p) { pos.push(...q); nor.push(0, 1, 0); const k = 0.4 + 0.6 * Math.min(1, q[1] * 3); col.push(c[0] * k, c[1] * k, c[2] * k); } };
   for (let i = 0; i < (petals ? 5 : 9); i++) {
@@ -167,7 +167,7 @@ function tuftGeometry(petals = false) {
   return g;
 }
 /** Swaying and evenly lit from both sides, for grass and flowers. */
-function bladeMaterial() {
+export function bladeMaterial() {
   const m = leafMaterial(0.12, 0).mat; m.map = null; m.alphaTest = 0;
   return m;
 }

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { type ShrineMap, shapeDist, arenaDist, groundHeight, pathAmount, fbm, noise2, RAVINE, DEAD_GROVE, FALL, inVista, inRuins , LANDMARK_CLEAR, inBuilding, ROOT_R, lakeDist, PROPS, OPEN, CAMPS, CHESTS, addTrunk, S } from './map';
+import { type ShrineMap, shapeDist, arenaDist, groundHeight, pathAmount, fbm, noise2, RAVINE, DEAD_GROVE, FALL, inVista, LANDMARK_CLEAR, ROOT_R, PROPS, OPEN, CAMPS, CHESTS, addTrunk, S } from './map';
 
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
 const WORLD = 128, SEGS = 200;
@@ -113,8 +113,9 @@ const BUMP_GLSL = `
 
 /** Rock mottling or bark streaks, with bump lighting, on an instanced vertex-colored Lambert material. */
 /** A vertex-coloured material with weathered stone, bark or plaster detail and bump. */
-export function surface(kind: 'rock' | 'bark' | 'plaster') { const m = new THREE.MeshLambertMaterial({ vertexColors: true }); detailify(m, kind); return m; }
-function detailify(mat: THREE.Material, kind: 'rock' | 'bark' | 'plaster') {
+export function surface(kind: Detail) { const m = new THREE.MeshLambertMaterial({ vertexColors: true }); detailify(m, kind); return m; }
+type Detail = 'rock' | 'bark' | 'plaster' | 'plain';
+function detailify(mat: THREE.Material, kind: Detail) {
   mat.customProgramCacheKey = () => 'detail-' + kind; // the closure text is the same for both kinds
   mat.onBeforeCompile = (sh) => {
     useNoise(sh);
@@ -126,7 +127,11 @@ function detailify(mat: THREE.Material, kind: 'rock' | 'bark' | 'plaster') {
           dw = instanceMatrix * dw;
         #endif
         vDW = (modelMatrix * dw).xyz;`);
-    const body = kind === 'plaster'
+    const body = kind === 'plain' // dressed stone, clean of moss
+      ? `vec2 pu = vec2(vDW.x + vDW.z * 0.8, vDW.y * 1.4 + vDW.z * 0.4);
+         float dh = dNoise(pu * 2.1) * 0.6 + dNoise(pu * 7.0 + 3.0) * 0.4;
+         diffuseColor.rgb *= mix(0.8, 1.14, dh) * mix(0.9, 1.06, dFbm(vDW.xz * 0.25 + vDW.y * 0.2));`
+      : kind === 'plaster'
       ? `vec2 pu = abs(normalize(cross(dFdx(vDW), dFdy(vDW))).y) > 0.7 ? vDW.xz : vec2(vDW.x + vDW.z, vDW.y);
          float big = dFbm(pu * 0.55), fine = dNoise(pu * 7.0) * 0.6 + dNoise(pu * 17.0) * 0.4, crk = 1.0 - smoothstep(0.0, 0.035, abs(dFbm(pu * 0.8 + 3.0) - 0.5)), chip = smoothstep(0.6, 0.66, dFbm(pu * 0.9 + 11.0));
          float dh = fine * 0.45 + (1.0 - chip) * 0.5 - crk * 0.4;
@@ -365,7 +370,7 @@ export function leafMaterial(amp: number, y0: number) {
 }
 
 /** Weathers a primitive into stone: noise-chipped surface, softened edges, grey tone with moss on top and at the foot. */
-export function stoneGeometry(src: THREE.BufferGeometry, amp = 0.06, freq = 2.2, tone = 0.2) {
+export function stoneGeometry(src: THREE.BufferGeometry, amp = 0.06, freq = 2.2, tone = 0.2, mossy = true) {
   src.deleteAttribute('uv'); src.deleteAttribute('normal');
   const g = mergeVertices(src);
   src.dispose();
@@ -383,7 +388,7 @@ export function stoneGeometry(src: THREE.BufferGeometry, amp = 0.06, freq = 2.2,
   for (let i = 0; i < p.count; i++) {
     const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
     const v = tone * (0.85 + 0.3 * noise2(x * 3 + 11, y * 3 + z * 2));
-    const moss = Math.min(1, THREE.MathUtils.smoothstep(n.getY(i) + (noise2(x * 2.5, z * 2.5) - 0.5) * 0.7, 0.45, 0.8)
+    const moss = !mossy ? 0 : Math.min(1, THREE.MathUtils.smoothstep(n.getY(i) + (noise2(x * 2.5, z * 2.5) - 0.5) * 0.7, 0.45, 0.8)
       + THREE.MathUtils.smoothstep(0.7 - (y - y0) + (noise2(x * 4 + 7, z * 4) - 0.5) * 0.6, 0.2, 0.7) * 0.8);
     col.push(v + (0.05 - v) * moss, v * 0.98 + (0.1 - v * 0.98) * moss, v * 1.04 + (0.03 - v * 1.04) * moss);
   }
@@ -551,8 +556,6 @@ export class Forest {
     const trees: THREE.Matrix4[] = [], bushes: THREE.Matrix4[] = [], ferns: THREE.Matrix4[] = [], rocks: THREE.Matrix4[] = [];
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), pos = new THREE.Vector3(), scl = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
     const put = (list: THREE.Matrix4[], x: number, z: number, s: number, sy = s, sink = 0) => {
-      if (lakeDist(x, z) < (list === trees || list === deadA || list === deadB ? 3.4 : 0.4)) return;
-      if (inRuins(x, z, list === trees || list === deadA || list === deadB ? 2.6 : 0.2)) return; // no trees through the old town
       if (list === trees || list === deadA || list === deadB) for (const [lx, lz, lr] of LANDMARK_CLEAR) if (Math.hypot(x - lx, z - lz) < lr) return;
       q.setFromAxisAngle(up, Math.random() * Math.PI * 2);
       list.push(m.compose(pos.set(x, groundHeight(x, z) - sink, z), q, scl.set(s, sy, s)).clone());
@@ -698,7 +701,7 @@ export class Forest {
       const ox = p.x - fx, oz = p.z - fz, along = ox * dx + oz * dz;
       if (along > 0.4 && along < dist + p.r && Math.abs(ox * dz - oz * dx) < p.r + 0.28) dist = Math.min(dist, along - p.r - 0.14);
     }
-    for (let s = 0.9; s < dist; s += 0.25) if (inBuilding(fx + dx * s, fz + dz * s, 0.2)) { dist = s - 0.25; break; }
+
     return Math.max(1.4, dist * S);
   }
 

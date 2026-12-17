@@ -7,6 +7,8 @@ import type { MapMarker } from '../hud';
 /** What pressing E inside a zone did, for main.ts to apply (it owns the knight, sound and UI). */
 export interface ZoneAction {
   exit?: boolean;
+  /** A city's seal (0-2) to be undone. */
+  seal?: number;
   heal?: boolean;
   maxHeart?: boolean;
   /** Open the trade window. */

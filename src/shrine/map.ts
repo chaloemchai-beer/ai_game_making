@@ -35,51 +35,14 @@ export const ARENAS = [
   { x: -26, z: 0, r: 10 },   // west
   { x: 0, z: -26, r: 11 },   // north, Thorn Husk
   { x: 27, z: 0, r: 9.5 },   // east (stops short of the ravine)
-  { x: -26, z: 25, r: 5.5 }, // old town crossroads
-  { x: -26, z: 48, r: 8.5 }, // old town plaza
 ];
 
-/**
- * Old town: ruins of the world before the Blight, southwest of the start. A main street runs west
- * from the start clearing, crossed by a north-south street; buildings stand on the blocks between.
- */
-export const OLD_TOWN = {
-  center: { x: -26, z: 25 },
-  relic: { x: -26, z: 14.6 },
-  /** Building footprints [cx, cz, width (x), depth (z), floors]. Kept off the streets. */
-  buildings: [
-    [-34, 16.6, 6, 6.2, 5], [-21.2, 16.4, 4.6, 5.6, 6], [-16, 17.4, 4.6, 5, 3],
-    [-34.6, 33.4, 5.2, 6, 4], [-20.4, 33.2, 5.6, 5.4, 5], [-14.6, 32.6, 3.6, 4.4, 2],
-    // South: around the plaza and along the old highway.
-    [-38.6, 47.5, 5, 6, 4, 1], [-15, 41.5, 5, 4.4, 5, 1], [-20, 55, 6, 5, 3, -1], [-33, 56, 5, 4.6, 2, -1],
-  ] as [number, number, number, number, number, number?][],
-  /** Kept clear of trees but not built on: under the highway overpass. */
-  clear: [[-9, 50, 5, 18]] as [number, number, number, number][],
-  /** Overpass across the highway: deck along z at x, from z0 to z1, broken south end collapsed. */
-  overpass: { x: -9, z0: 42, z1: 53.5, y: 5.2 },
-  /** Wrecks parked on the streets (oriented boxes): [cx, cz, length, width, yaw]. Vehicles are real metres / S. Not walkable. */
-  wrecks: [
-    [-18.6, 27.2, 10.6 / S, 2.6 / S, 0.1], // the bus
-    [-33.2, 22.7, 4.4 / S, 1.9 / S, -0.45], // a car
-    [-24.4, 34.6, 4.3 / S, 1.9 / S, 1.35],  // a car on the south street
-    [-26, 48, 3.4, 3.4, 0.785],     // the plaza fountain
-    [-17.5, 47, 4.4 / S, 1.9 / S, 0.25],    // a car on the highway
-    [-29.8, 48.7, 4.6 / S, 2 / S, -0.6],  // a van at the plaza edge
-  ] as [number, number, number, number, number][],
-};
-/** True inside a building lot (grown by `pad`), so the forest keeps out of the town. */
-export function inRuins(x: number, z: number, pad = 0) {
-  for (const [cx, cz, w, d] of OLD_TOWN.buildings) if (Math.abs(x - cx) < w / 2 + pad && Math.abs(z - cz) < d / 2 + pad) return true;
-  for (const [cx, cz, w, d] of OLD_TOWN.clear) if (Math.abs(x - cx) < w / 2 + pad && Math.abs(z - cz) < d / 2 + pad) return true;
-  return false;
-}
 /** Circles kept free of trees for the far landmarks (landmarks.ts): [x, z, radius]. */
 export const LANDMARK_CLEAR: [number, number, number][] = [
   [-15, -33, 5], [-11.5, -40, 4.5], [-18, -26, 4], [7.5, -40.5, 4.5], [10.5, -37.5, 4],
-  [41, 0, 5], [41, 6, 5], [41, -6, 5], [-42, -8, 8.5], [-43.5, 25, 8.5], [-9, 31, 5],
+  [41, 0, 5], [41, 6, 5], [41, -6, 5], [-42, -8, 8.5], [-9, 31, 5],
+  [-20, 25, 6], [34.8, 21, 6], [34, -27, 6], [-38, -34, 6], // the cities' doors
 ];
-/** Inside a standing building (keeps the camera out of the walls). */
-export const inBuilding = (x: number, z: number, pad: number) => x < -5 && z > 11 && OLD_TOWN.buildings.some(([cx, cz, w, d]) => Math.abs(x - cx) < w / 2 + pad && Math.abs(z - cz) < d / 2 + pad);
 /** Round colliders for things taller than the waist: the Ancient Tree, pillars, beacons, Seedstones. Grass, pebbles,
  *  rubble and low roots have none, so Wren walks straight through them. */
 export const ROOT_R = 3.5;
@@ -87,12 +50,9 @@ export const PROPS: { x: number; z: number; r: number }[] = [
   { x: 0, z: 0, r: ROOT_R },
   ...Array.from({ length: 8 }, (_, i) => { const a = Math.PI / 8 + (i * Math.PI) / 4; return { x: Math.cos(a) * 11, z: Math.sin(a) * 11, r: 0.75 }; }),
   { x: -2.7, z: 15, r: 0.8 }, { x: 2.7, z: 15, r: 0.8 }, // the vine gate's pillars
-  // Mirrormere: the Heart's basin, the rotunda's columns, the gate and the bells' posts.
-  { x: 39.5, z: 35, r: 2.7 }, ...Array.from({ length: 8 }, (_, i) => { const a = (i / 8) * Math.PI * 2 + Math.PI / 8; return { x: 39.5 + Math.cos(a) * 5.2, z: 35 + Math.sin(a) * 5.2, r: 0.75 }; }),
-  { x: 32.3, z: 16.2, r: 0.8 }, { x: 37.3, z: 16.2, r: 0.8 }, { x: 23.7, z: 38, r: 0.9 }, { x: 52.9, z: 31, r: 0.9 }, { x: 41, z: 51, r: 0.9 },
   // Far landmarks and cliffs met off the trails.
   { x: -9, z: 31, r: 1.7 }, { x: -31.5, z: -18.5, r: 2.7 }, { x: -42, z: -8, r: 4.6 }, { x: 4.6, z: 33.6, r: 4.4 }, { x: -15, z: -33, r: 2.2 }, { x: -11.5, z: -40, r: 1.6 }, { x: -18, z: -26, r: 1.4 }, { x: 7.5, z: -40.5, r: 1.9 },
-  { x: 41, z: 8, r: 1.3 }, { x: 41, z: -8, r: 1.3 }, { x: -43.5, z: 25, r: 4.9 }, { x: -26, z: -27.5, r: 2.6 },
+  { x: 41, z: 8, r: 1.3 }, { x: 41, z: -8, r: 1.3 }, { x: -26, z: -27.5, r: 2.6 },
   { x: SPOTS.west.x, z: SPOTS.west.z, r: 1 }, { x: SPOTS.north.x, z: SPOTS.north.z, r: 1 }, { x: SPOTS.east.x, z: SPOTS.east.z, r: 1 },
 ];
 /** The playable country is a square this far each way from the Ancient Tree; mountains close it off. */
@@ -118,8 +78,6 @@ function trunkDist(x: number, z: number) {
   }
   return d;
 }
-/** Body radius already counted into the box colliders below. */
-const BODY = 0.35 / S;
 const boxDist = (u: number, v: number, hu: number, hv: number) => {
   const a = Math.abs(u) - hu, b = Math.abs(v) - hv;
   return a > 0 && b > 0 ? Math.hypot(a, b) : Math.max(a, b);
@@ -128,35 +86,18 @@ const boxDist = (u: number, v: number, hu: number, hv: number) => {
 function solidDist(x: number, z: number) {
   let d = Infinity;
   for (const p of PROPS) d = Math.min(d, Math.hypot(x - p.x, z - p.z) - p.r);
-  if (x > -5 || z < 11) return d; // the rest stands in the old town
-  for (const [cx, cz, len, wid, yaw] of OLD_TOWN.wrecks) {
-    const dx = x - cx, dz = z - cz, c = Math.cos(yaw), s = Math.sin(yaw);
-    d = Math.min(d, boxDist(dx * c - dz * s, dx * s + dz * c, len / 2, wid / 2) - BODY);
-  }
-  for (const [cx, cz, w, dp] of OLD_TOWN.buildings) d = Math.min(d, boxDist(x - cx, z - cz, w / 2, dp / 2) - BODY);
   return d;
 }
-/** Mirrormere, the water realm southeast of Riverbend: a lake crossed by causeways. */
-export const LAKE = { x: 39.5, z: 35, r: 19.5 };
-export const MERE: Shape[] = [
-  rect(33, 6, 36.6, 19), // the forest path down from Riverbend
-  circle(34.8, 19.5, 3.9), rect(33, 19.5, 36.6, 31), circle(LAKE.x, LAKE.z, 8.4),
-  rect(28, 36.3, 33, 39.7), circle(26, 38, 4.4), rect(46, 29.3, 49, 32.7), circle(50.6, 31, 4.2), rect(39.3, 42, 42.7, 47), circle(41, 48.8, 4.4),
-];
-/** The three Tide Bells: [x, z, facing]. */
-export const MERE_BELLS: [number, number, number][] = [[23.7, 38, Math.PI / 2], [52.9, 31, -Math.PI / 2], [41, 51, Math.PI]];
-const lakeDist = (x: number, z: number) => Math.hypot(x - LAKE.x, z - LAKE.z) - LAKE.r;
 const SHAPES: Shape[] = [
-  ...MERE,
   ...ARENAS.map((a) => circle(a.x, a.z, a.r)),
   circle(0, 25, 6.5), rect(-2.2, 10, 2.2, 19.5),
   circle(-25, 0, 7.5), rect(-19, -2.2, -10, 2.2),
   circle(0, -25, 7.5), rect(-2.2, -19, 2.2, -10),
   rect(10, -2.6, 13, 2.6), circle(25, 0, 7.5),
-  // Old town: road from the start clearing, main street, cross street.
-  rect(-14, 23.3, -5, 26.7), rect(-38, 21, -12.5, 29), rect(-28.5, 12.6, -23.5, 41),
-  // South: plaza, old highway east to a road back up to the start clearing.
-  rect(-34, 46, -5, 50), rect(-7, 29, -3, 50),
+  // Southwest: the old road to the Old City's door. Southeast: the path down to Mirrormere's.
+  rect(-18, 23.3, -5, 26.7), circle(-20, 25, 5.5), rect(33, 6, 36.6, 19), circle(34.8, 20, 5.5),
+  // Northeast and northwest: clearings round the doors of fire and ice.
+  circle(34, -27, 5.5), circle(-38, -34, 5.5),
   // Northwest: an overgrown trail from the west beacon up to the ruined Mossbrook gate.
   rect(-27.6, -24, -24.4, -9.5), circle(-26, -22.4, 3.2),
 ];
@@ -213,9 +154,8 @@ function softDist(x: number, z: number) {
 }
 /** Signed distance to where actors may stand: the whole country, less the gorge, the lake, the falls' cliffs and anything solid. */
 export function walkDist(x: number, z: number, bridge: boolean) {
-  const dx = Math.abs(x - RAVINE.cx), ld = lakeDist(x, z);
-  let d = Math.max(Math.abs(x) - OPEN, Math.abs(z) - OPEN, RAVINE.half - dx, Math.min(8.2 - dx, FALL.z + 1.6 - z), 0.3 - ld);
-  if (ld < 12) { const a = Math.atan2(z - LAKE.z, x - LAKE.x); if ((a < -1.6 ? a + 6.2832 : a) > -1.1 && a > -1.1 || a < -3.0) d = Math.max(d, 10.5 - ld); }
+  const dx = Math.abs(x - RAVINE.cx);
+  let d = Math.max(Math.abs(x) - OPEN, Math.abs(z) - OPEN, RAVINE.half - dx, Math.min(8.2 - dx, FALL.z + 1.6 - z));
   d = Math.min(d, shapeDist(x, z));
   if (bridge) d = Math.min(d, boxDist(x - (GAP.x0 + GAP.x1) / 2, z - (GAP.z0 + GAP.z1) / 2, (GAP.x1 - GAP.x0) / 2 + 0.5, (GAP.z1 - GAP.z0) / 2));
   return Math.max(d, -solidDist(x, z), -trunkDist(x, z));
@@ -224,7 +164,7 @@ export function walkDist(x: number, z: number, bridge: boolean) {
 export function trailDist(x: number, z: number, bridge: boolean) {
   const dx = Math.abs(x - RAVINE.cx);
   // No shoulder under the waterfall cliff.
-  const k = Math.min(1, Math.max(0, (z - FALL.z - 1.5) / 3, dx - 7.5), Math.max(0, lakeDist(x, z) / 2));
+  const k = Math.min(1, Math.max(0, (z - FALL.z - 1.5) / 3, dx - 7.5));
   let d = shapeDist(x, z);
   if (k > 0) d = Math.min(d, Math.max(softDist(x, z) - SHOULDER * k, RAVINE.half - dx));
   if (bridge) d = Math.min(d, boxDist(x - (GAP.x0 + GAP.x1) / 2, z - (GAP.z0 + GAP.z1) / 2, (GAP.x1 - GAP.x0) / 2 + 0.5, (GAP.z1 - GAP.z0) / 2));
@@ -234,8 +174,6 @@ export function trailDist(x: number, z: number, bridge: boolean) {
 /** River ravine between the hub and the east beacon (crossed by the bridge). */
 export const RAVINE = { cx: 15.1, half: 2.6 };
 export const inRavine = (x: number, z: number) => Math.abs(x - RAVINE.cx) < RAVINE.half && shapeDist(x, z) > 0;
-export const inLake = (x: number, z: number) => lakeDist(x, z) < 0 && shapeDist(x, z) > 0;
-export { lakeDist };
 
 const hash = (x: number, y: number) => { const h = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return h - Math.floor(h); };
 export function noise2(x: number, y: number) {
@@ -253,7 +191,9 @@ export const DEAD_GROVE = { x: -34, z: 0, r: 24 };
 /** Waterfall: the ravine ends at a rock plateau north of here; the river drops off its edge. */
 export const FALL = { z: -24, top: 7.5, upperWater: 6.9 };
 /** View corridor north of the north arena: no trees, so the far mountains open up behind the beacon. */
-export const inVista = (x: number, z: number) => z < -35 && Math.abs(x + 2) < 4 + (-35 - z) * 0.75;
+export const inVista = (x: number, z: number) => (z < -35 && Math.abs(x + 2) < 4 + (-35 - z) * 0.75) || cityView(x, z);
+/** Four open rides through the woods, from the hub toward each corner, so the far cities show between the trees. */
+const cityView = (x: number, z: number) => { const u = (Math.abs(x) + Math.abs(z)) * Math.SQRT1_2, v = Math.abs(Math.abs(x) - Math.abs(z)) * Math.SQRT1_2; return u > 22 && v < 3.4 + (u - 22) * 0.16; };
 
 const levels = new Map<number, number>();
 function campLevel(x: number, z: number) {
@@ -274,13 +214,10 @@ export function groundHeight(x: number, z: number) {
   const vw = 4 + Math.max(0, -35 - z) * 0.75;
   const vista = sstep(-33, -38, z) * sstep(vw + 4, vw - 1, Math.abs(x + 2)) * sstep(0, 3, d);
   h += (-0.6 + (fbm(x * 0.2, z * 0.2) - 0.5) * 0.6 - h) * vista;
-  // The old town sits on a flat terrace (its blocks stay level; hills rise again past its edge).
-  const tx = Math.max(-42 - x, 0, x + (z > 30 ? 1 : 10)), tz = Math.max(11 - z, 0, z - 58.5);
-  h *= 1 - sstep(5, 0.5, Math.hypot(tx, tz)) * 0.94;
+  // The rides toward the four cities lie low, and the rim opens at their ends.
+  const ru = (Math.abs(x) + Math.abs(z)) * Math.SQRT1_2, rv2 = Math.abs(Math.abs(x) - Math.abs(z)) * Math.SQRT1_2, rw = 3.4 + (ru - 22) * 0.3;
+  h *= 1 - 0.88 * sstep(20, 34, ru) * sstep(rw + 14, rw, rv2);
   for (const [cx, cz] of CAMPS) { const c = Math.hypot(x - cx, z - cz); if (c < 16) h += (campLevel(cx, cz) - h) * sstep(16, 9, c); } // camps sit on levelled ground
-  // Mirrormere's bed drops away from the causeways; its shore is level.
-  const ld = lakeDist(x, z);
-  if (ld < 5) h += (-0.12 - 2.6 * sstep(0.05, 0.9, raw) * sstep(0.6, -1.2, ld) - h) * sstep(5, 1, ld);
   const rv = sstep(RAVINE.half + 0.2, RAVINE.half - 1.2, dx);
   const bed = -4.5 + (FALL.top - 1.2 + 4.5) * sstep(FALL.z + 0.3, FALL.z - 0.6, z);
   return h + (bed - h) * rv;
@@ -288,7 +225,6 @@ export function groundHeight(x: number, z: number) {
 
 /** 0..1 dirt amount: worn trails along the paths, dirt patches in clearings. */
 export function pathAmount(x: number, z: number) {
-  if (lakeDist(x, z) < 0.5) return 1; // paved
   let p = 0;
   for (const s of SHAPES) {
     if (s.k !== 'r') continue;
@@ -492,7 +428,7 @@ export class ShrineMap implements Ground {
   walkable(x: number, z: number) { return this.dist(x, z) < 0; }
   height(x: number, z: number) { return groundY(x, z); }
   readonly arena: Ground = { dist: (x, z) => trailDist(x / S, z / S, this.bridgeOpen) * S, walkable: (x, z) => trailDist(x / S, z / S, this.bridgeOpen) < 0, polluteCircle: (x, z, r, a) => this.polluteCircle(x, z, r, a) };
-  canFall(x: number, z: number) { return (inRavine(x / S, z / S) || inLake(x / S, z / S)) && !this.walkable(x, z); }
+  canFall(x: number, z: number) { return inRavine(x / S, z / S) && !this.walkable(x, z); }
 
   private bridgeT = 0;
   openBridge() { this.bridgeOpen = true; this.bridge.visible = true; this.bridgeT = 0; }

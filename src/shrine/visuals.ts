@@ -370,9 +370,9 @@ export class Visuals {
   setScene(s: THREE.Scene | null) { this.renderPass.scene = s ?? this.scene; }
 
   /** Per-frame upkeep while a zone is shown: resolution scaling and the colour grade only. */
-  tick(dt: number, grade: number) {
+  tick(dt: number, grade: number, dread = 0, t = 0) {
     this.adaptResolution(dt);
-    this.grade.uniforms.uDread.value = 0;
+    this.grade.uniforms.uDread.value = dread; this.grade.uniforms.uT.value = t % 1000;
     this.grade.uniforms.uRestore.value = grade;
   }
 

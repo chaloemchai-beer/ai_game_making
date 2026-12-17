@@ -134,7 +134,7 @@ export class VillageZone implements Zone {
     this.buildHalos(b.halos);
     this.petals = petals(b);
 
-    this.portal = new Portal(s, GATE.x * K, 0.02, GATE.z * K, Math.PI, false);
+    this.portal = new Portal(s, GATE.x * K, 0.02, GATE.z * K, Math.PI, false, 'village', 'The Verdant Reach');
     this.merchant = new Merchant(s, STALL.x * K, STALL.z * K, STALL_FACE, owned);
     this.enemies = new Enemies(s); // nothing hunts here
     this.sparkles = new Sparkles(s, 0xb6ff6a, 200);

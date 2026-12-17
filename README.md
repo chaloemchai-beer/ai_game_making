@@ -16,7 +16,9 @@ A third-person 3D action-adventure for the browser. You play Wren, a young guard
 | Shield / parry | Hold right click |
 | Sword wave | Hold F to charge, release to fire |
 | Glimmerbud friends attack | Q when Bloom is full |
-| Enter cave / village | E |
+| Lock onto a foe | Tab or middle click (flick the mouse to switch) |
+| Interact, or step through a portal | E (or just walk into its light) |
+| Map (world, or the city you are in) | M |
 
 ## Run locally
 
@@ -45,7 +47,7 @@ All code was written by Claude Code (personal account, several sessions) and dir
 
 Main AI-built pieces:
 - **Core loop:** movement, the slash combo, roll, shield and parry, the sword wave, and the Glimmerbud companions.
-- **World:** an open world of named regions (Verdant Reach, Mossbrook, Mirrormere), the dense forest map, Ancient Beacons and puzzles, the cave and village zones, and open arenas for fights.
+- **World:** an open world of named regions (Verdant Reach, Mossbrook, Mirrormere), the dense forest map, Ancient Beacons and puzzles, the cave and village zones, and open arenas for fights. Four cities stand round the Ancient Tree (the Old City, Mirrormere, Cinderhold, Rimeholt); each loads as its own scene through a portal, so the open world only draws their far skylines.
 - **Bosses:** the Thorn Husk miniboss (a back-only weak spot) and the Blight Heart boss (phased attacks). The Tripo models were wired up with procedural animation.
 - **Story and UI:** illustrated story scenes and cinematics, a tutorial, settings and pause menus, English and Thai text.
 - **Visuals:**

@@ -28,9 +28,9 @@ export const REGIONS: Region[] = [
   { id: 'moss', name: 'Mossbrook Trail', sub: 'The road to a hidden village', label: [-26, -17], inside: (x, z) => x < -18 && z < -9.5 },
   { id: 'thorn', name: 'Thornspire Heights', sub: 'Cliffs above the falling river', label: [0, -30], inside: (_x, z) => z < -12 },
   { id: 'ashen', name: 'Ashen Grove', sub: 'The wood the Blight burned grey', label: [-28, -4], inside: (x, z) => x < -12 && z < 11 },
-  { id: 'mere', name: 'Mirrormere', sub: 'The city that learned to breathe water', label: [39.5, 35], inside: (x, z) => x > 18.2 && z > 12 },
+  { id: 'mere', name: 'Mirror Meadow', sub: 'Downhill, all the streams run one way', label: [42, 36], inside: (x, z) => x > 18.2 && z > 12 },
   { id: 'river', name: 'Riverbend Isle', sub: 'Cut off by the river, waiting for a bridge', label: [28, -5], inside: (x) => x > 12.5 },
-  { id: 'rusted', name: 'Rusted Quarter', sub: 'Ruins of the world before', label: [-24, 40], inside: (x, z) => x < -7 && z >= 11 },
+  { id: 'rusted', name: 'Rusted Quarter', sub: 'The road out to the old city', label: [-30, 34], inside: (x, z) => x < -7 && z >= 11 },
   { id: 'dawn', name: 'Dawnroot Glade', sub: 'Where Wren first woke', label: [4, 25], inside: () => true },
 ];
 /** Region at a world position (the table above is in plan units). */
@@ -43,14 +43,14 @@ export interface Viewpoint { name: string; x: number; z: number; yaw0: number; y
 /** [region, x, z, facing of the arrival spot]. Each sits at the edge of open ground, off the main paths. */
 const STONES: [RegionId, number, number, number][] = [
   ['hollow', -6, 9.5, 0.4], ['dawn', -4.6, 21.6, 1.1], ['ashen', -20.5, -5, -2.2], ['thorn', 5, -20.5, -2.4],
-  ['river', 22.5, 5, 2.4], ['rusted', -21, 44.5, -2.2], ['moss', -28.2, -21.2, 1.6], ['mere', 32.2, 21.4, 1.1], ['frost', -30, -56, 2.9], ['weald', -62, 2, -1.6], ['downs', -16, 67, 0.3], ['march', 44, -20, 2.4],
+  ['river', 22.5, 5, 2.4], ['rusted', -15, 21.4, 0.3], ['moss', -28.2, -21.2, 1.6], ['mere', 30.6, 17, 1.3], ['frost', -30, -56, 2.9], ['weald', -62, 2, -1.6], ['downs', -16, 67, 0.3], ['march', 44, -20, 2.4],
 ];
 /** [name, x, z, yaw at start, yaw at end, regions revealed]. Yaw 0 looks south (+z), PI looks north. */
 const VIEWS: [string, number, number, number, number, RegionId[]][] = [
   ['Thornspire Cliff', 0, -34, -0.9, 0, ['thorn', 'hollow', 'moss']],
   ['Riverbend Bluff', 33, -3, -Math.PI / 2 - 0.9, -1.48, ['river', 'hollow', 'dawn']],
   ['Mirrormere Landing', 34.8, 12.6, -0.75, 0.2, ['mere', 'river']],
-  ['Old Plaza Steps', -26, 54, Math.PI + 0.75, 2.69, ['rusted', 'dawn', 'ashen']],
+  ['Quarter Overlook', -30, 38, -1.7, -0.6, ['rusted', 'dawn', 'ashen']],
 ];
 
 export interface WorldEvent { region?: Region; first?: boolean; woke?: Seedstone }

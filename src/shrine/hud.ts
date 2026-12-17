@@ -1,3 +1,4 @@
+import type { Place } from './zones/portal';
 import * as THREE from 'three';
 import { tr } from './i18n';
 
@@ -8,7 +9,7 @@ import { tr } from './i18n';
 const $ = (id: string) => document.getElementById(id)!;
 export const HP_PER_HEART = 100;
 
-export interface MapMarker { x: number; z: number; kind: 'beacon' | 'beaconOn' | 'cave' | 'exit' | 'seed' | 'enemy' | 'boss' | 'village' | 'npc' | 'trader' | 'camp' | 'bell' | 'well' | 'relic' | 'nest' | 'memory' | 'stone' | 'stoneOn' | 'view' }
+export interface MapMarker { x: number; z: number; kind: 'beacon' | 'beaconOn' | 'cave' | 'exit' | 'seed' | 'enemy' | 'boss' | 'village' | 'city' | 'npc' | 'trader' | 'camp' | 'bell' | 'well' | 'relic' | 'nest' | 'memory' | 'stone' | 'stoneOn' | 'view'; /** Where a door leads. */ to?: Place }
 
 export class Hud {
   private lag = 1;
@@ -156,7 +157,7 @@ export function drawMarker(g: CanvasRenderingContext2D, kind: MapMarker['kind'])
     case 'cave': case 'exit':
       g.fillStyle = '#2a2f36'; g.strokeStyle = '#7fe6ff'; g.lineWidth = 2;
       g.beginPath(); g.arc(0, 2, 6, Math.PI, 0); g.lineTo(6, 4); g.lineTo(-6, 4); g.closePath(); g.fill(); g.stroke(); break;
-    case 'village':
+    case 'city': case 'village':
       g.fillStyle = '#e8b86a'; g.strokeStyle = '#3a2614'; g.lineWidth = 1.5;
       g.beginPath(); g.moveTo(0, -7); g.lineTo(6, -1); g.lineTo(6, 6); g.lineTo(-6, 6); g.lineTo(-6, -1); g.closePath(); g.fill(); g.stroke(); break;
     case 'npc': g.fillStyle = '#ffe28a'; g.strokeStyle = '#3a2614'; g.lineWidth = 1.2; g.beginPath(); g.arc(0, 0, 3.5, 0, 7); g.fill(); g.stroke(); break;
