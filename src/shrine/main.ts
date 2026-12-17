@@ -37,6 +37,7 @@ import type { Zone } from './zones/zone';
 import { buildVillageDoors, PORTAL, VILLAGE_DOORS } from './zones/portal';
 import { warePicture } from './wares';
 import { Dread } from './dread';
+import { Targeting } from './targeting';
 import { buildCaveMouth, CAVE_MOUTH } from './zones/cavemouth';
 import { SwordTrail } from './swordtrail';
 import { Ruins } from './ruins';
@@ -46,7 +47,7 @@ import { Mirrormere } from './mirrormere';
 import { Ultimate, ULT_RANGE } from './ultimate';
 import { ULT } from './wrenmoves';
 import { World, WORLD, type Region, type Viewpoint, type Seedstone } from './world';
-import { COMBAT } from './combatconfig';
+import { COMBAT, TARGET } from './combatconfig';
 import { WorldMap, MAP_AREA } from './worldmap';
 
 type State = 'menu' | 'play' | 'intro' | 'finale' | 'end' | 'map' | 'vista' | 'ult' | 'boss' | 'shop' | 'story' | 'pause' | 'cine';
@@ -96,6 +97,9 @@ buildCaveMouth(land);
 const doors = buildVillageDoors(scene);
 const dread = new Dread(scene, map);
 dread.onFlash = (k) => sfx.thunder(k);
+const aim = new Targeting(scene);
+aim.onLock = (m) => { if (m) sfx.pickup(); };
+function lockOn() { aim.toggle(cam.yaw + Math.PI); tutorial.did('lock'); }
 /** The village door Wren last used, whether she has stepped clear of it since, and whether she has been inside. */
 let door = 0, doorClear = true, knowsVillage = false;
 const ruins = new Ruins(land as unknown as THREE.Scene);
@@ -212,7 +216,9 @@ addEventListener('keydown', (e) => {
     if (e.code === 'KeyR') doUlt();
     if (e.code === 'KeyT') drinkTonic();
     if (e.code === 'KeyF') waveKey(true);
+    if (e.code === 'Tab') lockOn();
   }
+  if (e.code === 'Tab' && state !== 'menu') e.preventDefault();
   if (e.code === 'Space') e.preventDefault();
 });
 addEventListener('keyup', (e) => { keys.delete(e.code); if (e.code === 'KeyF') waveKey(false); });
@@ -224,7 +230,7 @@ const locked = () => document.pointerLockElement === canvasEl;
 const lockMouse = () => { if (!locked()) void canvasEl.requestPointerLock()?.catch?.(() => {}); };
 addEventListener('mousemove', (e) => {
   if (!locked() || state !== 'play') return;
-  cam.yaw -= e.movementX * 0.0028 * settings.sens;
+  if (aim.locked) aim.nudge(e.movementX, cam.yaw + Math.PI); else cam.yaw -= e.movementX * 0.0028 * settings.sens;
   cam.pitch = THREE.MathUtils.clamp(cam.pitch + e.movementY * 0.002 * settings.sens * (settings.invert ? -1 : 1), -0.25, 1.05);
   tutorial.did('look', (Math.abs(e.movementX) + Math.abs(e.movementY)) * 0.0028);
   cam.lastMouse = performance.now();
@@ -234,7 +240,11 @@ canvasEl.addEventListener('pointerdown', (e) => {
   if (!locked()) { lockMouse(); return; }
   if (e.button === 0) doSlash();
   if (e.button === 2) knight.block(true);
+  if (e.button === 1) { e.preventDefault(); lockOn(); }
 });
+canvasEl.addEventListener('mousedown', (e) => { if (e.button === 1) e.preventDefault(); }); // no autoscroll
+addEventListener('wheel', (e) => { if (state === 'play' && aim.locked && Math.abs(e.deltaY) > 5 && performance.now() - wheelAt > 220) { wheelAt = performance.now(); aim.cycle(Math.sign(e.deltaY), cam.yaw + Math.PI); } }, { passive: true });
+let wheelAt = 0;
 addEventListener('pointerup', (e) => { if (e.button === 2) knight.block(false); });
 addEventListener('blur', () => knight.block(false));
 renderer.domElement.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -350,7 +360,7 @@ function startGame() {
   puffs.clear();
   map.reset();
   shrine.reset();
-  knowsVillage = false; doorClear = true; dread.reset(); world.reset(); visuals.air.region = 'dawn'; worldMap.close(); regionCard(null);
+  knowsVillage = false; doorClear = true; dread.reset(); aim.reset(); world.reset(); visuals.air.region = 'dawn'; worldMap.close(); regionCard(null);
   knight.reset(AT.start.x, AT.start.z);
   const ring = (kind: 'slime' | 'wisp', c: { x: number; z: number }, n: number, zone: 'west' | 'north' | 'east' | 'hub', r = 4, off = 0) => {
     for (let i = 0; i < n; i++) { const a = off + (i / n) * Math.PI * 2; enemies.spawn(kind, c.x + Math.cos(a) * r, c.z + Math.sin(a) * r, zone); }
@@ -417,6 +427,20 @@ function nearestFoe(r: number) {
   if (!cave) for (const b of bosses) if (b.engaged) see(b.pos.x, b.pos.z);
   return foe.d < r;
 }
+/** Who can be struck at right now, and which of them Wren has marked. */
+function pickTarget(dt: number) {
+  const p = knight.pos;
+  aim.begin(p.x, p.z);
+  for (const e of (cave ? cave.enemies : enemies).list) { const q = e.obj.position; aim.add(e, q.x, q.y + (e.kind === 'core' ? 2 : e.kind === 'slime' ? 0.9 : 0.2), q.z, e.radius); }
+  if (!cave) {
+    for (const b of bosses) if (b.engaged) aim.add(b, b.pos.x, b.pos.y + b.tall * 0.55, b.pos.z, 1.1);
+    for (const n of ruins.nests) if (n.hp > 0) aim.add(n, n.x, groundY(n.x, n.z) + 1, n.z, 0.9, 1.6);
+  }
+  const [dx, dz] = readMove();
+  aim.update(dt, dx || dz ? Math.atan2(dx, dz) : cam.yaw + Math.PI, settings.assist);
+  const m = aim.target;
+  if (m && knight.blocking) { const a = Math.atan2(m.x - p.x, m.z - p.z) - knight.facing; knight.facing += Math.atan2(Math.sin(a), Math.cos(a)) * Math.min(1, dt * 12); } // the shield faces the threat
+}
 /** Wren squares up to whatever threatens her. */
 function watchFoes() {
   const p = knight.wpose;
@@ -428,10 +452,16 @@ function watchFoes() {
 }
 
 function doSlash() {
-  // A cut aimed roughly at something nearby turns to meet it.
-  if (settings.assist && nearestFoe(COMBAT.assistRange)) { const a = Math.atan2(foe.x - knight.pos.x, foe.z - knight.pos.z), off = Math.atan2(Math.sin(a - knight.facing), Math.cos(a - knight.facing)); if (Math.abs(off) < COMBAT.assistArc && knight.slashCd <= 0) knight.facing += off * COMBAT.assistTurn; }
+  // She turns on whoever she has marked and springs at them, so the blade arrives with her.
+  const m = aim.target;
+  if (m && knight.slashCd <= 0 && !knight.blocking && knight.dashTime <= 0) knight.facing = Math.atan2(m.x - knight.pos.x, m.z - knight.pos.z);
   const step = knight.slash();
   if (step) startTrail(step);
+  if (step && m) {
+    const gap = Math.hypot(m.x - knight.pos.x, m.z - knight.pos.z) - m.r - TARGET.reach;
+    if (gap < 0.3) knight.lunge(0, 0);
+    else if (gap < TARGET.lunge) { knight.lunge(gap, TARGET.lungeSpeed); if (gap > 1.6) { sfx.dash(); visuals.kick(0.16); if (!cave) fx.impact.billow(knight.pos.x, knight.pos.z, 5, 0.5, 0x9b8d7a, 0.6, 0.35); } }
+  }
   if (step === 3) tutorial.did('combo');
 }
 
@@ -561,7 +591,8 @@ function throwWave() {
 function aimAssist(r: number, arc: number) {
   const view = cam.yaw + Math.PI;
   let to = view;
-  if (settings.assist && nearestFoe(r)) { const a = Math.atan2(foe.x - knight.pos.x, foe.z - knight.pos.z); if (Math.abs(Math.atan2(Math.sin(a - view), Math.cos(a - view))) < arc) to = a; }
+  if (aim.locked && aim.target) to = Math.atan2(aim.target.x - knight.pos.x, aim.target.z - knight.pos.z);
+  else if (settings.assist && nearestFoe(r)) { const a = Math.atan2(foe.x - knight.pos.x, foe.z - knight.pos.z); if (Math.abs(Math.atan2(Math.sin(a - view), Math.cos(a - view))) < arc) to = a; }
   knight.facing = to;
 }
 const waveHooks: WaveHooks = {
@@ -599,7 +630,7 @@ function tickWave(dt: number) {
     if (waveWant === 'tap') { waveWant = 'no'; throwWave(); } else sfx.orb();
   }
   if (wave.held && (knight.falling > 0 || knight.dashTime > 0 || knight.blocking)) { wave.cancel(); waveWant = 'no'; }
-  if (wave.held) { const to = cam.yaw + Math.PI; knight.facing += Math.atan2(Math.sin(to - knight.facing), Math.cos(to - knight.facing)) * Math.min(1, dt * 12); }
+  if (wave.held) { const m = aim.locked ? aim.target : null, to = m ? Math.atan2(m.x - knight.pos.x, m.z - knight.pos.z) : cam.yaw + Math.PI; knight.facing += Math.atan2(Math.sin(to - knight.facing), Math.cos(to - knight.facing)) * Math.min(1, dt * 12); }
   knight.charging = wave.held ? Math.max(0.01, wave.charge) : 0;
   if (wave.justFull) { sfx.heart(); fx.ring(knight.pos.x, knight.pos.z, 1.5, 0x9a7a3a, 0.3); }
   const p = knight.pos;
@@ -674,6 +705,7 @@ function doUlt() {
   if (state !== 'play' || fading) return;
   if (!ult.ready) { ui.number(knight.pos.x, 2.4, knight.pos.z, `Judgment ${Math.floor(ult.energy * 100)}%`, 'note'); return; }
   if (knight.airborne || knight.falling > 0 || knight.dashTime > 0) return;
+  if (aim.target) knight.facing = Math.atan2(aim.target.x - knight.pos.x, aim.target.z - knight.pos.z);
   wave.cancel(); knight.charging = 0; knight.block(false); keys.clear();
   Object.assign(knight, { slashT: 0, slashCd: 0, combo: 0, kbx: 0, kbz: 0, moving: false });
   state = 'ult';
@@ -1061,7 +1093,7 @@ function exitSpot(id: string) {
 
 function enterZone(z: Zone) {
   cave = z;
-  z.scene.add(knight.obj, swordTrail.mesh);
+  z.scene.add(knight.obj, swordTrail.mesh, aim.sprite); aim.reset();
   placeKnight(z.spawn.x, z.spawn.z, z.spawn.facing);
   visuals.setScene(z.scene); fx.setScene(z.scene);
   $('hud').classList.add('zone');
@@ -1094,7 +1126,7 @@ function tickDoors() {
 function leaveZone() {
   if (!cave) return;
   const id = cave.id;
-  scene.add(knight.obj, swordTrail.mesh); // move shared objects home before the zone is freed
+  scene.add(knight.obj, swordTrail.mesh, aim.sprite); aim.reset(); // move shared objects home before the zone is freed
   cave.dispose();
   cave = null;
   talk(null);
@@ -1264,6 +1296,9 @@ camera.updateProjectionMatrix();
 const camPos = new THREE.Vector3();
 const look = new THREE.Vector3();
 const focus = new THREE.Vector3();
+/** 0..1: how far the camera has eased into its locked stance; `lead` is how it leans toward the foe. */
+let hold = 0;
+const lead = new THREE.Vector3(), leanAt = new THREE.Vector3();
 function updateCamera(dt: number) {
   if (state === 'menu') {
     // Low, slow drift past Wren toward the shrine, like a living painting.
@@ -1310,16 +1345,27 @@ function updateCamera(dt: number) {
   }
   const finale = state === 'finale';
   if (finale) { cam.yaw += dt * 0.35; cam.pitch += (0.45 - cam.pitch) * dt; }
+  else if (aim.locked && aim.target && state === 'play') {
+    // Locked: the camera stays behind Wren with the foe ahead. Close in it turns gently, so circling doesn't whip it round.
+    const dx = aim.target.x - knight.pos.x, dz = aim.target.z - knight.pos.z, to = Math.atan2(dx, dz) + Math.PI - cam.yaw;
+    cam.yaw += Math.atan2(Math.sin(to), Math.cos(to)) * (1 - Math.exp(-dt * TARGET.camTurn * Math.min(1, Math.hypot(dx, dz) / 4)));
+  }
   else if (knight.moving && cam.fwdHeld && performance.now() - cam.lastMouse > 1500) {
     // No mouse input lately and walking forward: drift behind the knight (strafing never spins the view).
     const behind = knight.facing + Math.PI;
     cam.yaw += Math.atan2(Math.sin(behind - cam.yaw), Math.cos(behind - cam.yaw)) * Math.min(1, dt * 1.2);
   }
-  let dist = finale ? 46 : 6.5;
+  const held = !finale && state === 'play' && aim.locked ? aim.target : null;
+  hold += ((held ? 1 : 0) - hold) * (1 - Math.exp(-dt * 5));
+  let dist = finale ? 46 : 6.5 + (TARGET.camDist - 6.5) * hold;
   const s = Math.sin(cam.yaw), c = Math.cos(cam.yaw), cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
-  const shoulder = finale ? 0 : 0.7; // offset to the camera's right
+  const shoulder = finale ? 0 : 0.7 + 0.55 * hold; // offset to the camera's right
   if (finale) focus.set(0, 19, 0);
   else focus.set(knight.pos.x + c * shoulder, knight.pos.y + 1.6, knight.pos.z - s * shoulder);
+  lead.set(0, 0, 0);
+  if (held) { lead.set(held.x - knight.pos.x, 0, held.z - knight.pos.z); const l = lead.length(); if (l > 0.01) lead.multiplyScalar(Math.min(TARGET.lean, l * TARGET.camLook) / l); }
+  leanAt.lerp(lead, 1 - Math.exp(-dt * 5));
+  if (!finale) focus.add(leanAt);
   // Pull the camera in when a tree trunk stands between it and the knight (horizontal distance).
   if (!finale) dist = (cave ? cave.cameraLimit(focus.x, focus.z, s, c, dist * cp) : visuals.cameraLimit(focus.x, focus.z, s, c, dist * cp)) / Math.max(0.2, cp);
   camPos.set(focus.x + s * cp * dist, focus.y + sp * dist, focus.z + c * cp * dist);
@@ -1345,7 +1391,7 @@ renderer.setAnimationLoop(() => {
   if (hitStop > 0) { hitStop -= dt; dt *= 0.06; }
   else if (slowT > 0) { slowT -= dt; dt *= COMBAT.killSlow + (1 - COMBAT.killSlow) * Math.max(0, 1 - slowT * 5); }
 
-  if (state === 'play') { update(dt); watchFoes(); tutorial.tick(dt); }
+  if (state === 'play') { pickTarget(dt); update(dt); watchFoes(); tutorial.tick(dt); } else aim.hide();
   if (state === 'story') story.tick(dt);
   countFrames(now);
   if (state === 'intro') { time += dt; merge.update(dt); if (enemies.core) enemies.poseCore(dt); knight.update(dt, map); }
@@ -1405,4 +1451,4 @@ renderer.setAnimationLoop(() => {
 });
 
 // Dev-only handles for play-testing from the console.
-if (import.meta.env.DEV) Object.assign(window, { dread, knight, map, enemies, shrine, renderer, scene, visuals, husk, heart, warden, bosses, bossIntro, startBossIntro, cine, buds, ult, doUlt, story, tutorial, settings, purse, shop, openShop, closeShop, doSlash, swordTrail, wave, waveKey, tickWave, cam, ui, bossBar, ruins, merge, mere, wild, groundY, fx, sparkles, puffs, world, worldMap, openMap, closeMap, startVista, startIntro: () => startIntro(), zones: { enterCave, enterVillage, leaveZone, interact, get cave() { return cave; } } });
+if (import.meta.env.DEV) Object.assign(window, { aim, dread, knight, map, enemies, shrine, renderer, scene, visuals, husk, heart, warden, bosses, bossIntro, startBossIntro, cine, buds, ult, doUlt, story, tutorial, settings, purse, shop, openShop, closeShop, doSlash, swordTrail, wave, waveKey, tickWave, cam, ui, bossBar, ruins, merge, mere, wild, groundY, fx, sparkles, puffs, world, worldMap, openMap, closeMap, startVista, startIntro: () => startIntro(), zones: { enterCave, enterVillage, leaveZone, interact, get cave() { return cave; } } });

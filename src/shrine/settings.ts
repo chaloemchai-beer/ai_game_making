@@ -41,7 +41,7 @@ const TABS: [string, Row[]][] = [
   ]],
   ['Gameplay', [
     { k: 'sens', label: 'Mouse sensitivity', kind: 'range', min: 0.3, max: 2.5, step: 0.1, show: (v) => v.toFixed(1) }, toggle('invert', 'Invert vertical look'),
-    { k: 'shake', label: 'Camera shake', kind: 'range', min: 0, max: 1, step: 0.1, show: pct }, toggle('assist', 'Aim assist'), toggle('tutorial', 'Tutorial'),
+    { k: 'shake', label: 'Camera shake', kind: 'range', min: 0, max: 1, step: 0.1, show: pct }, toggle('assist', 'Auto target'), toggle('tutorial', 'Tutorial'),
   ]],
   ['Language and display', [
     { k: 'lang', label: 'Language', kind: 'pick', opts: [['en', 'English'], ['th', 'ไทย']] }, toggle('fullscreen', 'Fullscreen'), toggle('fps', 'Frame rate counter'), toggle('numbers', 'Damage numbers'),

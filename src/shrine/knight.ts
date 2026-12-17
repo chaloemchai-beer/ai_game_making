@@ -56,6 +56,8 @@ export class Knight {
   /** Time until the current swing's blade crosses the target, and which step it is. */
   private strikeT = 0; private strikeStep = 0;
   kbx = 0; kbz = 0;
+  /** A spring toward a foe, timed to arrive as the blade lands. */
+  private lungeT = 0; private lx = 0; private lz = 0;
   lastSafe = new THREE.Vector3();
   wpose: WrenPose | null = null;
   /** Seconds into the ultimate, or -1; main drives it and the pose layer follows. */
@@ -178,6 +180,13 @@ export class Knight {
     return step;
   }
 
+  /** Springs `dist` metres the way she faces before this swing connects; replaces the swing's own step. Returns the speed. */
+  lunge(dist: number, top: number) {
+    const t = Math.max(0.06, this.strikeT), v = Math.min(top, dist / t);
+    this.lungeT = t; this.lx = this.dirX * v; this.lz = this.dirZ * v; this.kbx = this.kbz = 0;
+    return v;
+  }
+
   /** Can she start gathering a sword wave right now? */
   get canCharge() { return this.falling <= 0 && this.dashTime <= 0 && !this.blocking && this.airY <= 0 && this.slashCd <= 0.12; }
 
@@ -241,7 +250,7 @@ export class Knight {
       if (l > 0.01) this.facing = Math.atan2(dx, dz);
       this.rollX = this.dirX; this.rollZ = this.dirZ;
     }
-    this.dashTime = ROLL_T; this.strikeStep = 0;
+    this.dashTime = ROLL_T; this.strikeStep = 0; this.lungeT = 0;
     this.dashCd = ROLL_CD;
     this.invuln = Math.max(this.invuln, ROLL_T * 0.8);
     this.play(back ? 'RollBack' : 'Roll', 0.05);
@@ -272,7 +281,7 @@ export class Knight {
     this.hearts--;
     this.wpose?.recoil();
     this.invuln = 1.1;
-    this.hurtTime = 1.1; this.strikeStep = 0;
+    this.hurtTime = 1.1; this.strikeStep = 0; this.lungeT = 0;
     const dx = this.pos.x - fromX, dz = this.pos.z - fromZ, d = Math.hypot(dx, dz) || 1;
     this.kbx = (dx / d) * 9;
     this.kbz = (dz / d) * 9;
@@ -300,7 +309,9 @@ export class Knight {
     // Feet push off and brake over a few frames, so starts, stops and turns carry weight.
     const grip = this.dashTime > 0 ? 1 : 1 - Math.exp(-dt * (this.moving ? 15 : 19));
     this.vx += (vx - this.vx) * grip; this.vz += (vz - this.vz) * grip;
-    vx = this.vx + this.kbx; vz = this.vz + this.kbz;
+    if (this.lungeT > 0) { const k = Math.min(1, this.lungeT / dt); this.lungeT -= dt; this.vx = this.vz = 0; vx = this.lx * k; vz = this.lz * k; }
+    else { vx = this.vx; vz = this.vz; }
+    vx += this.kbx; vz += this.kbz;
     const p = this.pos, nx = p.x + vx * dt, nz = p.z + vz * dt;
     // A roll can carry Wren over the ravine's edge; everything else glides along whatever it meets.
     const over = this.dashTime > 0 && map.canFall;
