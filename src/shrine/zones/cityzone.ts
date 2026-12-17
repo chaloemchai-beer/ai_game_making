@@ -3,7 +3,7 @@ import { Enemies, type Enemy } from '../enemies';
 import { Sparkles } from '../../game/effects';
 import { CITIES, type City, type CityId, type CityState } from '../cities';
 import { S } from '../map';
-import { lightmapOf, unwrap } from '../lightmap';
+import { lightmapOf, RANGE, unwrap } from '../lightmap';
 import type { MapMarker } from '../hud';
 import { pillar, Site, type CityPlan, type Solid } from './citykit';
 import { buildFireCity } from './firecity';
@@ -18,6 +18,8 @@ const BUILD: Record<CityId, (s: Site) => CityPlan> = { old: buildOldCity, mere: 
 export const CITY = {
   /** Guards stir when Wren is this near a seal; they hold it while any stands within `hold`. */
   stir: 26, hold: 13, guards: 4, spitters: 1, brute: { hp: 7, size: 1.45 },
+  /** How strongly the baked light is shown. */
+  glow: { old: 1.5, mere: 1.05, fire: 1.1, ice: 1 } as Record<CityId, number>,
   touch: 4.4, read: 2.6, pillar: 5, nestSpawn: 10, maxFoes: 14,
 };
 /** Half of Wren's width, in plan units. */
@@ -60,7 +62,7 @@ export class CityZone implements Zone {
     site.solids.push(...p.solids.filter((s) => !site.solids.includes(s)));
     site.finish();
     this.site = site;
-    const lit = lightmapOf(id); if (lit) site.applyLight(lit, p.R + 10);
+    const lit = lightmapOf(id); if (lit) { site.applyLight(lit, p.R + 10); for (const m of [...site.statics, ...site.flats, ...site.copies]) { const q = m.material as THREE.MeshLambertMaterial; if (q.lightMap) q.lightMapIntensity = RANGE * Math.PI * CITY.glow[id]; } }
     this.tick = (t) => { site.clock.value = t; post(t, state.mapped); };
     this.walls = new Walls([...p.solids, { ...p.pillar, r: 0.7 }]);
     this.awake = state.saved ? 1 : 0;
