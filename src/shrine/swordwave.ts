@@ -34,6 +34,9 @@ export class SwordWave {
   private aura: THREE.Points; private apos = new Float32Array(N_AURA * 3); private seed = new Float32Array(N_AURA * 3);
   private lane: THREE.Mesh; private laneU = { uK: { value: 0 }, uT: { value: 0 } };
 
+  /** Moves its meshes into `scene` (a zone has a scene of its own, and they must go with Wren). */
+  moveTo(scene: THREE.Scene) { scene.add(this.aura, this.lane); for (const w of this.list) scene.add(w.mesh, w.ghost); }
+
   constructor(scene: THREE.Scene) {
     for (let i = 0; i < N_AURA * 3; i++) this.seed[i] = Math.random();
     const g = new THREE.BufferGeometry();

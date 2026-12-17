@@ -741,7 +741,7 @@ function aimAssist(r: number, arc: number) {
   knight.facing = to;
 }
 const waveHooks: WaveHooks = {
-  ground: (x, z) => (cave ? 0 : groundY(x, z)),
+  ground: (x, z) => (cave ? cave.height?.(x, z) ?? 0 : groundY(x, z)),
   seek(x, z, f, r) {
     let best = r, at: number | null = null;
     const see = (tx: number, tz: number) => { const d = Math.hypot(tx - x, tz - z), a = Math.atan2(tx - x, tz - z); if (d > 1 && d < best && Math.abs(Math.atan2(Math.sin(a - f), Math.cos(a - f))) < 0.9) { best = d; at = a; } };
@@ -1229,7 +1229,7 @@ function exitSpot(id: string) {
 
 function enterZone(z: Zone) {
   cave = z;
-  z.scene.add(knight.obj, swordTrail.mesh, aim.sprite); aim.reset();
+  z.scene.add(knight.obj, swordTrail.mesh, aim.sprite); wave.moveTo(z.scene); aim.reset();
   placeKnight(z.spawn.x, z.spawn.z, z.spawn.facing);
   visuals.setScene(z.scene); fx.setScene(z.scene);
   $('hud').classList.add('zone');
@@ -1264,7 +1264,7 @@ function tickDoors() {
 function leaveZone() {
   if (!cave) return;
   const id = cave.id;
-  scene.add(knight.obj, swordTrail.mesh, aim.sprite); aim.reset(); // move shared objects home before the zone is freed
+  scene.add(knight.obj, swordTrail.mesh, aim.sprite); wave.moveTo(scene); aim.reset(); // move shared objects home before the zone is freed
   cave.dispose();
   cave = null;
   talk(null);
