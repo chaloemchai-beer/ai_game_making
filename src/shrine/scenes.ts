@@ -90,7 +90,7 @@ export function fallScene(a: number, on: { crack(): void; blaze(): void; scatter
     shots: [
       { dur: 2.6, from: at(22, 4.5, 1.5), to: at(25, 5.5, 1.4), look: [0, 5, 0], lookTo: [0, 10, 0], fov: [66, 74] },
       { dur: 2.4, from: at(15, 4, 8.5), to: at(12, 2.6, 10), look: at(1, 0, 9.5), lookTo: at(0, 0, 12), fov: [56, 46] },
-      { dur: 4, from: at(32, 10, 12), to: at(44, 15, 25), look: [0, 8, 0], lookTo: [0, 7, 0], fov: [56, 58], clear: 1.6 },
+      { dur: 4, from: at(20, 5, 1.8), to: at(21, 7, 4.6), look: [0, 6, 0], lookTo: [0, 9, 0], fov: [74, 80], clear: 1.5 },
     ],
     cues: [[0.1, on.crack], [2.7, on.blaze], [5, on.scatter]],
     lines: [[0.9, 'Under the rot, the wood was still listening.'], [5.6, 'It remembers the sun.']], done,

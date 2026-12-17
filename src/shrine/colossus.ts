@@ -116,7 +116,7 @@ export class Colossus {
         .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
           { float vi = smoothstep(0.05, 0.32, min(diffuseColor.r, diffuseColor.b) - diffuseColor.g * 1.15), n = dFbm(vMapUv * 9.0);
             totalEmissiveRadiance += (diffuseColor.rgb * 1.5 + vec3(0.25, 0.03, 0.42)) * vi * uHeat;
-            if (uLight > 0.01) { float c1 = abs(dFbm(vMapUv * 17.0) - 0.5), c2 = abs(dFbm(vMapUv * 31.0 + 5.0) - 0.5), cr = 1.0 - smoothstep(0.0, 0.012 + uLight * 0.035, min(c1, c2 * 1.4)); totalEmissiveRadiance += vec3(2.6, 1.45, 0.42) * cr * min(1.0, uLight * 1.8) + vec3(0.55, 0.3, 0.09) * max(0.0, uLight - 0.5); }
+            if (uLight > 0.01) { float c1 = abs(dFbm(vMapUv * 17.0) - 0.5), c2 = abs(dFbm(vMapUv * 31.0 + 5.0) - 0.5), cr = 1.0 - smoothstep(0.0, 0.012 + uLight * 0.02, min(c1, c2 * 1.4)); totalEmissiveRadiance += vec3(2.6, 1.45, 0.42) * cr * min(1.0, uLight * 1.8) + diffuseColor.rgb * vec3(1.2, 0.7, 0.25) * uLight; }
             if (uGone > 0.001) { float e = n * 0.8 + 0.1 - uGone; if (e < 0.0) discard; totalEmissiveRadiance += vec3(2.2, 1.6, 0.6) * smoothstep(0.07, 0.0, e); } }`);
     };
     m.customProgramCacheKey = () => 'colossus';
@@ -341,7 +341,7 @@ export class Colossus {
     const b = Math.max(0, Math.sin(this.t * 4.6)) ** 6;
     H.position.lerpVectors(this.chest, this.v.set(Math.sin(this.facing) * HEART_R, 2, Math.cos(this.facing) * HEART_R), this.drop); H.rotation.y = this.t * 0.4;
     H.scale.setScalar((1 + b * 0.12 + this.throb * 0.18) * Math.min(1, this.drop * 1.4));
-    this.heartMat.emissiveIntensity = 1.2 + b * 1.3 + this.throb * 4 + this.light.value * 6;
+    this.heartMat.emissiveIntensity = 1.2 + b * 1.3 + this.throb * 4 + this.light.value * 0.8;
     this.cords.forEach((c, i) => {
       const a = i * 1.57; this.w.set(Math.cos(a) * 1.5, Math.sin(a) * 1.1, 0).add(this.chest).sub(H.position);
       const l = this.w.length() || 1; c.position.copy(H.position); c.scale.set(1, l, 1); c.quaternion.setFromUnitVectors(UP, this.w.divideScalar(l));
