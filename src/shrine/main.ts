@@ -74,11 +74,19 @@ const thud = (x: number, z: number, big: boolean) => {
   if (big) { sfx.rumble(); shake = Math.max(shake, 0.5); fx.impact.shatter(x, z, 2.9, 0xa040ff); fx.blade.glow(x, 0, z, 6, 0x7a30c0, 0.6); blast(x, 0.5, z, 0.45); visuals.kick(0.45); puffs.emit(x, z, 10, 2.4, 2.5); }
   else { shake = Math.max(shake, 0.08); fx.impact.billow(x, z, 3, 0.7, 0x857a72, 0.4, 0.35); }
 };
+/** The same, in fire: the lava golem's blows. */
+const scorch = (x: number, z: number, big: boolean) => {
+  fx.blade.glow(x, 0.2, z, big ? 7 : 3, 0xff6a1a, big ? 0.7 : 0.4); cave?.puffs.emit(x, z, big ? 10 : 2, big ? 2.4 : 1, 2);
+  if (big) { sfx.rumble(); shake = Math.max(shake, 0.6); fx.impact.shatter(x, z, 3.4, 0xff7a20); blast(x, 0.5, z, 0.5); visuals.kick(0.5); }
+  else shake = Math.max(shake, 0.1);
+};
 enemies.onThud = thud;
 enemies.haz.onBurst = (x, z) => thud(x, z, true);
 /** The beacon guardians: north, west, east. */
 const husk = new ThornHusk(scene, enemies.haz), heart = new BlightHeart(scene, enemies.haz), warden = new MirestoneWarden(scene, enemies.haz);
-const bosses: Boss[] = [husk, heart, warden];
+const bosses: Boss[] = [husk, heart, warden], NONE: Boss[] = [];
+/** The guardians of wherever Wren is now. */
+const guardiansHere = () => (cave ? cave.bosses ?? NONE : bosses);
 const GUARD = { north: husk, west: heart, east: warden };
 const bossIntro = new BossIntro(), cine = new Cine();
 const purse = new Purse(), shop = new Shop(purse, bought, () => sfx.block());
@@ -103,7 +111,7 @@ const waveTip = new THREE.Vector3();
 Enemies.onWarn = () => sfx.warn();
 buildCaveMouth(land);
 const doors = buildDoors(scene);
-const cities = Object.fromEntries(CITY_LIST.map((c) => [c.id, new CityState()])) as Record<CityId, CityState>;
+const cities = Object.fromEntries(CITY_LIST.map((c) => [c.id, new CityState(c.id === 'fire')])) as Record<CityId, CityState>;
 const cityMap = new CityMap();
 cityMap.onClose = () => closeMap(); cityMap.onWorld = () => { cityMap.hide(); openWorld(); };
 const far = new FarCities(land, scene.fog as THREE.Fog, cities);
@@ -116,7 +124,7 @@ function lockOn() { aim.toggle(cam.yaw + Math.PI); tutorial.did('lock'); }
 let door = 0, doorClear = true, knowsVillage = false;
 const merge = new SlimeMerge(scene);
 const wild = new Wild(land);
-fx.impact.ground = groundY; sparkles.ground = puffs.ground = groundY;
+fx.impact.ground = (x, z) => (cave ? cave.height?.(x, z) ?? 0 : groundY(x, z)); sparkles.ground = puffs.ground = groundY;
 const ult = new Ultimate(scene);
 fx.blade.hero = knight.pos; fx.blade.onPickup = () => sfx.pickup();
 let hitStop = 0; // seconds the action hangs after a heavy blow
@@ -127,7 +135,7 @@ const buds = new Glimmerbuds(scene, groundY);
 const prog = new Progress();
 let budBase = 0, budHint = false;
 const ui = new Hud();
-ui.ground = (x, z) => (cave ? 0 : groundY(x, z));
+ui.ground = (x, z) => (cave ? cave.height?.(x, z) ?? 0 : groundY(x, z));
 const world = new World(land);
 const worldMap = new WorldMap();
 let bossOverride: { name: string; frac: number } | null = null;
@@ -381,7 +389,7 @@ function continueGame() {
 }
 let saveT = 0, hurtless = false;
 /** An awake guardian within `r`. One she has fled stays awake, but is no longer a fight. */
-function bossNear(r: number) { return !cave && bosses.some((b) => b.engaged && Math.hypot(b.pos.x - knight.pos.x, b.pos.z - knight.pos.z) < r); }
+function bossNear(r: number) { return guardiansHere().some((b) => b.engaged && Math.hypot(b.pos.x - knight.pos.x, b.pos.z - knight.pos.z) < r); }
 /** Writes the journey down. Never mid-fight or mid-scene, so returning is always to somewhere safe. */
 function autosave() {
   if (!['play', 'pause', 'map', 'shop'].includes(state) || fading || knight.hearts <= 0 || time < 1 || enemies.core || bossNear(24)) return;
@@ -393,7 +401,7 @@ function autosave() {
     beacons: shrine.beacons.filter((b) => b.awake).map((b) => b.zone), vines: shrine.vines.length, plate: shrine.plateDone, bosses: bosses.map((b) => b.alive), land: map.pack(),
     stones: world.stones.map((q) => q.awake), views: world.views.map((q) => q.used), visited: [...world.visited], revealed: [...world.revealed],
     camps: wild.camps.map((c) => c.state === 'cleared'), chests: wild.chests.map((c) => c.open),
-    cities: Object.fromEntries(CITY_LIST.map((c) => { const q = cities[c.id]; return [c.id, { seals: [...q.seals], read: [...q.read], seen: q.seen, mapped: q.mapped }]; })),
+    cities: Object.fromEntries(CITY_LIST.map((c) => { const q = cities[c.id]; return [c.id, { seals: [...q.seals], read: [...q.read], seen: q.seen, mapped: q.mapped, guarded: q.guarded }]; })),
     caveSeed, knowsVillage,
   });
 }
@@ -407,7 +415,7 @@ function restore(s: Save) {
   shrine.restore(s.beacons, s.vines, s.plate); if (s.plate) map.openBridge();
   map.unpack(s.land); sparkles.clear();
   world.restore(s.stones, s.views, s.visited, s.revealed); wild.restore(s.camps, s.chests);
-  for (const c of CITY_LIST) { const q = s.cities[c.id]; if (q) Object.assign(cities[c.id], { seals: [...q.seals], read: [...q.read], seen: q.seen, mapped: q.mapped }); }
+  for (const c of CITY_LIST) { const q = s.cities[c.id]; if (q) Object.assign(cities[c.id], { seals: [...q.seals], read: [...q.read], seen: q.seen, mapped: q.mapped, guarded: q.guarded ?? (c.id === 'fire' && !q.seals.every(Boolean)) }); }
   bosses.forEach((b, i) => { if (!s.bosses[i]) b.clear(); });
   if (map.walkable(s.x, s.z)) placeKnight(s.x, s.z, s.facing); else placeKnight(AT.start.x, AT.start.z, Math.PI);
   cam.pitch = 0.32; bag();
@@ -511,7 +519,7 @@ function nearestFoe(r: number) {
   foe.d = r;
   const see = (x: number, z: number) => { const d = Math.hypot(x - knight.pos.x, z - knight.pos.z); if (d < foe.d) { foe.d = d; foe.x = x; foe.z = z; } };
   for (const e of (cave ? cave.enemies : enemies).list) see(e.obj.position.x, e.obj.position.z);
-  if (!cave) for (const b of bosses) if (b.engaged) see(b.pos.x, b.pos.z);
+  for (const b of guardiansHere()) if (b.engaged) see(b.pos.x, b.pos.z);
   return foe.d < r;
 }
 /** Who can be struck at right now, and which of them Wren has marked. */
@@ -519,9 +527,8 @@ function pickTarget(dt: number) {
   const p = knight.pos;
   aim.begin(p.x, p.z);
   for (const e of (cave ? cave.enemies : enemies).list) { const q = e.obj.position; aim.add(e, q.x, q.y + (e.kind === 'core' ? 2 : e.kind === 'slime' ? 0.9 : 0.2), q.z, e.radius); }
-  if (!cave) {
-    for (const b of bosses) if (b.engaged) aim.add(b, b.pos.x, b.pos.y + b.tall * 0.55, b.pos.z, 1.1);
-  } else if (cave instanceof CityZone) cave.marks((ref, x, y, z, r) => aim.add(ref, x, y, z, r, 1.6));
+  for (const b of guardiansHere()) if (b.engaged) aim.add(b, b.pos.x, b.pos.y + b.tall * 0.55, b.pos.z, 1.1);
+  if (cave instanceof CityZone) cave.marks((ref, x, y, z, r) => aim.add(ref, x, y, z, r, 1.6));
   const [dx, dz] = readMove();
   aim.update(dt, dx || dz ? Math.atan2(dx, dz) : cam.yaw + Math.PI, settings.assist);
   const m = aim.target;
@@ -532,7 +539,7 @@ function watchFoes() {
   const p = knight.wpose;
   if (!p) return;
   p.alert = nearestFoe(COMBAT.alertRange);
-  sfx.tension += ((p.alert ? (bosses.some((b) => b.engaged) || enemies.core ? 1 : 0.6) : 0) - sfx.tension) * 0.02;
+  sfx.tension += ((p.alert ? (guardiansHere().some((b) => b.engaged) || enemies.core ? 1 : 0.6) : 0) - sfx.tension) * 0.02;
   const a = Math.atan2(foe.x - knight.pos.x, foe.z - knight.pos.z) - knight.facing, off = Math.atan2(Math.sin(a), Math.cos(a));
   p.gaze = p.alert && Math.abs(off) < 2 ? off : null;
 }
@@ -575,8 +582,17 @@ function doStrike(step: number) {
 
 /** One blade (or bud) strike from x, z toward f against the overworld bosses and enemies. True if it hurt anything. */
 function strike(x: number, z: number, f: number, range: number, half: number, fin: boolean, bud: boolean): boolean {
+  const any = strikeGuardians(x, z, f, range, half, fin, bud);
+  const killed = slashNumbers(enemies, fin, () => enemies.slash(x, z, f, range, half, (fin ? 2 : 1) * purse.power), bud);
+  if (killed.length) sfx.hit();
+  killed.forEach(onKill);
+  return any || hitAny;
+}
+/** The part of a blow that lands on the guardians of wherever she is. */
+function strikeGuardians(x: number, z: number, f: number, range: number, half: number, fin: boolean, bud: boolean): boolean {
   let any = false;
-  for (const b of bosses) {
+  const smoke = cave ? cave.puffs : puffs;
+  for (const b of guardiansHere()) {
     const h = b.slash(x, z, f, range, half, bud ? 0.5 : purse.power * (byWave ? 0.45 : 1));
     if (!h) continue;
     any = true;
@@ -589,30 +605,29 @@ function strike(x: number, z: number, f: number, range: number, half: number, fi
       continue;
     }
     fx.hit(bp.x - knight.dirX * 0.7, y, bp.z - knight.dirZ * 0.7, fin ? 0xffd36a : 0xfff1b0, fin, -knight.dirX, -knight.dirZ);
-    puffs.emit(bp.x, bp.z, 7, 0.9, 2.2);
+    smoke.emit(bp.x, bp.z, 7, 0.9, 2.2);
     if (h === 'kill') {
-      kills++; prog.add('kills'); prog.gain(XP.boss); prog.earn('giant'); prog.best('guardians', bosses.filter((q) => !q.alive).length); if (hurtless) prog.earn('clean'); saveT = 99;
+      kills++; prog.add('kills'); prog.gain(XP.boss); prog.earn('giant'); if (!cave) prog.best('guardians', bosses.filter((q) => !q.alive).length); if (hurtless) prog.earn('clean'); saveT = 99;
       loot(bp.x, bp.z, 8);
       visuals.kick(0.9); fx.impact.shatter(bp.x, bp.z, 4, 0xb040ff);
       sfx.chain(3); sfx.roar(); shake = 0.8; hitStop = 0.12; slowT = COMBAT.killSlowTime;
       blast(bp.x, 1.6, bp.z, 1, true); fx.blade.glow(bp.x, 0, bp.z, 11, 0xb07a30, 1.2);
       for (let i = 0; i < 3; i++) fx.blade.arc(bp.x - knight.dirX * 1.6, 1.5, bp.z - knight.dirZ * 1.6, knight.facing, 5.4, -1.1 + i * 1.05, i % 2 ? -1 : 1, 0xe09a34, 0xfff0c0, 0.7, i * 0.09);
-      puffs.emit(bp.x, bp.z, 70, 3, 5);
-      map.restoreCircle(bp.x, bp.z, 13);
+      smoke.emit(bp.x, bp.z, 70, 3, 5);
+      if (!cave) map.restoreCircle(bp.x, bp.z, 13);
       fx.ring(bp.x, bp.z, 10, 0xb6ff8a, 1);
-      for (let i = 0; i < 3; i++) life.dropHeart(bp.x + (Math.random() - 0.5) * 3, bp.z + (Math.random() - 0.5) * 3);
+      if (!cave) for (let i = 0; i < 3; i++) life.dropHeart(bp.x + (Math.random() - 0.5) * 3, bp.z + (Math.random() - 0.5) * 3);
       banner(`${b.name} falls!`);
+      if (cave instanceof CityZone) { cave.state.guarded = false; objEl.textContent = cave.objective(); prog.earn('forge'); for (const q of cave.enemies.list) q.hp = Math.min(q.hp, 1); if (cave.state.saved) cityWon(cave, 4200); }
     }
   }
-  const killed = slashNumbers(enemies, fin, () => enemies.slash(x, z, f, range, half, (fin ? 2 : 1) * purse.power), bud);
-  if (killed.length) sfx.hit();
-  killed.forEach(onKill);
-  return any || hitAny;
+  return any;
 }
 /** A blow inside a zone: its foes, then whatever else there can be broken. True if it hurt anything. */
 function zoneStrike(z: Zone, x: number, zz: number, f: number, range: number, half: number, dmg: number, fin: boolean) {
   const killed = slashNumbers(z.enemies, fin, () => z.enemies.slash(x, zz, f, range, half, dmg * purse.power));
   let any = hitAny;
+  if (strikeGuardians(x, zz, f, range, half, fin, false)) any = true;
   for (const e of killed) {
     const p = e.obj.position;
     kills++; prog.add('kills'); prog.gain(XP.zone); sfx.kill(); loot(p.x, p.z, e.maxHp > 2 ? 4 : 1); z.puffs.emit(p.x, p.z, 12, e.radius * 1.5, 3);
@@ -683,7 +698,7 @@ const waveHooks: WaveHooks = {
     let best = r, at: number | null = null;
     const see = (tx: number, tz: number) => { const d = Math.hypot(tx - x, tz - z), a = Math.atan2(tx - x, tz - z); if (d > 1 && d < best && Math.abs(Math.atan2(Math.sin(a - f), Math.cos(a - f))) < 0.9) { best = d; at = a; } };
     for (const e of (cave ? cave.enemies : enemies).list) see(e.obj.position.x, e.obj.position.z);
-    if (!cave) for (const b of bosses) if (b.alive) see(b.pos.x, b.pos.z);
+    for (const b of guardiansHere()) if (b.alive) see(b.pos.x, b.pos.z);
     return at;
   },
   strike(x, z, f, range, half, power) {
@@ -763,14 +778,14 @@ function startBossIntro(b: Boss) {
   wave.cancel(); knight.charging = 0; knight.block(false); knight.moving = false;
   state = 'boss';
   $('hud').style.opacity = '0';
-  const p = b.pos;
+  const p = b.pos, haz = (cave ? cave.enemies : enemies).haz, smoke = cave ? cave.puffs : puffs, fire = b.name === 'Cinder Colossus';
   bossIntro.start(b, Math.atan2(knight.pos.x - p.x, knight.pos.z - p.z), {
     cue(c) {
       if (c === 'beat') sfx.thump();
-      else if (c === 'stir') { sfx.rumble(); shake = 0.3; for (let i = 0; i < 6; i++) { const a = b.facing + Math.PI + (i - 2.5) * 0.55; enemies.haz.erupt(p.x + Math.sin(a) * 2.8, p.z + Math.cos(a) * 2.8, 0.6, 4, 1.2); } /* behind it, clear of the lens */ puffs.emit(p.x, p.z, 24, 3, 2); }
-      else if (c === 'land') { sfx.ultImpact(); shake = 1.1; hitStop = 0.08; fx.impact.shatter(p.x, p.z, 6, 0x58d0c0); fx.blade.glow(p.x, 0, p.z, 10, 0x2a8a80, 0.9); visuals.kick(0.8); blast(p.x, 0.5, p.z, 1); puffs.emit(p.x, p.z, 40, 5, 3); enemies.haz.wave(p.x, p.z, 10, () => {}); }
+      else if (c === 'stir') { sfx.rumble(); shake = 0.3; if (!fire) for (let i = 0; i < 6; i++) { const a = b.facing + Math.PI + (i - 2.5) * 0.55; haz.erupt(p.x + Math.sin(a) * 2.8, p.z + Math.cos(a) * 2.8, 0.6, 4, 1.2); } /* behind it, clear of the lens */ smoke.emit(p.x, p.z, 24, 3, 2); }
+      else if (c === 'land') { sfx.ultImpact(); shake = 1.1; hitStop = 0.08; fx.impact.shatter(p.x, p.z, 6, 0x58d0c0); fx.blade.glow(p.x, 0, p.z, 10, 0x2a8a80, 0.9); visuals.kick(0.8); blast(p.x, 0.5, p.z, 1); smoke.emit(p.x, p.z, 40, 5, 3); haz.wave(p.x, p.z, 10, () => {}); }
       else if (c === 'slam') thud(p.x + Math.sin(b.facing) * 2, p.z + Math.cos(b.facing) * 2, true);
-      else { sfx.roar(); shake = 1; hitStop = 0.1; visuals.kick(1); blast(p.x, 2.4, p.z, 1, true); fx.blade.glow(p.x, 0, p.z, 12, 0x7a30c0, 1.2); enemies.haz.wave(p.x, p.z, 14, () => {}); puffs.emit(p.x, p.z, 30, 3, 3); }
+      else { sfx.roar(); shake = 1; hitStop = 0.1; visuals.kick(1); blast(p.x, 2.4, p.z, 1, true); fx.blade.glow(p.x, 0, p.z, 12, fire ? 0xff6a1a : 0x7a30c0, 1.2); haz.wave(p.x, p.z, 14, () => {}); smoke.emit(p.x, p.z, 30, 3, 3); }
     },
     done() {
       state = 'play'; $('hud').style.opacity = '';
@@ -1102,7 +1117,13 @@ function undoSeal(z: CityZone, i: number) {
   if (c.seal === 'bell') sfx.bell(n); else { sfx.beacon(); if (c.seal === 'furnace') sfx.rumble(); }
   shake = Math.max(shake, 0.25); fx.ring(x, zz, 4.5, tone, 0.9); z.sparkles.emit(x, zz, 26, 2.4, 4); gain(0.4);
   objEl.textContent = z.objective(); prog.gain(XP.seal); saveT = 99;
+  if (!last && z.state.done === 3) { banner('All three furnaces burn. Something stirs at the great forge...'); sfx.rumble(); shake = 0.5; return; }
   if (!last) { banner(c.step.replace('#', `${n}`)); return; }
+  cityWon(z, 900);
+}
+/** A city is free: its gift, then its heart wakes `wait` ms later, a breath after the blow or the bell. */
+function cityWon(z: CityZone, wait: number) {
+  const c = z.city, tone = c.light[1];
   if (c.id === 'old' || c.id === 'mere') knight.maxHearts++;
   if (c.id === 'fire') purse.ember = CITY_GIFT.ember;
   prog.gain(XP.city); prog.earn('city1'); prog.best('cities', CITY_LIST.filter((q) => cities[q.id].saved).length);
@@ -1110,13 +1131,13 @@ function undoSeal(z: CityZone, i: number) {
   for (const e of [...z.enemies.list]) z.puffs.emit(e.obj.position.x, e.obj.position.z, 14, 1, 3);
   z.enemies.clear();
   const h = z.plan.heart;
-  window.setTimeout(() => { // a breath after the blow or the bell
+  window.setTimeout(() => {
     if (cave !== z || state !== 'play') { banner(c.won); return; }
     roll(heartScene({ x: h.x * S, z: h.z * S }, h.y * S, c.line, {
       stir() { sfx.rumble(); sfx.orb(); shake = 0.5; },
       wake() { sfx.beacon(); sfx.ultImpact(); shake = 0.8; blast(h.x * S, h.y * S, h.z * S, 1); fx.ring(h.x * S, h.z * S, 26, tone, 2); fx.blade.glow(h.x * S, 0.4, h.z * S, 22, tone, 2); },
     }, () => { banner(c.won); talk({ who: c.voice, text: c.says }); }));
-  }, 900);
+  }, wait);
 }
 
 let talkT = 0;
@@ -1169,7 +1190,7 @@ function enterZone(z: Zone) {
 }
 function enterCave() { enterZone(new CaveZone(caveSeed)); }
 function enterVillage() { knowsVillage = true; doorClear = false; enterZone(new VillageZone(purse.owned)); }
-function enterCity(id: CityId) { cities[id].seen = true; doorClear = false; const z = new CityZone(id, cities[id]); enterZone(z); z.onMapped = () => { const q = z.plan.pillar; sfx.beacon(); shake = 0.25; fx.ring(q.x * S, q.z * S, 6, CITIES[id].light[1], 0.8); z.sparkles.emit(q.x * S, q.z * S, 40, 1.5, 4); chartOf(z); banner('City map unlocked (M)'); }; chartOf(z); regionCard({ name: CITIES[id].name, sub: CITIES[id].sub }); }
+function enterCity(id: CityId) { cities[id].seen = true; doorClear = false; const z = new CityZone(id, cities[id]); enterZone(z); for (const b of z.bosses) { b.onImpact = scorch; b.onWarn = () => sfx.warn(); b.onPhase = () => { sfx.roar(); banner('The Colossus splits open! Fire falls from the crater!'); }; } z.onMapped = () => { const q = z.plan.pillar; sfx.beacon(); shake = 0.25; fx.ring(q.x * S, q.z * S, 6, CITIES[id].light[1], 0.8); z.sparkles.emit(q.x * S, q.z * S, 40, 1.5, 4); chartOf(z); banner('City map unlocked (M)'); }; chartOf(z); regionCard({ name: CITIES[id].name, sub: CITIES[id].sub }); }
 /** Through door `i` of the open world. */
 function toPlace(i: number) { if (fading) return; door = i; const to = DOORS[i].to; sfx.beacon(); visuals.kick(0.8); fadeTo(() => (to === 'village' ? enterVillage() : enterCity(to))); }
 const beenTo = (p: Place) => (p === 'village' ? knowsVillage : cities[p].seen);
@@ -1216,6 +1237,10 @@ function updateZone(dt: number, z: Zone) {
   knight.update(dt, z);
   tickWave(dt);
   z.enemies.update(dt, knight, z, (x, zz, e) => hurtBy(z.enemies, z.sparkles, x, zz, e));
+  for (const b of z.bosses ?? NONE) {
+    if (b.alive && !seen.has(b) && (b.engaged || (b.dormant && Math.hypot(knight.pos.x - b.pos.x, knight.pos.z - b.pos.z) < 15))) { startBossIntro(b); return; }
+    b.update(dt, knight, z, (x, zz) => hurtBy(z.enemies, z.sparkles, x, zz, undefined, b));
+  }
   if (talkT > 0 && (talkT -= dt) <= 0) talk(null);
   hud(z.prompt(knight.pos), dt);
   if (knight.hearts <= 0) endGame(false);
@@ -1240,7 +1265,9 @@ function hud(promptText: string, dt = 0.016) {
   $('budCount').textContent = buds.count ? `${buds.count}` : '';
   // Boss bar: another boss's call wins, then the Blight Core, then the Thorn Husk.
   const core = enemies.core;
-  if (cave) ui.boss(null);
+  const lord = cave?.bosses?.find((q) => q.engaged);
+  if (lord) ui.boss(lord.name, lord.hpFrac, dt);
+  else if (cave) ui.boss(null);
   else if (bossOverride) ui.boss(bossOverride.name, bossOverride.frac, dt);
   else if (core) ui.boss('Blight Core', core.hp / core.maxHp, dt);
   else ui.boss(null);
@@ -1452,7 +1479,7 @@ renderer.setAnimationLoop(() => {
   const fighting = state !== 'menu' && state !== 'story' && state !== 'end', bossFight = fighting && !cave && (state === 'boss' || !!enemies.core || bossNear(40));
   sfx.scene(state === 'end' ? null : fighting ? 'play' : 'title', bossFight, state === 'play' && !!knight.wpose?.alert);
   if (state === 'intro') { time += dt; merge.update(dt); if (enemies.core) enemies.poseCore(dt); knight.update(dt, map); }
-  if (state === 'boss') { time += dt; bossIntro.update(dt); enemies.haz.update(dt, null); knight.update(dt, map); }
+  if (state === 'boss') { time += dt; bossIntro.update(dt); (cave ? cave.enemies.haz : enemies.haz).update(dt, null); knight.update(dt, cave ?? map); }
   if (state === 'cine') {
     time += dt; cine.update(dt);
     if (!cave) { knight.update(dt, map); life.update(dt, knight.pos, map); }

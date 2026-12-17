@@ -73,10 +73,14 @@ export const CITY_LIST = Object.values(CITIES);
 
 /** What Wren has done in each city; it outlives the scene. */
 export class CityState {
+  /** `keeper`: the city has a guardian, which must fall after the last seal. */
+  constructor(private keeper = false) { this.guarded = keeper; }
+  /** The guardian still stands. */
+  guarded: boolean;
   seals = [false, false, false]; read = [false, false, false]; seen = false;
   /** She has touched the city's pillar, so its map is open to her. */
   mapped = false;
   get done() { return this.seals.filter(Boolean).length; }
-  get saved() { return this.done === 3; }
-  reset() { this.seals.fill(false); this.read.fill(false); this.seen = this.mapped = false; }
+  get saved() { return this.done === 3 && !this.guarded; }
+  reset() { this.guarded = this.keeper; this.seals.fill(false); this.read.fill(false); this.seen = this.mapped = false; }
 }

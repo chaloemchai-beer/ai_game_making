@@ -19,7 +19,7 @@ export type BossHit = 'armor' | 'hit' | 'kill' | null;
 type State = 'dead' | 'dormant' | 'intro' | 'walk' | 'move' | 'recover' | 'stagger' | 'dying';
 type HitFn = (x: number, z: number) => void;
 
-interface Move {
+export interface Move {
   track: Track;
   /** Seconds until it can act again (the tail of it is an opening). */
   end: number;

@@ -18,7 +18,7 @@ export interface Save {
   shards: number; tonics: number; ember: number; owned: string[];
   beacons: string[]; vines: number; plate: boolean; bosses: boolean[]; land: string;
   stones: boolean[]; views: boolean[]; visited: string[]; revealed: string[];
-  camps: boolean[]; chests: boolean[]; cities: Record<string, { seals: boolean[]; read: boolean[]; seen: boolean; mapped: boolean }>;
+  camps: boolean[]; chests: boolean[]; cities: Record<string, { seals: boolean[]; read: boolean[]; seen: boolean; mapped: boolean; guarded?: boolean }>;
   caveSeed: boolean; knowsVillage: boolean;
 }
 
@@ -68,6 +68,7 @@ const BADGES: Badge[] = [
   { id: 'roam', name: 'Wanderer', text: 'Visit 8 regions in one journey', tier: 2, icon: I.compass, stat: 'regions', goal: 8 },
   { id: 'city1', name: 'Hope Returns', text: 'Save a fallen city', tier: 2, icon: I.city },
   { id: 'city4', name: 'Four Hearts', text: 'Save all 4 cities in one journey', tier: 3, icon: I.city, stat: 'cities', goal: 4 },
+  { id: 'forge', name: 'Forgebreaker', text: 'Defeat the Cinder Colossus', tier: 3, icon: I.skull },
   { id: 'trade', name: 'Fair Trade', text: 'Buy something from Oren', tier: 1, icon: I.trade },
   { id: 'seed', name: 'Heart of the Cave', text: 'Find the heart seed in the cave', tier: 2, icon: I.heart },
   { id: 'lv5', name: 'Seasoned', text: 'Reach level 5', tier: 1, icon: I.star, stat: 'level', goal: 5 },
@@ -98,6 +99,12 @@ addText({
   Wanderer: ['Wanderer', 'นักพเนจร'], 'Visit # regions in one journey': ['Visit # regions in one journey', 'เยือน # ดินแดนในการเดินทางเดียว'],
   'Hope Returns': ['Hope Returns', 'ความหวังคืนมา'], 'Save a fallen city': ['Save a fallen city', 'กอบกู้เมืองที่ล่มสลาย 1 แห่ง'],
   'Four Hearts': ['Four Hearts', 'สี่ดวงใจ'], 'Save all # cities in one journey': ['Save all # cities in one journey', 'กอบกู้ครบ # เมืองในการเดินทางเดียว'],
+  Forgebreaker: ['Forgebreaker', 'ผู้พิชิตเตาหลอม'], 'Defeat the Cinder Colossus': ['Defeat the Cinder Colossus', 'ปราบยักษ์ศิลาเพลิง'],
+  'Cinder Colossus': ['Cinder Colossus', 'ยักษ์ศิลาเพลิง'], 'Keeper of the Great Forge': ['Keeper of the great forge', 'ผู้เฝ้าเตาหลอมใหญ่'],
+  'Cinder Colossus falls!': ['Cinder Colossus defeated', 'ปราบยักษ์ศิลาเพลิงแล้ว'], 'Parry! Cinder Colossus reels!': ['', ''],
+  'Defeat the Cinder Colossus at the great forge': ['The Cinder Colossus has woken. Defeat it at the great forge', 'ยักษ์ศิลาเพลิงตื่นแล้ว ไปปราบมันที่เตาหลอมใหญ่'],
+  'All three furnaces burn. Something stirs at the great forge...': ['All three furnaces burn. Something stirs at the great forge...', 'เตาหลอมทั้งสามลุกโชน มีบางสิ่งขยับที่เตาหลอมใหญ่...'],
+  'The Colossus splits open! Fire falls from the crater!': ['The Colossus splits open! Fire falls from the crater!', 'ร่างยักษ์ปริแตก! ไฟร่วงลงมาจากปล่องภูเขาไฟ!'],
   'Fair Trade': ['Fair Trade', 'ค้าขายเป็นธรรม'], 'Buy something from Oren': ['Buy something from Oren', 'ซื้อของจากโอเรน'],
   'Heart of the Cave': ['Heart of the Cave', 'หัวใจแห่งถ้ำ'], 'Find the heart seed in the cave': ['Find the heart seed in the cave', 'ค้นพบเมล็ดหัวใจในถ้ำ'],
   Seasoned: ['Seasoned', 'ช่ำชอง'], 'Guardian of the Grove': ['Guardian of the Grove', 'ผู้พิทักษ์พงไพร'], 'Reach level #': ['Reach level #', 'ไปถึงเลเวล #'],

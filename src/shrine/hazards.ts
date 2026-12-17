@@ -67,6 +67,9 @@ export class Hazards {
   private m = new THREE.Matrix4(); private q = new THREE.Quaternion(); private e = new THREE.Euler(); private v = new THREE.Vector3(); private s = new THREE.Vector3();
   /** Ground height, where it isn't flat. */
   ground: ((x: number, z: number) => number) | null = null;
+  /** The floor is flat plates at different heights: warnings lie on the highest they touch. */
+  private stepped = false;
+  top(x: number, z: number, r: number) { const g = this.ground; return g ? Math.max(g(x, z), g(x + r, z), g(x - r, z), g(x, z + r), g(x, z - r)) : 0; }
   /** A thrown boulder landed. */
   onBurst: HitFn = () => {};
 
@@ -76,12 +79,12 @@ export class Hazards {
     const ring = new THREE.CylinderGeometry(1, 1.04, 1, 64, 1, true).translate(0, 0.5, 0);
     for (let i = 0; i < 3; i++) {
       const mat = new THREE.ShaderMaterial({
-        transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, uniforms: { uA: { value: 0 }, uT: { value: 0 } },
+        transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, uniforms: { uA: { value: 0 }, uT: { value: 0 }, uDeep: { value: new THREE.Color(0.22, 0.02, 0.42) }, uHot: { value: new THREE.Color(0.95, 0.45, 1) } },
         vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-        fragmentShader: `uniform float uA, uT; varying vec2 vUv; float h(vec2 p){ p.x = mod(p.x, 64.0); p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+        fragmentShader: `uniform float uA, uT; uniform vec3 uDeep, uHot; varying vec2 vUv; float h(vec2 p){ p.x = mod(p.x, 64.0); p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
           float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
           void main(){ float q = n(vec2(vUv.x * 64.0, vUv.y * 2.4 - uT * 3.4)) * 0.65 + n(vec2(vUv.x * 192.0, vUv.y * 5.0 - uT * 6.0)) * 0.35, f = smoothstep(0.0, 0.45, 1.05 - vUv.y * 1.25 - q * 0.85);
-            vec3 c = mix(vec3(0.22, 0.02, 0.42), vec3(0.95, 0.45, 1.0), smoothstep(0.35, 1.0, f) * (1.0 - vUv.y)) + vec3(1.0, 0.8, 1.0) * pow(clamp(1.0 - vUv.y, 0.0, 1.0), 14.0); gl_FragColor = vec4(c * f, f * uA); }`,
+            vec3 c = mix(uDeep, uHot, smoothstep(0.35, 1.0, f) * (1.0 - vUv.y)) + vec3(1.0, 0.8, 1.0) * pow(clamp(1.0 - vUv.y, 0.0, 1.0), 14.0); gl_FragColor = vec4(c * f, f * uA); }`,
       });
       const mesh = new THREE.Mesh(ring, mat); mesh.visible = false; scene.add(mesh);
       this.waves.push({ x: 0, z: 0, r: -1, max: 1, done: true, hit: () => {}, mesh });
@@ -92,7 +95,7 @@ export class Hazards {
     const rg = new THREE.IcosahedronGeometry(0.75, 1), p = rg.attributes.position;
     for (let i = 0; i < p.count; i++) { const k = 1 + 0.22 * Math.sin(p.getX(i) * 7 + p.getY(i) * 5) * Math.cos(p.getZ(i) * 6); p.setXYZ(i, p.getX(i) * k, p.getY(i) * k, p.getZ(i) * k); }
     const rm = new THREE.MeshStandardMaterial({ color: 0x7d8a86, roughness: 1, flatShading: true });
-    for (let i = 0; i < 2; i++) { const mesh = new THREE.Mesh(rg, rm); mesh.castShadow = true; mesh.visible = false; scene.add(mesh); this.rocks.push({ mesh, from: new THREE.Vector3(), to: new THREE.Vector3(), t: 0, dur: 0, wait: 0 }); }
+    for (let i = 0; i < 6; i++) { const mesh = new THREE.Mesh(rg, rm); mesh.castShadow = true; mesh.visible = false; scene.add(mesh); this.rocks.push({ mesh, from: new THREE.Vector3(), to: new THREE.Vector3(), t: 0, dur: 0, wait: 0 }); }
   }
 
   add(z: HazardDef) {
@@ -104,7 +107,7 @@ export class Hazards {
       mesh.rotation.y = yaw;
       const cx = z.x + (line ? Math.sin(yaw) * z.r / 2 : 0), cz = z.z + (line ? Math.cos(yaw) * z.r / 2 : 0), gh = this.ground;
       mesh.position.set(cx, 0.07, cz);
-      if (gh) { // lie along the slope
+      if (gh && this.stepped) { mesh.quaternion.setFromAxisAngle(this.v.set(0, 1, 0), yaw); mesh.position.y = this.top(cx, cz, (line ? z.w ?? 1 : z.r) * 0.9) + 0.06; } else if (gh) { // lie along the slope
         const e = 0.8, nx = gh(cx - e, cz) - gh(cx + e, cz), nz = gh(cx, cz - e) - gh(cx, cz + e);
         mesh.position.y = gh(cx, cz) + 0.08;
         mesh.quaternion.setFromUnitVectors(this.v.set(0, 1, 0), this.s.set(nx, e * 2, nz).normalize()).multiply(this.q.setFromAxisAngle(this.v.set(0, 1, 0), yaw));
@@ -112,6 +115,13 @@ export class Hazards {
       mesh.visible = true;
     }
     this.live.push({ ...z, t: 0, mesh });
+  }
+
+  /** Turns the shockwaves and boulders from blight to fire (the lava golem's arena). */
+  kindle() {
+    this.stepped = true;
+    for (const w of this.waves) { const u = (w.mesh.material as THREE.ShaderMaterial).uniforms; u.uDeep.value.setRGB(0.75, 0.08, 0.01); u.uHot.value.setRGB(1.7, 0.75, 0.16); }
+    const m = this.rocks[0].mesh.material as THREE.MeshStandardMaterial; m.color.setHex(0x3a2620); m.emissive.setHex(0xff4a10); m.emissiveIntensity = 1.1;
   }
 
   /** Drops whatever `owner` still had coming (it was stunned or killed). */
@@ -172,7 +182,7 @@ export class Hazards {
       const k = w.r / w.max;
       w.mesh.visible = k < 1;
       if (k >= 1) { w.r = -1; continue; }
-      w.mesh.position.set(w.x, 0.02, w.z); w.mesh.scale.set(w.r, 1.25 * (1 - k * 0.45), w.r);
+      w.mesh.position.set(w.x, 0.02 + (this.stepped ? this.top(w.x, w.z, 0) : 0), w.z); w.mesh.scale.set(w.r, 1.25 * (1 - k * 0.45), w.r);
       (w.mesh.material as THREE.ShaderMaterial).uniforms.uA.value = 1 - k * k; (w.mesh.material as THREE.ShaderMaterial).uniforms.uT.value += dt;
       if (kp && !w.done && !knight!.airborne && Math.abs(Math.hypot(kp.x - w.x, kp.z - w.z) - w.r) < 0.6) { w.done = true; w.hit(w.x, w.z); }
     }

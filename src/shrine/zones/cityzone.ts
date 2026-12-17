@@ -4,6 +4,7 @@ import { Sparkles } from '../../game/effects';
 import { CITIES, type City, type CityId, type CityState } from '../cities';
 import { S } from '../map';
 import { lightmapOf, RANGE, unwrap } from '../lightmap';
+import { LavaGolem } from '../golem';
 import type { MapMarker } from '../hud';
 import { pillar, Site, type CityPlan, type Solid } from './citykit';
 import { buildFireCity } from './firecity';
@@ -51,6 +52,9 @@ export class CityZone implements Zone {
   readonly enemies: Enemies; readonly sparkles: Sparkles; readonly puffs: Sparkles;
   readonly spawn; readonly ceiling = Infinity; readonly bounds: [number, number, number];
   readonly plan: CityPlan;
+  readonly bosses: LavaGolem[] = [];
+  /** Floor height (m), where a city has raised plates. */
+  height?: (x: number, z: number) => number;
   private walls: Walls; private portal: Portal;
   private awake: number; private stirred = [false, false, false]; private nestT = [4, 4, 4];
 
@@ -72,6 +76,10 @@ export class CityZone implements Zone {
     this.portal = new Portal(this.scene, p.gate.x * S, 0.02, p.gate.z * S, Math.PI, false, 'village', 'The Verdant Reach', [0x1c4a30, 0x8fd05a, 0xe0ffb0]);
     this.enemies = new Enemies(this.scene, p.skin);
     if (!state.saved) p.roam.forEach((q, i) => { if (i % 2) return this.put(i === 3 ? 'wisp' : 'slime', q.x, q.z); this.put('slime', q.x, q.z); this.put('slime', q.x + 1.6, q.z + 0.8); });
+    if (id === 'fire') this.height = (x, z) => { const d = Math.hypot(x, z); return d < 8 ? 0.71 : d < 14.5 ? 0.39 : d < 28.2 ? 0.23 : 0; }; // the forge's stepped floor
+    if (id === 'fire' && state.guarded) { // asleep before the great forge, facing the road in
+      const g = new LavaGolem(this.scene, this.enemies.haz); g.lit = state.done === 3; g.spawn(0, 8 * S, 0); this.bosses.push(g);
+    }
     this.sparkles = new Sparkles(this.scene, 0xb6ff6a, 260); this.puffs = new Sparkles(this.scene, 0x8a7a8a, 160, 0.45, 'smoke');
   }
   private tick: (t: number) => void;
@@ -115,8 +123,8 @@ export class CityZone implements Zone {
     const l = this.loreAt(p); if (l >= 0) { this.state.read[l] = true; return { talk: { who: this.city.lore[l].name, text: this.city.lore[l].text }, sound: 'chime' }; }
     return this.near(p, this.plan.gate, 3.6) ? { exit: true } : null;
   }
-  /** Marks a seal done. True when it was the last. */
-  finish(i: number) { this.state.seals[i] = true; this.plan.seals[i].set(true); return this.state.saved; }
+  /** Marks a seal done. True when that saved the city; with a guardian left, it wakes instead. */
+  finish(i: number) { this.state.seals[i] = true; this.plan.seals[i].set(true); if (this.state.done === 3) for (const b of this.bosses) b.lit = true; return this.state.saved; }
 
   /** A blow against the nests: where it landed, and which one (if any) it finished. */
   smash(x: number, z: number, angle: number, range: number, half: number, dmg: number) {
@@ -132,12 +140,13 @@ export class CityZone implements Zone {
   /** Things besides foes worth aiming at. */
   marks(add: (ref: object, x: number, y: number, z: number, r: number) => void) { for (const s of this.plan.seals) if (s.hp > 0) add(s, s.x * S, s.y, s.z * S, 2); }
 
-  objective() { return this.state.saved ? 'The city is at peace. The portal leads back out' : this.city.goal.replace('#', `${this.state.done}`); }
+  objective() { return this.state.done === 3 && this.state.guarded ? 'Defeat the Cinder Colossus at the great forge' : this.state.saved ? 'The city is at peace. The portal leads back out' : this.city.goal.replace('#', `${this.state.done}`); }
   markers(): MapMarker[] {
     const m: MapMarker[] = [{ x: this.plan.gate.x * S, z: this.plan.gate.z * S, kind: 'exit' }, { x: this.plan.pillar.x * S, z: this.plan.pillar.z * S, kind: this.state.mapped ? 'stoneOn' : 'stone' }], kind = this.city.seal === 'nest' ? 'nest' : this.city.seal === 'bell' ? 'bell' : 'beacon';
     this.plan.seals.forEach((q, i) => { if (!this.state.seals[i]) m.push({ x: q.x * S, z: q.z * S, kind }); });
     this.plan.lore.forEach((q, i) => { if (!this.state.read[i]) m.push({ x: q.x * S, z: q.z * S, kind: 'memory' }); });
     for (const e of this.enemies.list) m.push({ x: e.obj.position.x, z: e.obj.position.z, kind: 'enemy' });
+    for (const b of this.bosses) if (b.alive && b.lit) m.push({ x: b.pos.x, z: b.pos.z, kind: 'boss' });
     return m;
   }
 
@@ -164,7 +173,7 @@ export class CityZone implements Zone {
   bakeJob() {
     const s = this.site, L = s.sunlight!, E = this.plan.R + 10, charts = s.boxes();
     unwrap(s.statics.map((m) => m.geometry), charts, E);
-    return { scene: this.scene, land: s.land, charts, E, ground: s.flats.slice(0, 1).map((m) => m.geometry), sun: { dir: new THREE.Vector3(...L.from), color: new THREE.Color(L.sun), power: L.power }, sky: new THREE.Color(L.sky), below: new THREE.Color(L.below), hemi: L.hemi, lamps: s.lamps, hide: [...this.enemies.list.flatMap((e) => [e.obj, e.blob]), ...s.flats] };
+    return { scene: this.scene, land: s.land, charts, E, ground: s.flats.slice(0, 1).map((m) => m.geometry), sun: { dir: new THREE.Vector3(...L.from), color: new THREE.Color(L.sun), power: L.power }, sky: new THREE.Color(L.sky), below: new THREE.Color(L.below), hemi: L.hemi, lamps: s.lamps, hide: [...this.enemies.list.flatMap((e) => [e.obj, e.blob]), ...this.bosses.map((b) => b.obj), ...s.flats] };
   }
-  dispose() { disposeScene(this.scene); }
+  dispose() { for (const b of this.bosses) b.dispose(); disposeScene(this.scene); }
 }

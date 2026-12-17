@@ -1,6 +1,7 @@
 import type * as THREE from 'three';
 import type { Ground } from '../map';
 import type { Enemies } from '../enemies';
+import type { Boss } from '../boss';
 import type { Sparkles } from '../../game/effects';
 import type { MapMarker } from '../hud';
 
@@ -25,6 +26,8 @@ export interface Zone extends Ground {
   readonly title: string;
   scene: THREE.Scene;
   enemies: Enemies;
+  /** Guardians of this place, if any. */
+  bosses?: Boss[];
   sparkles: Sparkles;
   puffs: Sparkles;
   /** Where Wren appears on entering, facing the zone. */
