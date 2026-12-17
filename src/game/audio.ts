@@ -1,10 +1,24 @@
-/** All sound is synthesized with Web Audio: filtered noise for air, steel and earth, oscillators for tone. */
+import { SoundBank, type Track } from './soundbank';
+
+/** Recorded sounds when they have loaded; otherwise Web Audio synthesis: filtered noise for air, steel and earth, oscillators for tone. */
 export class Sfx {
   private ctx: AudioContext | null = null;
   private master!: GainNode; private music!: GainNode; private fx!: GainNode; private room!: ConvolverNode;
   private noiseBuf!: AudioBuffer;
   private musicTimer = 0; private nextBar = 0; private bar = 0; private nextBeat = 0; private beat = 0;
   private wind: GainNode | null = null;
+  private bank: SoundBank | null = null; private calmAt = 0;
+  constructor(private recorded = false) {}
+  /** Picks the score and ambience for what is happening; call once a frame. `mood` null is silence. */
+  scene(mood: 'title' | 'play' | null, boss = false, alert = false) {
+    const b = this.bank; if (!b) return;
+    const t = performance.now();
+    if (alert) this.calmAt = t + 4500; // the drums linger a moment after the last foe falls
+    const track: Track | null = mood !== 'play' ? mood : boss ? 'boss' : t < this.calmAt ? 'battle' : 'explore';
+    b.track(track); b.ambience(mood === 'play' ? this.dreadK : mood === 'title' ? 0 : -1);
+    if (b.ready && this.musicTimer) this.stopMusic(); // recorded score is in: retire the synthesized one
+  }
+  wave() { this.bank?.play('wave') || this.dash(); }
   private vol = { master: 0.8, music: 0.6, effects: 0.9 };
   muted = false;
   tempo = 0.25; // kept for the older arena mode
@@ -55,6 +69,7 @@ export class Sfx {
     this.room = c.createConvolver(); this.room.buffer = ir;
     const wet = c.createGain(); wet.gain.value = 0.5; this.room.connect(wet).connect(this.master);
     this.setVolumes(this.vol.master, this.vol.music, this.vol.effects);
+    if (this.recorded) this.bank = new SoundBank(c, this.fx, this.music);
   }
 
   setVolumes(master: number, music: number, effects: number) {
@@ -88,18 +103,19 @@ export class Sfx {
   jump() { this.hiss(0.2, 'bandpass', 500, 1400, 0.9, 0.1, 0, 0.04); }
   dash() { this.hiss(0.34, 'bandpass', 380, 1500, 1, 0.22, 0, 0.08); this.hiss(0.2, 'lowpass', 500, 120, 0.7, 0.14, 0.18); }
   // steel
-  slash() { this.hiss(0.2, 'bandpass', 900, 4200, 1.4, 0.34, 0, 0.07); this.hiss(0.16, 'highpass', 5200, 7800, 0.7, 0.05, 0.04, 0.05); }
-  heavy() { this.hiss(0.3, 'bandpass', 420, 1900, 1.1, 0.42, 0, 0.1); this.tone(92, 0.34, 'sine', 0.36, 38); }
-  hit() { this.hiss(0.11, 'lowpass', 2400, 240, 1, 0.6); this.tone(150, 0.13, 'triangle', 0.3, 58); this.hiss(0.05, 'highpass', 4200, 3000, 0.8, 0.14); }
-  kill() { this.hiss(0.42, 'lowpass', 1500, 110, 1.2, 0.5); this.hiss(0.5, 'bandpass', 700, 220, 2.5, 0.2, 0.06); this.tone(96, 0.4, 'sine', 0.3, 36); }
-  block() { this.hiss(0.09, 'bandpass', 1700, 900, 2, 0.5); this.tone(210, 0.16, 'triangle', 0.28, 120); this.tone(78, 0.2, 'sine', 0.35, 46); }
-  parry() { for (const [f, v] of [[1870, 0.13], [2790, 0.1], [4130, 0.06], [5320, 0.035]]) this.tone(f, 0.7, 'sine', v, f * 0.995, 0, this.room, 0.002); this.hiss(0.06, 'highpass', 5000, 3000, 1, 0.4); this.tone(110, 0.22, 'sine', 0.4, 44); }
-  hurt() { this.hiss(0.16, 'lowpass', 1100, 180, 1, 0.55); this.tone(84, 0.3, 'sine', 0.45, 40); }
+  slash() { if (this.bank?.any(['slash1', 'slash2'], 0.6)) return; this.hiss(0.2, 'bandpass', 900, 4200, 1.4, 0.34, 0, 0.07); this.hiss(0.16, 'highpass', 5200, 7800, 0.7, 0.05, 0.04, 0.05); }
+  heavy() { if (this.bank?.play('heavy', 0.85)) return; this.hiss(0.3, 'bandpass', 420, 1900, 1.1, 0.42, 0, 0.1); this.tone(92, 0.34, 'sine', 0.36, 38); }
+  hit() { if (this.bank?.any(['hit1', 'hit2'], 0.8)) return; this.hiss(0.11, 'lowpass', 2400, 240, 1, 0.6); this.tone(150, 0.13, 'triangle', 0.3, 58); this.hiss(0.05, 'highpass', 4200, 3000, 0.8, 0.14); }
+  kill() { if (this.bank?.play('kill', 0.7)) return; this.hiss(0.42, 'lowpass', 1500, 110, 1.2, 0.5); this.hiss(0.5, 'bandpass', 700, 220, 2.5, 0.2, 0.06); this.tone(96, 0.4, 'sine', 0.3, 36); }
+  block() { if (this.bank?.play('block', 0.85)) return; this.hiss(0.09, 'bandpass', 1700, 900, 2, 0.5); this.tone(210, 0.16, 'triangle', 0.28, 120); this.tone(78, 0.2, 'sine', 0.35, 46); }
+  parry() { if (this.bank?.play('parry', 0.8)) return; for (const [f, v] of [[1870, 0.13], [2790, 0.1], [4130, 0.06], [5320, 0.035]]) this.tone(f, 0.7, 'sine', v, f * 0.995, 0, this.room, 0.002); this.hiss(0.06, 'highpass', 5000, 3000, 1, 0.4); this.tone(110, 0.22, 'sine', 0.4, 44); }
+  hurt() { if (this.bank?.play('hurt', 0.9)) return; this.hiss(0.16, 'lowpass', 1100, 180, 1, 0.55); this.tone(84, 0.3, 'sine', 0.45, 40); }
   warn() { const t = performance.now(); if (t - this.warnAt < 160) return; this.warnAt = t; this.hiss(0.3, 'bandpass', 240, 620, 5, 0.26, 0, 0.16); this.tone(70, 0.3, 'sawtooth', 0.05, 96, 0, undefined, 0.15); }
   private warnAt = 0;
   // earth and beasts
-  rumble() { this.hiss(1.3, 'lowpass', 190, 50, 1, 0.85, 0, 0.03); this.tone(44, 1.1, 'sine', 0.5, 26); this.hiss(0.5, 'lowpass', 900, 200, 0.8, 0.3); }
+  rumble() { if (this.bank?.play('rumble', 0.9)) return; this.hiss(1.3, 'lowpass', 190, 50, 1, 0.85, 0, 0.03); this.tone(44, 1.1, 'sine', 0.5, 26); this.hiss(0.5, 'lowpass', 900, 200, 0.8, 0.3); }
   roar() {
+    if (this.bank?.play('roar', 0.85)) return;
     const c = this.ctx; if (!c) return;
     const t = c.currentTime, g = c.createGain(), f = c.createBiquadFilter(), sh = c.createWaveShaper(), k = new Float32Array(257);
     for (let i = 0; i < 257; i++) k[i] = Math.tanh(((i - 128) / 128) * 5); sh.curve = k; f.type = 'lowpass'; f.Q.value = 3;
@@ -113,30 +129,30 @@ export class Sfx {
   thump() { const n = this.ctx?.currentTime ?? 0; this.tone(58, 0.3, 'sine', 0.6, 34); this.tone(54, 0.28, 'sine', 0.42, 32, n + 0.22); }
   // light
   orb() { this.hiss(0.6, 'bandpass', 700, 2400, 4, 0.08, 0, 0.35); this.tone(220, 0.6, 'sine', 0.05, 330, 0, undefined, 0.3); }
-  heart() { const n = this.ctx?.currentTime ?? 0; this.bellTone(659, 0.06, 1.2, n); this.bellTone(988, 0.05, 1.4, n + 0.09); }
+  heart() { if (this.bank?.play('heal', 0.55)) return; const n = this.ctx?.currentTime ?? 0; this.bellTone(659, 0.06, 1.2, n); this.bellTone(988, 0.05, 1.4, n + 0.09); }
   chain(n: number) { const t = this.ctx?.currentTime ?? 0; [392, 587, 784].forEach((f, i) => this.bellTone(f * (1 + n * 0.02), 0.07, 2, t + i * 0.11)); this.tone(98, 1.4, 'sine', 0.16, 97, 0, this.room, 0.1); }
-  beacon() { const t = this.ctx?.currentTime ?? 0; [196, 294, 392, 587, 784].forEach((f, i) => this.bellTone(f, 0.1, 3.4, t + i * 0.16)); this.hiss(2.2, 'bandpass', 300, 2600, 0.8, 0.16, 0, 0.9, this.room); this.tone(49, 2.6, 'sine', 0.4, 48, 0, undefined, 0.3); }
+  beacon() { if (this.bank?.play('beacon', 0.5, 0.02)) return; const t = this.ctx?.currentTime ?? 0; [196, 294, 392, 587, 784].forEach((f, i) => this.bellTone(f, 0.1, 3.4, t + i * 0.16)); this.hiss(2.2, 'bandpass', 300, 2600, 0.8, 0.16, 0, 0.9, this.room); this.tone(49, 2.6, 'sine', 0.4, 48, 0, undefined, 0.3); }
   bell(n: number) { const f = 196 * [1, 1, 1.189, 1.498][n]; for (const [k, v, d] of [[0.5, 0.22, 5], [1, 0.3, 4.2], [1.19, 0.12, 3], [2, 0.16, 2.8], [2.51, 0.1, 2], [4.1, 0.05, 1]]) this.tone(f * k, d, 'sine', v, undefined, 0, this.room, 0.004); this.hiss(0.05, 'bandpass', 3200, 2200, 1, 0.3); }
   // Verdant Judgment
   ultDraw() { this.hiss(0.7, 'highpass', 3200, 7800, 2, 0.12, 0, 0.3, this.room); this.tone(1480, 1.6, 'sine', 0.05, 1475, 0, this.room, 0.1); this.tone(55, 1.4, 'sine', 0.35, 58, 0, undefined, 0.4); }
   ultWhirl() { for (let i = 0; i < 3; i++) this.hiss(0.34, 'bandpass', 500 + i * 150, 2600 + i * 500, 1.2, 0.34, i * 0.27, 0.14); this.tone(73, 1, 'sawtooth', 0.06, 147, 0, this.room, 0.5); }
   ultLeap() { this.hiss(0.9, 'bandpass', 300, 3800, 0.9, 0.4, 0, 0.45); this.tone(110, 0.9, 'triangle', 0.12, 440, 0, this.room, 0.4); }
   ultDive() { this.hiss(0.2, 'bandpass', 5200, 700, 0.8, 0.6); }
-  ultImpact() { this.hiss(2.2, 'lowpass', 3000, 45, 0.9, 1, 0, 0.004); this.hiss(1.6, 'lowpass', 1400, 60, 1, 0.5, 0, 0.004, this.room); this.tone(60, 1.9, 'sine', 0.9, 22); const t = this.ctx?.currentTime ?? 0; [196, 294, 440].forEach((f, i) => this.bellTone(f, 0.08, 4, t + 0.12 + i * 0.05)); }
-  win() { this.beacon(); }
-  lose() { const t = this.ctx?.currentTime ?? 0; [294, 262, 220, 147].forEach((f, i) => this.tone(f, 2.2, 'triangle', 0.1, f * 0.99, t + i * 0.5, this.room, 0.2)); }
+  ultImpact() { if (this.bank?.play('impact', 1, 0.02)) { this.tone(60, 1.9, 'sine', 0.6, 22); return; } this.hiss(2.2, 'lowpass', 3000, 45, 0.9, 1, 0, 0.004); this.hiss(1.6, 'lowpass', 1400, 60, 1, 0.5, 0, 0.004, this.room); this.tone(60, 1.9, 'sine', 0.9, 22); const t = this.ctx?.currentTime ?? 0; [196, 294, 440].forEach((f, i) => this.bellTone(f, 0.08, 4, t + 0.12 + i * 0.05)); }
+  win() { if (this.bank?.play('win', 0.9, 0)) return; this.beacon(); }
+  lose() { if (this.bank?.play('lose', 0.9, 0)) return; const t = this.ctx?.currentTime ?? 0; [294, 262, 220, 147].forEach((f, i) => this.tone(f, 2.2, 'triangle', 0.1, f * 0.99, t + i * 0.5, this.room, 0.2)); }
   // older arena mode
   pulse() { this.hiss(0.3, 'bandpass', 400, 1400, 1, 0.2); } pickup() { this.tone(900, 0.1, 'triangle', 0.08, 1400); } rain() { this.hiss(0.4, 'highpass', 3000, 5000, 1, 0.1); } levelUp() { this.heart(); }
 
   // ---- score: slow modal pads and a plucked line; drums join a fight ----
   startMusic() {
-    const c = this.ctx; if (!c) return;
+    const c = this.ctx; if (!c || this.bank?.ready) return;
     this.stopMusic();
     this.bar = 0; this.nextBar = c.currentTime + 0.2; this.beat = 0; this.nextBeat = c.currentTime + 0.2;
     if (!this.wind) { const s = c.createBufferSource(), f = c.createBiquadFilter(), l = c.createOscillator(), lg = c.createGain(); this.wind = c.createGain(); this.wind.gain.value = 0.05; s.buffer = this.noiseBuf; s.loop = true; f.type = 'bandpass'; f.frequency.value = 420; f.Q.value = 0.7; l.frequency.value = 0.07; lg.gain.value = 190; l.connect(lg).connect(f.frequency); s.connect(f).connect(this.wind).connect(this.fx); s.start(); l.start(); }
     this.musicTimer = window.setInterval(() => this.schedule(), 200);
   }
-  stopMusic() { clearInterval(this.musicTimer); }
+  stopMusic() { clearInterval(this.musicTimer); this.musicTimer = 0; this.wind?.gain.setTargetAtTime(this.bank?.ready ? 0.0001 : 0.05, this.ctx!.currentTime, 0.6); }
   private pad(f: number, t: number, dur: number, vol: number) {
     const c = this.ctx!, g = c.createGain(), lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.Q.value = 0.4;
     lp.frequency.setValueAtTime(260, t); lp.frequency.linearRampToValueAtTime(900 + this.tension * 900, t + dur * 0.5); lp.frequency.linearRampToValueAtTime(240, t + dur);

@@ -2,6 +2,7 @@
 node_modules/
 dist/
 .claude/worktrees/
+.env
 
 # Blender working files (too large for git; the game uses public/models/*.glb)
 art/*.blend

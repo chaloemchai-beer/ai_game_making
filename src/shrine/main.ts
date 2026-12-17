@@ -91,7 +91,9 @@ const life = new Life(scene);
 const fx = new Effects(scene);
 const sparkles = new Sparkles(scene, 0xb6ff6a);
 const puffs = new Sparkles(scene, 0x4a3458, 300, 0.45, 'smoke');
-const sfx = new Sfx();
+const sfx = new Sfx(true);
+// Browsers hold audio until the player acts, so the title theme starts on the first click or key.
+for (const ev of ['pointerdown', 'keydown']) addEventListener(ev, () => sfx.init(), { once: true });
 const wave = new SwordWave(scene);
 const waveTip = new THREE.Vector3();
 Enemies.onWarn = () => sfx.warn();
@@ -579,7 +581,8 @@ function throwWave() {
   tutorial.did('wave');
   startTrail(1);
   sfx.slash();
-  if (heavy) { sfx.heavy(); sfx.dash(); visuals.kick(0.3); }
+  if (heavy) { sfx.heavy(); visuals.kick(0.3); }
+  sfx.wave();
   shake = Math.max(shake, heavy ? 0.3 : 0.12);
 }
 /** Turns Wren toward the nearest foe within `r` and `arc` of where the camera looks, else along the view. */
@@ -1355,6 +1358,8 @@ renderer.setAnimationLoop(() => {
   if (state === 'play') { pickTarget(dt); update(dt); watchFoes(); tutorial.tick(dt); } else aim.hide();
   if (state === 'story') story.tick(dt);
   countFrames(now);
+  const fighting = state !== 'menu' && state !== 'story' && state !== 'end', bossFight = fighting && !cave && (state === 'boss' || !!enemies.core || bosses.some((b) => b.engaged));
+  sfx.scene(state === 'end' ? null : fighting ? 'play' : 'title', bossFight, state === 'play' && !!knight.wpose?.alert);
   if (state === 'intro') { time += dt; merge.update(dt); if (enemies.core) enemies.poseCore(dt); knight.update(dt, map); }
   if (state === 'boss') { time += dt; bossIntro.update(dt); enemies.haz.update(dt, null); knight.update(dt, map); }
   if (state === 'cine') {
@@ -1411,4 +1416,4 @@ renderer.setAnimationLoop(() => {
 });
 
 // Dev-only handles for play-testing from the console.
-if (import.meta.env.DEV) Object.assign(window, { aim, dread, knight, map, enemies, shrine, renderer, scene, visuals, husk, heart, warden, bosses, bossIntro, startBossIntro, cine, buds, ult, doUlt, story, tutorial, settings, purse, shop, openShop, closeShop, doSlash, swordTrail, wave, waveKey, tickWave, cam, ui, bossBar, merge, wild, far, cities, toPlace, DOORS, groundY, fx, sparkles, puffs, world, worldMap, openMap, closeMap, startVista, startIntro: () => startIntro(), zones: { enterCave, enterVillage, enterCity, leaveZone, interact, get cave() { return cave; } } });
+if (import.meta.env.DEV) Object.assign(window, { sfx, aim, dread, knight, map, enemies, shrine, renderer, scene, visuals, husk, heart, warden, bosses, bossIntro, startBossIntro, cine, buds, ult, doUlt, story, tutorial, settings, purse, shop, openShop, closeShop, doSlash, swordTrail, wave, waveKey, tickWave, cam, ui, bossBar, merge, wild, far, cities, toPlace, DOORS, groundY, fx, sparkles, puffs, world, worldMap, openMap, closeMap, startVista, startIntro: () => startIntro(), zones: { enterCave, enterVillage, enterCity, leaveZone, interact, get cave() { return cave; } } });
