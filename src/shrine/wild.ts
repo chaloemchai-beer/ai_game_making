@@ -112,6 +112,7 @@ export class Wild {
   private toWorld() { for (const l of [this.camps, this.chests, this.near]) for (const o of l) { o.x *= LAND; o.z *= LAND; } for (const n of this.near) n.r *= 1.35; }
 
   reset() { for (const c of this.camps) c.state = 'asleep'; for (const c of this.chests) { c.open = false; c.lidT = 0; c.lid.rotation.x = 0; } }
+  restore(camps: boolean[], chests: boolean[]) { this.camps.forEach((c, i) => { if (camps[i]) c.state = 'cleared'; }); this.chests.forEach((c, i) => { if (chests[i]) c.open = true; }); }
   nearChest(x: number, z: number) { return this.chests.find((c) => !c.open && Math.hypot(x - c.x, z - c.z) < 2.6) ?? null; }
   locked(c: Chest) { return !!c.camp && c.camp.state !== 'cleared'; }
 

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { packBits, unpackBits } from './progress';
 import { buildVineGate } from './blighted';
 import { stoneMaterial, stoneGeometry, barkMaterial, leafMaterial, shrubGeometry } from './forest';
 
@@ -465,6 +466,10 @@ export class ShrineMap implements Ground {
 
   // The calls below take world metres.
   restoreCircle(x: number, z: number, r: number) { this.forCircle(x / S, z / S, r / S, (t) => this.heal(t)); }
+
+  /** The restored land, for the save file. */
+  pack() { return packBits(this.tiles.length, (i) => this.tiles[i].health >= 0.5); }
+  unpack(land: string) { unpackBits(land, (i) => { const t = this.tiles[i]; if (t) this.heal(t); }); }
 
   /** Purify a cone in front of (x, z): angle is the facing, half is the half-width in radians. */
   restoreFan(x: number, z: number, angle: number, range: number, half: number) {

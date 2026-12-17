@@ -1,0 +1,30 @@
+/* ---- level, badges, save ---- */
+#lvl { --xp: 0; position: absolute; left: -66px; top: -18px; width: 48px; height: 48px; display: grid; place-items: center; border-radius: 50%; background: conic-gradient(var(--gold) calc(var(--xp) * 360deg), rgba(236,230,216,.2) 0); }
+#lvl::before { content: ''; position: absolute; inset: 3px; border-radius: 50%; background: #11161a; }
+#lvl b { position: relative; font: 500 19px/1 var(--serif); color: #fff; font-variant-numeric: tabular-nums; }
+
+#menu .item small { display: block; font-size: 14px; line-height: 1.4; color: var(--ash); } #menu .item small:empty { display: none; }
+#endBtns { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
+
+.medal { --m1: #c98b5a; --m2: #6b4126; position: relative; flex: none; width: 58px; height: 58px; display: grid; place-items: center; clip-path: polygon(50% 0, 93% 25%, 93% 75%, 50% 100%, 7% 75%, 7% 25%); background: linear-gradient(160deg, var(--m1), var(--m2)); color: #fff; }
+.medal.t2 { --m1: #dfe6ea; --m2: #65757f; } .medal.t3 { --m1: #f4d27a; --m2: #94681c; }
+.medal::before { content: ''; position: absolute; inset: 3px; clip-path: inherit; background: radial-gradient(circle at 50% 35%, #2c3a3a, #12191b 75%); }
+.medal svg { position: relative; width: 29px; height: 29px; fill: none; stroke: var(--m1); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.medal.lv { font: 500 24px/58px var(--serif); } .medal.lv { color: transparent; } .medal.lv::after { content: '\2191'; position: absolute; inset: 0; text-align: center; color: var(--gold); font: 500 28px/56px var(--sans); }
+
+#toast { position: fixed; z-index: 45; right: 26px; top: 84px; display: flex; align-items: center; gap: 14px; max-width: min(380px, 80vw); padding: 12px 22px 12px 14px; background: var(--veil); border-top: 1px solid var(--gold); opacity: 0; transform: translateX(30px); transition: opacity .35s, transform .35s; pointer-events: none; }
+#toast.show { opacity: 1; transform: none; }
+#toast small { display: block; font-size: 14px; color: var(--gold); } #toast b { font: 400 21px/1.3 var(--serif); color: #fff; }
+
+#badges { width: min(860px, 100vw); }
+#badges header { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; } #badges header h2 { margin: 0; }
+#bdCount { font: 400 28px/1 var(--serif); color: var(--gold); font-variant-numeric: tabular-nums; }
+#bdTrack { height: 3px; margin: 14px 0 10px; background: rgba(236,230,216,.2); } #bdBar { display: block; height: 100%; background: var(--gold); }
+#badges > p { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; margin: 0 0 14px; font-size: 15px; color: var(--ash); }
+#bdList { flex: 1; min-height: 0; margin: 0; padding: 0 6px 0 0; list-style: none; overflow: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 4px 22px; align-content: start; scrollbar-width: thin; scrollbar-color: var(--ash) transparent; }
+#bdList li { display: flex; gap: 14px; align-items: center; min-height: 92px; padding: 8px 0; border-bottom: 1px solid rgba(236,230,216,.12); }
+#bdList b { font: 400 20px/1.3 var(--serif); color: #fff; } #bdList p { margin: 1px 0 3px; font-size: 15px; line-height: 1.4; color: #d9d4c5; } #bdList small { font-size: 13px; color: var(--ash); font-variant-numeric: tabular-nums; }
+#bdList li:not(.got) .medal { --m1: #7d8486; --m2: #33393b; } #bdList li:not(.got) b { color: #b9b5a8; } #bdList li:not(.got) p { color: var(--ash); }
+#bdList .goal { display: flex; align-items: center; gap: 10px; } #bdList .goal i { width: 120px; height: 3px; background: rgba(236,230,216,.18); } #bdList .goal u { display: block; height: 100%; background: var(--bone); }
+#badges footer { justify-content: flex-end; }
+@media (max-width: 760px) { #lvl { left: 0; top: -62px; } #bdList { grid-template-columns: 1fr; } }

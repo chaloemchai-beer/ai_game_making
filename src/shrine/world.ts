@@ -134,6 +134,14 @@ export class World {
     for (const v of this.views) v.used = false;
   }
 
+  /** Puts back what a saved journey had found. */
+  restore(stones: boolean[], views: boolean[], visited: string[], revealed: string[]) {
+    this.stones.forEach((s, i) => { if (stones[i]) this.setAwake(s, true); });
+    this.views.forEach((v, i) => { v.used = !!views[i]; });
+    for (const r of visited) this.visited.add(r as RegionId);
+    for (const r of revealed) this.revealed.add(r as RegionId);
+  }
+
   private setAwake(s: Seedstone, on: boolean) {
     s.awake = on;
     s.crystal.material = on ? this.crystalOn : this.crystalOff;

@@ -200,6 +200,8 @@ const D: Record<string, [string, string]> = {
 };
 
 const cache = new Map<string, string>();
+/** Adds a module's own entries. */
+export function addText(more: Record<string, [string, string]>) { Object.assign(D, more); cache.clear(); }
 /** The line as shown in the current language. */
 export function tr(s: string): string {
   if (!s) return s;

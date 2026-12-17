@@ -127,6 +127,14 @@ export class Shrine {
     b.beam.color.setHex(0x9ff0ff); b.beam.opacity = 0.7;
   }
 
+  /** Puts back a saved journey: lit beacons, vines already cut, and the block on its plate. */
+  restore(beacons: string[], vines: number, plate: boolean) {
+    for (const b of this.beacons) if (beacons.includes(b.zone)) this.awaken(b);
+    while (this.vines.length > vines) this.scene.remove(this.vines.pop()!.obj);
+    if (plate) { this.block.position.set(SPOTS.plate.x, 0.57, 0); this.plateDone = true; this.plateMat.emissive.setHex(0x40ff80); }
+    if (this.awakeCount === this.beacons.length) this.openGate();
+  }
+
   /** Hits vines inside the slash fan. Returns how many were destroyed. */
   slashVines(x: number, z: number, angle: number, range: number, half: number) {
     let cut = 0;

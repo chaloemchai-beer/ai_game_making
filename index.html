@@ -36,6 +36,7 @@
     <div id="talk" class="hidden"><b id="talkWho"></b><p id="talkText"></p></div>
     <div id="tutorial" class="hidden"><div class="keys"></div><p></p><span class="count"></span><span class="skip"></span></div>
     <div id="vitals">
+      <div id="lvl"><b id="lvNum">1</b></div>
       <div id="hpbar"><div class="bar"><b id="hpLag"></b><i id="hpFill"></i><u id="hpTicks"></u></div><span id="hpText"></span></div>
       <div id="bag"><span><svg><use href="#i-shard"/></svg><b id="shards">0</b></span><span><svg><use href="#i-tonic"/></svg><b id="tonics">0/3</b><kbd>T</kbd></span></div>
     </div>
@@ -92,7 +93,9 @@
   <div id="menu">
     <h1>Seed of<br>Ancient Light</h1>
     <nav class="items">
+      <button id="contBtn" class="item hidden"><span data-t="Continue"></span><small id="contInfo"></small></button>
       <button id="startBtn" class="item on" data-t="New Game"></button>
+      <button id="bdBtn" class="item" data-t="Badges"></button>
       <button id="setBtn" class="item" data-t="Settings"></button>
       <button id="howBtn" class="item" data-t="Controls"></button>
     </nav>
@@ -102,6 +105,7 @@
     <h2 data-t="Paused"></h2>
     <nav class="items">
       <button id="pResume" class="item on" data-t="Resume"></button>
+      <button id="pBadges" class="item" data-t="Badges"></button>
       <button id="pSettings" class="item" data-t="Settings"></button>
       <button id="pControls" class="item" data-t="Controls"></button>
       <button id="pRestart" class="item" data-t="Restart"></button>
@@ -109,6 +113,14 @@
     </nav>
   </div>
 
+  <div id="toast"></div>
+  <div id="badges" class="sheet hidden">
+    <header><h2 data-t="Badges"></h2><span id="bdCount"></span></header>
+    <div id="bdTrack"><i id="bdBar"></i></div>
+    <p><span data-t="Badges stay with you, even in a new journey."></span><span id="bdLevel"></span></p>
+    <ul id="bdList"></ul>
+    <footer><button id="bdClose" class="main" data-t="Back"></button></footer>
+  </div>
   <div id="settings" class="sheet hidden"></div>
   <div id="howto" class="sheet hidden">
     <h2 data-t="Controls"></h2>
@@ -138,7 +150,7 @@
     <h1 id="endTitle"></h1>
     <p id="endText"></p>
     <dl id="endStats"></dl>
-    <button id="restartBtn" data-t="Play again"></button>
+    <div id="endBtns"><button id="endCont" class="main hidden" data-t="Continue"></button><button id="restartBtn" data-t="Play again"></button><button id="endBadges" data-t="Badges"></button></div>
   </div>
 
   <script type="module" src="/src/shrine/main.ts"></script>

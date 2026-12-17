@@ -9,6 +9,7 @@ import '@fontsource/sarabun/thai-500.css';
 import '@fontsource/sarabun/latin-600.css';
 import '@fontsource/sarabun/thai-600.css';
 import './shrine.css';
+import { Progress, XP, type Save } from './progress';
 import { onLang, tr } from './i18n';
 import { guessQuality, settings, SettingsScreen } from './settings';
 import { Story, OPENING, ENDING } from './story';
@@ -120,6 +121,7 @@ let slowT = 0; // seconds of slow motion left
 /** A blow worth stopping for: the picture ripples from it, and `ink` flashes stark for a few frames. */
 function blast(x: number, y: number, z: number, k: number, ink = false) { visuals.shock(x, y + fx.impact.ground(x, z), z, k); if (ink) visuals.ink(); }
 const buds = new Glimmerbuds(scene, groundY);
+const prog = new Progress();
 let budBase = 0, budHint = false;
 const ui = new Hud();
 ui.ground = (x, z) => (cave ? 0 : groundY(x, z));
@@ -196,11 +198,12 @@ addEventListener('keydown', (e) => {
   keys.add(e.code);
   if (state === 'story') { story.key(e.code); e.preventDefault(); return; }
   if (setScreen.isOpen) { if (['Arrow', 'Space'].some((k) => e.code.startsWith(k))) e.preventDefault(); setScreen.key(e.code); return; }
+  if (prog.isOpen) { if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault(); prog.key(e.code); return; }
   if (!$('howto').classList.contains('hidden')) { if (['Escape', 'Enter', 'Space'].includes(e.code)) show('howto', false); return; }
   if (e.code === 'KeyN') sfx.toggleMute();
   if (state === 'menu') titleNav.key(e.code);
   else if (state === 'pause') { if (e.code === 'Escape') resume(); else pauseNav.key(e.code); }
-  else if (state === 'end' && (e.code === 'KeyR' || e.code === 'Enter')) startGame();
+  else if (state === 'end' && (e.code === 'KeyR' || e.code === 'Enter')) $($('endCont').classList.contains('hidden') ? 'restartBtn' : 'endCont').click();
   else if (state === 'intro' && (e.code === 'Space' || e.code === 'Escape' || e.code === 'KeyE' || e.code === 'Enter')) merge.skip();
   else if (state === 'map') {
     if (e.code === 'KeyM' || e.code === 'Escape') closeMap();
@@ -258,10 +261,11 @@ renderer.domElement.addEventListener('contextmenu', (e) => e.preventDefault());
 // ---- title and pause menus: arrows or W/S move, Enter picks ----
 class Nav {
   private i = 0;
-  private items: HTMLElement[];
+  private get items() { return this.all.filter((el) => !el.classList.contains('hidden')); }
+  private all: HTMLElement[];
   constructor(sel: string) {
-    this.items = [...document.querySelectorAll<HTMLElement>(sel)];
-    this.items.forEach((el, i) => el.addEventListener('mouseenter', () => this.focus(i)));
+    this.all = [...document.querySelectorAll<HTMLElement>(sel)];
+    for (const el of this.all) el.addEventListener('mouseenter', () => this.focus(this.items.indexOf(el)));
   }
   focus(i: number) { this.i = (i + this.items.length) % this.items.length; this.items.forEach((el, k) => el.classList.toggle('on', k === this.i)); }
   key(code: string) {
@@ -280,13 +284,24 @@ const setScreen = new SettingsScreen((c) => {
 });
 let fpsN = 0, fpsT = 0;
 function countFrames(now: number) { fpsN++; if (now - fpsT > 500) { if (settings.fps) $('fps').textContent = `${Math.round((fpsN * 1000) / (now - fpsT))} fps`; fpsN = 0; fpsT = now; } }
-$('startBtn').addEventListener('click', newGame);
+// New Game and Restart erase the saved journey, so with one on file they ask for a second press.
+function sure(id: string, go: () => void) {
+  const b = $(id); let armed = 0;
+  b.addEventListener('click', () => {
+    if (!prog.load() || performance.now() - armed < 3500) { armed = 0; b.textContent = tr(b.dataset.t!); go(); return; }
+    armed = performance.now(); b.textContent = tr('Erase this journey? Press again');
+    window.setTimeout(() => { if (performance.now() - armed >= 3400) b.textContent = tr(b.dataset.t!); }, 3500);
+  });
+}
+sure('startBtn', newGame);
+for (const id of ['contBtn', 'endCont']) $(id).addEventListener('click', continueGame);
+for (const id of ['bdBtn', 'pBadges', 'endBadges']) $(id).addEventListener('click', () => prog.open());
 for (const id of ['setBtn', 'pSettings']) $(id).addEventListener('click', () => setScreen.open());
 for (const id of ['howBtn', 'pControls']) $(id).addEventListener('click', () => show('howto', true));
 $('howClose').addEventListener('click', () => show('howto', false));
 $('pResume').addEventListener('click', resume);
-$('pRestart').addEventListener('click', () => { show('pause', false); startGame(); });
-$('pQuit').addEventListener('click', () => { show('pause', false); leaveZone(); tutorial.stop(); sfx.stopMusic(); state = 'menu'; show('hud', false); show('menu', true); visuals.air.region = 'dawn'; placeKnight(AT.start.x, AT.start.z, Math.PI * 0.85); });
+sure('pRestart', () => { show('pause', false); startGame(); });
+$('pQuit').addEventListener('click', () => { autosave(); show('pause', false); leaveZone(); tutorial.stop(); sfx.stopMusic(); state = 'menu'; show('hud', false); show('menu', true); visuals.air.region = 'dawn'; placeKnight(AT.start.x, AT.start.z, Math.PI * 0.85); titleMenu(); });
 function pause() { if (state !== 'play' || fading) return; state = 'pause'; keys.clear(); waveWant = 'no'; wave.cancel(); knight.block(false); pauseNav.focus(0); show('pause', true); if (locked()) document.exitPointerLock(); }
 function resume() { if (state !== 'pause') return; show('pause', false); state = 'play'; lockMouse(); }
 // While the mouse is captured the browser keeps Esc for itself and only releases it: that is our pause key.
@@ -299,11 +314,17 @@ function newGame() {
 }
 knight.reset(AT.start.x, AT.start.z); // stand Wren in the title shot
 knight.facing = Math.PI * 0.85;
-$('restartBtn').addEventListener('click', startGame);
+sure('restartBtn', () => startGame());
+onLang(titleMenu); titleMenu();
 
 
 // ---- flow ----
 /** Boss intro: the Blight's slimes fuse into the Core (slimemerge.ts drives the camera). */
+/** With all three beacons lit the Core must come, even if the moment finds her paused, in a menu or inside a city. */
+function wakeCore() {
+  if (shrine.awakeCount < 3 || enemies.core || state === 'menu' || state === 'end' || state === 'finale' || state === 'intro') return;
+  if (state === 'play' && !cave && !fading) startIntro(); else window.setTimeout(wakeCore, 700);
+}
 let introYaw = 0;
 function startIntro() {
   if (state !== 'play' || cave) return;
@@ -343,11 +364,67 @@ function roll(s: CineScene) {
   cine.play({ ...s, done() { if (state !== 'cine') return; state = back; $('hud').style.opacity = ''; camera.fov = 60; camera.updateProjectionMatrix(); knight.invuln = Math.max(knight.invuln, 0.8); s.done(); } });
 }
 
-function startGame() {
+// ---- the saved journey ----
+/** Title entries: Continue leads when there is a journey to return to. */
+function titleMenu() {
+  const s = prog.load();
+  show('contBtn', !!s);
+  if (s) $('contInfo').textContent = `${tr(`Level ${s.level}`)}, ${tr(`Beacons ${s.beacons.length}/3`)}, ${fmt(s.time)}`;
+  titleNav.focus(0);
+}
+function continueGame() {
+  const s = prog.load();
+  if (s) { startGame(s); banner('The Reach remembers you'); } else newGame();
+}
+let saveT = 0, hurtless = false;
+/** An awake guardian within `r`. One she has fled stays awake, but is no longer a fight. */
+function bossNear(r: number) { return !cave && bosses.some((b) => b.engaged && Math.hypot(b.pos.x - knight.pos.x, b.pos.z - knight.pos.z) < r); }
+/** Writes the journey down. Never mid-fight or mid-scene, so returning is always to somewhere safe. */
+function autosave() {
+  if (!['play', 'pause', 'map', 'shop'].includes(state) || fading || knight.hearts <= 0 || time < 1 || enemies.core || bossNear(24)) return;
+  saveT = 0;
+  const at = cave ? exitSpot(cave.id) : { x: knight.lastSafe.x, z: knight.lastSafe.z, facing: knight.facing };
+  prog.store({
+    v: 1, at: Date.now(), time, kills, level: prog.level, xp: prog.xp, ...at, maxHearts: knight.maxHearts, ult: ult.energy,
+    shards: purse.shards, tonics: purse.tonics, ember: purse.ember, owned: [...purse.owned],
+    beacons: shrine.beacons.filter((b) => b.awake).map((b) => b.zone), vines: shrine.vines.length, plate: shrine.plateDone, bosses: bosses.map((b) => b.alive), land: map.pack(),
+    stones: world.stones.map((q) => q.awake), views: world.views.map((q) => q.used), visited: [...world.visited], revealed: [...world.revealed],
+    camps: wild.camps.map((c) => c.state === 'cleared'), chests: wild.chests.map((c) => c.open),
+    cities: Object.fromEntries(CITY_LIST.map((c) => { const q = cities[c.id]; return [c.id, { seals: [...q.seals], read: [...q.read], seen: q.seen, mapped: q.mapped }]; })),
+    caveSeed, knowsVillage,
+  });
+}
+addEventListener('pagehide', autosave);
+document.addEventListener('visibilitychange', () => { if (document.hidden) autosave(); });
+/** Lays a saved journey over a fresh start. */
+function restore(s: Save) {
+  time = s.time; kills = s.kills; caveSeed = s.caveSeed; knowsVillage = s.knowsVillage;
+  Object.assign(purse, { shards: s.shards, tonics: s.tonics, ember: s.ember }); for (const id of s.owned) purse.owned.add(id);
+  knight.maxHearts = knight.hearts = s.maxHearts; knight.swift = purse.stride; ult.energy = s.ult;
+  shrine.restore(s.beacons, s.vines, s.plate); if (s.plate) map.openBridge();
+  map.unpack(s.land); sparkles.clear();
+  world.restore(s.stones, s.views, s.visited, s.revealed); wild.restore(s.camps, s.chests);
+  for (const c of CITY_LIST) { const q = s.cities[c.id]; if (q) Object.assign(cities[c.id], { seals: [...q.seals], read: [...q.read], seen: q.seen, mapped: q.mapped }); }
+  bosses.forEach((b, i) => { if (!s.bosses[i]) b.clear(); });
+  if (map.walkable(s.x, s.z)) placeKnight(s.x, s.z, s.facing); else placeKnight(AT.start.x, AT.start.z, Math.PI);
+  cam.pitch = 0.32; bag();
+  if (s.beacons.length === 3) window.setTimeout(wakeCore, 2600);
+}
+prog.onLevel = (_, heart) => {
+  purse.might = prog.might;
+  if (heart) knight.maxHearts++;
+  knight.hearts = knight.maxHearts;
+  const p = knight.pos; sfx.chain(2); sfx.heart(); fx.ring(p.x, p.z, 4.5, 0xffd98a, 0.9); (cave ? cave.sparkles : sparkles).emit(p.x, p.z, 34, 1.4, 5);
+};
+prog.onBadge = () => sfx.chain(3);
+
+function startGame(s?: Save) {
   if (cine.active) cine.stop();
   slowT = 0;
   if (ult.active) endUlt();
-  ult.energy = 0.6; hitStop = 0; seen.clear(); purse.reset(); knight.swift = 1; shop.hide();
+  if (!s) prog.wipe();
+  prog.start(s?.level, s?.xp); saveT = 0; hurtless = false;
+  ult.energy = 0.6; hitStop = 0; seen.clear(); purse.reset(); purse.might = prog.might; knight.swift = 1; shop.hide();
   $('hud').style.opacity = '';
   if (merge.active) { merge.clear(); $('hud').style.opacity = ''; }
   leaveZone();
@@ -370,6 +447,7 @@ function startGame() {
   knowsVillage = false; doorClear = true; dread.reset(); aim.reset(); world.reset(); visuals.air.region = 'dawn'; worldMap.close(); regionCard(null);
   knight.reset(AT.start.x, AT.start.z);
   const ring = (kind: 'slime' | 'wisp', c: { x: number; z: number }, n: number, zone: 'west' | 'north' | 'east' | 'hub', r = 4, off = 0) => {
+    if (s?.beacons.includes(zone)) return;
     for (let i = 0; i < n; i++) { const a = off + (i / n) * Math.PI * 2; enemies.spawn(kind, c.x + Math.cos(a) * r, c.z + Math.sin(a) * r, zone); }
   };
   ring('slime', AT.west, 3, 'west', 6);
@@ -386,10 +464,11 @@ function startGame() {
   buds.reset(); budBase = -1; budHint = false;
   cam.yaw = 0; cam.pitch = 0.32;
   camera.position.set(AT.start.x, 6, AT.start.z + 8);
+  if (s) restore(s);
   lockMouse();
   state = 'play';
   show('menu', false); show('end', false); show('pause', false); show('hud', true);
-  banner('Awaken the 3 Ancient Beacons');
+  if (!s) banner('Awaken the 3 Ancient Beacons');
 }
 
 function endGame(win: boolean) {
@@ -398,16 +477,18 @@ function endGame(win: boolean) {
   sfx.stopMusic();
   if (win) sfx.win(); else sfx.lose();
   tutorial.stop();
+  if (win) { prog.wipe(); prog.earn('dawn'); if (time < 25 * 60) prog.earn('swift'); }
+  show('endCont', !win && !!prog.load());
   $('endTitle').textContent = tr(win ? 'The shrine blooms again!' : 'The Blight prevails...');
   $('endText').textContent = tr(win ? `The Ancient Tree is alive. Time: ${fmt(time)}` : 'Your hearts ran out. The shrine still needs you.');
   const stat = (k: string, v: string) => [Object.assign(document.createElement('dt'), { textContent: k }), Object.assign(document.createElement('dd'), { textContent: v })];
   const th = settings.lang === 'th';
-  $('endStats').replaceChildren(...stat(th ? 'เวลา' : 'Time', fmt(time)), ...stat(th ? 'ประภาคาร' : 'Beacons', `${shrine.awakeCount} / 3`), ...stat(th ? 'แผ่นดินที่ฟื้นคืน' : 'Land restored', `${Math.floor(map.percent * 100)}%`), ...stat(th ? 'ศัตรูที่ปราบ' : 'Enemies felled', `${kills}`));
+  $('endStats').replaceChildren(...stat(th ? 'เวลา' : 'Time', fmt(time)), ...stat(th ? 'ประภาคาร' : 'Beacons', `${shrine.awakeCount} / 3`), ...stat(th ? 'แผ่นดินที่ฟื้นคืน' : 'Land restored', `${Math.floor(map.percent * 100)}%`), ...stat(th ? 'ศัตรูที่ปราบ' : 'Enemies felled', `${kills}`), ...stat(th ? 'เลเวล' : 'Level', `${prog.level}`));
   show('hud', false); show('end', true);
 }
 
 function onKill(e: Enemy) {
-  kills++;
+  kills++; prog.add('kills'); prog.gain(e.kind === 'core' ? XP.core : e.kind === 'wisp' ? XP.wisp : XP.slime);
   const p = e.obj.position;
   if (e.kind !== 'core') loot(p.x, p.z, 1);
   puffs.emit(p.x, p.z, e.kind === 'core' ? 80 : 10, e.radius * 1.5, 3);
@@ -507,7 +588,7 @@ function strike(x: number, z: number, f: number, range: number, half: number, fi
     fx.hit(bp.x - knight.dirX * 0.7, y, bp.z - knight.dirZ * 0.7, fin ? 0xffd36a : 0xfff1b0, fin, -knight.dirX, -knight.dirZ);
     puffs.emit(bp.x, bp.z, 7, 0.9, 2.2);
     if (h === 'kill') {
-      kills++;
+      kills++; prog.add('kills'); prog.gain(XP.boss); prog.earn('giant'); prog.best('guardians', bosses.filter((q) => !q.alive).length); if (hurtless) prog.earn('clean'); saveT = 99;
       loot(bp.x, bp.z, 8);
       visuals.kick(0.9); fx.impact.shatter(bp.x, bp.z, 4, 0xb040ff);
       sfx.chain(3); sfx.roar(); shake = 0.8; hitStop = 0.12; slowT = COMBAT.killSlowTime;
@@ -531,7 +612,7 @@ function zoneStrike(z: Zone, x: number, zz: number, f: number, range: number, ha
   let any = hitAny;
   for (const e of killed) {
     const p = e.obj.position;
-    kills++; sfx.kill(); loot(p.x, p.z, e.maxHp > 2 ? 4 : 1); z.puffs.emit(p.x, p.z, 12, e.radius * 1.5, 3);
+    kills++; prog.add('kills'); prog.gain(XP.zone); sfx.kill(); loot(p.x, p.z, e.maxHp > 2 ? 4 : 1); z.puffs.emit(p.x, p.z, 12, e.radius * 1.5, 3);
     if (z instanceof CityZone && knight.hearts < knight.maxHearts && Math.random() < 0.3) { knight.hearts++; sfx.heart(); ui.number(p.x, 2.2, p.z, `+${HP_PER_HEART}`, 'heal'); } // no hearts lie about in the cities: some foes give one up
   }
   if (z instanceof CityZone) for (const n of z.smash(x, zz, f, range, half, fin ? 2 : 1)) {
@@ -554,7 +635,7 @@ function slashNumbers(list: Enemies, fin: boolean, run: () => Enemy[], bud = fal
   }
   return killed;
 }
-const dmgRoll = (fin: boolean) => Math.round((fin ? 260 : 120) + Math.random() * (fin ? 90 : 50));
+const dmgRoll = (fin: boolean) => Math.round(((fin ? 260 : 120) + Math.random() * (fin ? 90 : 50)) * purse.might);
 
 /** Landing after a jump attack: a shockwave that hits everything close around Wren. */
 function doSlam() {
@@ -641,7 +722,7 @@ function waveKey(down: boolean) {
 const bag = () => { $('shards').textContent = `${purse.shards}`; $('tonics').textContent = `${purse.tonics}/${MAX_TONICS}`; };
 /** Oren's wares, applied the moment they change hands. */
 function bought(w: Ware) {
-  bag();
+  bag(); prog.earn('trade'); saveT = 99;
   sfx.heart(); sfx.chain(1);
   if (w.id === 'ember') ult.energy = 1;
   else if (w.id === 'boots') knight.swift = purse.stride;
@@ -675,7 +756,7 @@ function drinkTonic() {
 const seen = new Set<Boss>();
 function startBossIntro(b: Boss) {
   if (state !== 'play') return;
-  seen.add(b);
+  seen.add(b); hurtless = true;
   wave.cancel(); knight.charging = 0; knight.block(false); knight.moving = false;
   state = 'boss';
   $('hud').style.opacity = '0';
@@ -704,7 +785,7 @@ function doUlt() {
   if (aim.target) knight.facing = Math.atan2(aim.target.x - knight.pos.x, aim.target.z - knight.pos.z);
   wave.cancel(); knight.charging = 0; knight.block(false); keys.clear();
   Object.assign(knight, { slashT: 0, slashCd: 0, combo: 0, kbx: 0, kbz: 0, moving: false });
-  state = 'ult';
+  state = 'ult'; prog.earn('ult');
   $('hud').style.opacity = '0';
   const bits = cave ? cave.sparkles : sparkles, smoke = cave ? cave.puffs : puffs, p = knight.pos;
   ult.start(cave ? cave.scene : scene, knight, camera, [swordTrail.mesh], cave ? cave.ceiling : 99, {
@@ -810,7 +891,8 @@ function tryAwaken(pressed: boolean) {
       heal() { map.wave(b.x, b.z, 23, 9); fx.ring(b.x, b.z, 23, 0x9fe0a0, 2.6); },
     }, () => {
       banner(`Beacon awakened ${n}/3`);
-      if (n === 3) { shrine.openGate(); window.setTimeout(startIntro, 1400); }
+      prog.earn('light1'); if (n === 3) prog.earn('light3'); prog.gain(XP.beacon); autosave();
+      if (n === 3) { shrine.openGate(); window.setTimeout(wakeCore, 1400); }
     }));
     return;
   }
@@ -854,7 +936,7 @@ function regionCard(r: Pick<Region, 'name' | 'sub'> | null, first = true) {
 function tickWorld() {
   const ev = world.tick(knight.pos.x, knight.pos.z);
   if (world.current) visuals.air.region = world.current;
-  if (ev.region) regionCard(ev.region, ev.first);
+  if (ev.region) { regionCard(ev.region, ev.first); if (ev.first) { prog.best('regions', world.visited.size); if (world.visited.size > 1) prog.gain(XP.region); saveT = 99; } }
   if (ev.woke) wakeFx(ev.woke);
 }
 
@@ -970,7 +1052,7 @@ function interact() {
     if (a.exit) { fadeTo(leaveZone); return; }
     if (a.seal !== undefined) { undoSeal(cave as CityZone, a.seal); return; }
     if (a.shop) { sfx.chain(1); openShop(); return; }
-    if (a.maxHeart) { knight.maxHearts++; caveSeed = true; shake = 0.3; }
+    if (a.maxHeart) { knight.maxHearts++; caveSeed = true; shake = 0.3; prog.earn('seed'); saveT = 99; }
     if (a.heal) knight.hearts = knight.maxHearts;
     if (a.sound === 'beacon') sfx.beacon(); else if (a.sound === 'heart') sfx.heart(); else if (a.sound === 'chime') sfx.chain(1);
     if (a.banner) banner(a.banner);
@@ -997,14 +1079,14 @@ function tickWild(dt: number) {
     camped.set(c, enemies.list.slice(from));
   }
   for (const [k, list] of camped) if (k.state === 'awake' && !list.some((e) => enemies.list.includes(e))) {
-    k.state = 'cleared'; camped.delete(k);
+    k.state = 'cleared'; camped.delete(k); prog.add('camps'); prog.gain(XP.camp); saveT = 99;
     sfx.chain(1); banner('Camp cleared'); fx.ring(k.x, k.z, 7, 0x9fd88a, 0.9);
   }
 }
 function openChest() {
   const c = wild.nearChest(knight.pos.x, knight.pos.z);
   if (!c || wild.locked(c)) return false;
-  c.open = true; sfx.heart(); sfx.chain(1);
+  c.open = true; sfx.heart(); sfx.chain(1); prog.add('chests'); prog.gain(XP.chest); saveT = 99;
   sparkles.emit(c.x, c.z, 24, 0.8, 3.5, groundY(c.x, c.z) + 0.6);
   loot(c.x, c.z, c.shards);
   if (c.tonic && purse.tonics < MAX_TONICS) { purse.tonics++; ui.number(c.x, 2.1, c.z, '+1 tonic', 'heal'); }
@@ -1016,10 +1098,11 @@ function undoSeal(z: CityZone, i: number) {
   const q = z.plan.seals[i], c = z.city, last = z.finish(i), n = z.state.done, x = q.x * S, zz = q.z * S, tone = c.light[1];
   if (c.seal === 'bell') sfx.bell(n); else { sfx.beacon(); if (c.seal === 'furnace') sfx.rumble(); }
   shake = Math.max(shake, 0.25); fx.ring(x, zz, 4.5, tone, 0.9); z.sparkles.emit(x, zz, 26, 2.4, 4); gain(0.4);
-  objEl.textContent = z.objective();
+  objEl.textContent = z.objective(); prog.gain(XP.seal); saveT = 99;
   if (!last) { banner(c.step.replace('#', `${n}`)); return; }
   if (c.id === 'old' || c.id === 'mere') knight.maxHearts++;
   if (c.id === 'fire') purse.ember = CITY_GIFT.ember;
+  prog.gain(XP.city); prog.earn('city1'); prog.best('cities', CITY_LIST.filter((q) => cities[q.id].saved).length);
   knight.hearts = knight.maxHearts; loot(knight.pos.x, knight.pos.z, 10);
   for (const e of [...z.enemies.list]) z.puffs.emit(e.obj.position.x, e.obj.position.z, 14, 1, 3);
   z.enemies.clear();
@@ -1188,10 +1271,10 @@ function overworldMarks(marks: MapMarker[]) {
 
 function hurtBy(list: Enemies, sp: Sparkles, x: number, z: number, e?: Enemy, boss: Boss | null = null) {
   const r = knight.hurt(x, z);
-  if (r === 'hit') { visuals.hurt(); sfx.hurt(); shake = 0.35; ui.number(knight.pos.x, 2.2, knight.pos.z, `-${HP_PER_HEART}`, 'hurt'); }
+  if (r === 'hit') { hurtless = false; visuals.hurt(); sfx.hurt(); shake = 0.35; ui.number(knight.pos.x, 2.2, knight.pos.z, `-${HP_PER_HEART}`, 'hurt'); }
   else if (r === 'block') { ui.number(knight.pos.x, 2.2, knight.pos.z, 'Block', 'note'); sfx.block(); shake = 0.12; sp.emit(knight.pos.x + knight.dirX * 0.8, knight.pos.z + knight.dirZ * 0.8, 6, 0.6, 1.5); }
   else if (r === 'parry') {
-    sfx.parry(); shake = 0.25; hitStop = COMBAT.parryStop; visuals.kick(0.5); blast(knight.pos.x + knight.dirX * 0.8, 1.2, knight.pos.z + knight.dirZ * 0.8, 0.9, true);
+    prog.earn('parry1'); prog.add('parries'); sfx.parry(); shake = 0.25; hitStop = COMBAT.parryStop; visuals.kick(0.5); blast(knight.pos.x + knight.dirX * 0.8, 1.2, knight.pos.z + knight.dirZ * 0.8, 0.9, true);
     fx.hit(knight.pos.x + knight.dirX * 0.8, 1.2, knight.pos.z + knight.dirZ * 0.8, 0xbfe8ff, true, knight.dirX, knight.dirZ);
     ui.number(knight.pos.x, 2.4, knight.pos.z, 'Parry!', 'crit');
     sp.emit(knight.pos.x + knight.dirX * 0.9, knight.pos.z + knight.dirZ * 0.9, 18, 1.2, 2.5);
@@ -1204,6 +1287,8 @@ function hurtBy(list: Enemies, sp: Sparkles, x: number, z: number, e?: Enemy, bo
 function update(dt: number) {
   time += dt;
   if (fading) return;
+  if ((saveT += dt) > 15 && !knight.wpose?.alert) autosave();
+  if (!cave) prog.land(Math.floor(map.percent * 100));
   tickDoors();
   if (cave) { updateZone(dt, cave); return; }
   const [dx, dz] = readMove();
@@ -1358,7 +1443,7 @@ renderer.setAnimationLoop(() => {
   if (state === 'play') { pickTarget(dt); update(dt); watchFoes(); tutorial.tick(dt); } else aim.hide();
   if (state === 'story') story.tick(dt);
   countFrames(now);
-  const fighting = state !== 'menu' && state !== 'story' && state !== 'end', bossFight = fighting && !cave && (state === 'boss' || !!enemies.core || bosses.some((b) => b.engaged));
+  const fighting = state !== 'menu' && state !== 'story' && state !== 'end', bossFight = fighting && !cave && (state === 'boss' || !!enemies.core || bossNear(40));
   sfx.scene(state === 'end' ? null : fighting ? 'play' : 'title', bossFight, state === 'play' && !!knight.wpose?.alert);
   if (state === 'intro') { time += dt; merge.update(dt); if (enemies.core) enemies.poseCore(dt); knight.update(dt, map); }
   if (state === 'boss') { time += dt; bossIntro.update(dt); enemies.haz.update(dt, null); knight.update(dt, map); }
@@ -1416,4 +1501,4 @@ renderer.setAnimationLoop(() => {
 });
 
 // Dev-only handles for play-testing from the console.
-if (import.meta.env.DEV) Object.assign(window, { sfx, aim, dread, knight, map, enemies, shrine, renderer, scene, visuals, husk, heart, warden, bosses, bossIntro, startBossIntro, cine, buds, ult, doUlt, story, tutorial, settings, purse, shop, openShop, closeShop, doSlash, swordTrail, wave, waveKey, tickWave, cam, ui, bossBar, merge, wild, far, cities, toPlace, DOORS, groundY, fx, sparkles, puffs, world, worldMap, openMap, closeMap, startVista, startIntro: () => startIntro(), zones: { enterCave, enterVillage, enterCity, leaveZone, interact, get cave() { return cave; } } });
+if (import.meta.env.DEV) Object.assign(window, { prog, autosave, continueGame, sfx, aim, dread, knight, map, enemies, shrine, renderer, scene, visuals, husk, heart, warden, bosses, bossIntro, startBossIntro, cine, buds, ult, doUlt, story, tutorial, settings, purse, shop, openShop, closeShop, doSlash, swordTrail, wave, waveKey, tickWave, cam, ui, bossBar, merge, wild, far, cities, toPlace, DOORS, groundY, fx, sparkles, puffs, world, worldMap, openMap, closeMap, startVista, startIntro: () => startIntro(), zones: { enterCave, enterVillage, enterCity, leaveZone, interact, get cave() { return cave; } } });

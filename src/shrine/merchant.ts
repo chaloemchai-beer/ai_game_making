@@ -33,7 +33,9 @@ export class Purse {
   readonly owned = new Set<string>();
   /** Multiplies her blows once Cinderhold's heart is hers. */
   ember = 1;
-  get power() { return (this.owned.has('whet') ? 1.5 : 1) * this.ember; }
+  /** Grows with Wren's level (progress.ts). */
+  might = 1;
+  get power() { return (this.owned.has('whet') ? 1.5 : 1) * this.ember * this.might; }
   get stride() { return this.owned.has('boots') ? 1.15 : 1; }
   reset() { this.shards = 0; this.tonics = 0; this.ember = 1; this.owned.clear(); }
   /** Why this can't be bought right now, or null. */
