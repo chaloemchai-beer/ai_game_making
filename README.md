@@ -35,7 +35,7 @@ npm run dev
 - Game code: TypeScript, running in the browser.
 - Libraries (all in `package.json`): three.js r187 for rendering, Vite for the build, TypeScript, and @gltf-transform/cli for compressing the GLB models. No game engine.
 - Music, ambience and most sound effects: generated with ElevenLabs (paid plan). Every prompt is in `tools/gen-audio.mjs`; the files are in `public/audio/`.
-- 3D models: generated with Tripo. The models are Wren, Thorn Husk, Blight Heart, Glimmerbud and the slime.
+- 3D models: generated with Tripo. The models are Wren, Thorn Husk, Blight Heart, Glimmerbud, the slime, the Cinder Colossus (lava golem) and the Rime Queen.
 - Everything else is generated in code:
   - Terrain, trees, rocks and leaf textures are procedural canvas or noise textures.
   - Baked light for the cities and the village: our own unwrapper writes a second UV set (`src/shrine/lightmap.ts`) and our own baker (`src/shrine/lightbake.ts`, run in the browser during development) renders soft sun, sky occlusion and lamps into `public/bake/`.
@@ -51,6 +51,8 @@ Main AI-built pieces:
 - **Core loop:** movement, the slash combo, roll, shield and parry, the sword wave, and the Glimmerbud companions.
 - **World:** an open world of named regions (Verdant Reach, Mossbrook, Mirrormere), the dense forest map, Ancient Beacons and puzzles, the cave and village zones, and open arenas for fights. Four cities stand round the Ancient Tree (the Old City, Mirrormere, Cinderhold, Rimeholt); each loads as its own scene through a portal, so the open world only draws their far skylines.
 - **Bosses:** the Thorn Husk miniboss (a back-only weak spot) and the Blight Heart boss (phased attacks). The Tripo models were wired up with procedural animation.
+- **City guardians:** the Cinder Colossus (lava pools, fire rain) and the Rime Queen (ice lances, a step behind your back) wake when a city's last seal is undone.
+- **Progress:** levels, 25 achievement badges with a badge screen, autosave, and Continue / New Game.
 - **Story and UI:** illustrated story scenes and cinematics, a tutorial, settings and pause menus, English and Thai text.
 - **Visuals:**
   - More realistic materials: sky environment lighting and weathered stone.

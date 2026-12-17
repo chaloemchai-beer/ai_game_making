@@ -9,6 +9,8 @@ export interface City {
   door: { x: number; z: number; face: number }; far: { x: number; z: number };
   /** Portal light: deep, bright, and the rim's glow. */
   light: [number, number, number];
+  /** A guardian that wakes with the last seal: what the goal line says, and the moment it stirs. */
+  keeper?: { goal: string; wakes: string };
   /** What must be done three times, and how the game speaks of it. */
   seal: Seal; goal: string; prompt: string; guarded: string; step: string;
   /** What waits at the heart: scene line, banner, then who speaks and what they say. */
@@ -46,6 +48,7 @@ export const CITIES: Record<CityId, City> = {
   },
   fire: {
     id: 'fire', name: 'Cinderhold', sub: 'The forge that would not go cold', door: { x: 34, z: -27, face: -0.7 }, far: { x: 118, z: -118 },
+    keeper: { goal: 'Defeat the Cinder Colossus at the great forge', wakes: 'All three furnaces burn. Something stirs at the great forge...' },
     light: [0x3a0a04, 0xff6a1a, 0xffd27a], seal: 'furnace', dread: 0.5,
     goal: 'Cinderhold: relight the furnaces #/3', prompt: 'Press E to relight the furnace', guarded: 'The Blight is feeding on this furnace. Clear its guards first', step: 'Furnace relit (#/3)',
     line: 'The mountain draws breath.', won: 'The Emberheart is yours! Your blade hits 25% harder', voice: 'The Emberheart',
@@ -58,6 +61,7 @@ export const CITIES: Record<CityId, City> = {
   },
   ice: {
     id: 'ice', name: 'Rimeholt', sub: 'Where the last winter is kept', door: { x: -38, z: -34, face: 0.7 }, far: { x: -118, z: -118 },
+    keeper: { goal: 'Defeat the Rime Queen in the crystal hall', wakes: 'All three hearths burn. In the crystal hall, the ice begins to crack...' },
     light: [0x0a2048, 0x7cc6ff, 0xf0fbff], seal: 'hearth', dread: 0.4,
     goal: 'Rimeholt: kindle the hearths #/3', prompt: 'Press E to kindle the hearth', guarded: 'The Blight has smothered this hearth. Clear its guards first', step: 'Hearth kindled (#/3)',
     line: 'Under the ice, a light turns over in its sleep.', won: 'The Frostheart is yours! Verdant Judgment charges 60% faster', voice: 'The Frostheart',

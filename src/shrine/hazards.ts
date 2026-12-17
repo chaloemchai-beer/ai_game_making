@@ -117,11 +117,18 @@ export class Hazards {
     this.live.push({ ...z, t: 0, mesh });
   }
 
-  /** Turns the shockwaves and boulders from blight to fire (the lava golem's arena). */
-  kindle() {
+  /** Recolours the shockwaves and boulders for a city's guardian. */
+  private tint(deep: [number, number, number], hot: [number, number, number], rock: number, glow: number, k: number) {
     this.stepped = true;
-    for (const w of this.waves) { const u = (w.mesh.material as THREE.ShaderMaterial).uniforms; u.uDeep.value.setRGB(0.75, 0.08, 0.01); u.uHot.value.setRGB(1.7, 0.75, 0.16); }
-    const m = this.rocks[0].mesh.material as THREE.MeshStandardMaterial; m.color.setHex(0x3a2620); m.emissive.setHex(0xff4a10); m.emissiveIntensity = 1.1;
+    for (const w of this.waves) { const u = (w.mesh.material as THREE.ShaderMaterial).uniforms; u.uDeep.value.setRGB(...deep); u.uHot.value.setRGB(...hot); }
+    const m = this.rocks[0].mesh.material as THREE.MeshStandardMaterial; m.color.setHex(rock); m.emissive.setHex(glow); m.emissiveIntensity = k;
+  }
+  /** Fire, for the lava golem. */
+  kindle() { this.tint([0.75, 0.08, 0.01], [1.7, 0.75, 0.16], 0x3a2620, 0xff4a10, 1.1); }
+  /** Ice, for the Rime Queen: the thorns become icicles. */
+  frost() {
+    this.tint([0.04, 0.24, 0.62], [0.65, 1.15, 1.5], 0x9fd0f0, 0x2a6aa0, 0.5);
+    this.spikes.material = new THREE.MeshStandardMaterial({ color: 0xbfe6ff, emissive: 0x1f5f9a, emissiveIntensity: 0.55, roughness: 0.15, flatShading: true });
   }
 
   /** Drops whatever `owner` still had coming (it was stunned or killed). */
@@ -193,7 +200,7 @@ export class Hazards {
         s.t += dt;
         const k = s.t < 0 ? 0 : s.t < 0.1 ? s.t / 0.1 : s.t < 0.75 ? 1 : Math.max(0, 1 - (s.t - 0.75) / 0.35), w = k ? s.h : 0.0001;
         if (s.t < 1.1) any = true;
-        this.spikes.setMatrixAt(i, this.m.compose(this.v.set(s.x, -0.08, s.z), this.q.setFromEuler(this.e.set(s.tx, s.ry, s.tz)), this.s.set(w, k * s.h + 0.0001, w)));
+        this.spikes.setMatrixAt(i, this.m.compose(this.v.set(s.x, this.stepped ? this.top(s.x, s.z, 0) - 0.08 : -0.08, s.z), this.q.setFromEuler(this.e.set(s.tx, s.ry, s.tz)), this.s.set(w, k * s.h + 0.0001, w)));
       }
       this.spikes.instanceMatrix.needsUpdate = true;
       this.spikes.visible = this.spOn = any;

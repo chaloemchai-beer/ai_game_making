@@ -29,6 +29,16 @@ const SHOTS: Record<string, { shots: Shot[]; cues: [number, 'beat' | 'stir' | 'l
       { until: 9, from: [5.4, -1.8, 0.7], to: [8.8, -3, 1.6], look: [0, 0, 2.4], lookTo: [0, 0, 2.1], fov: [60, 54] },
     ],
   },
+  'Rime Queen': {
+    cues: [[0.1, 'beat'], [0.75, 'beat'], [1.25, 'stir'], [3.1, 'roar']],
+    shots: [
+      { until: 0.75, from: [9, 2.2, 1.2], to: [7, 1.6, 1.8], look: [0, 0, 2.2], lookTo: [0, 0, 2.2], fov: [56, 48] },
+      { until: 1.3, from: [2.6, 0.5, 2.4], to: [2.3, 0.35, 2.7], look: [0, 0, 2.7], lookTo: [0, 0, 2.9], fov: [40, 34] },
+      { until: 2.8, from: [4.4, 1.8, 0.8], to: [4.9, 1, 1], look: [0, 0, 1.9], lookTo: [0, 0, 2.5], fov: [54, 56] },
+      { until: 3.9, from: [3.4, -0.2, 2.3], to: [3, -0.1, 2.6], look: [0, 0, 2.9], lookTo: [0, 0, 3], fov: [58, 50] },
+      { until: 9, from: [5.8, -1.8, 1], to: [8.6, -2.6, 1.9], look: [0, 0, 2.6], lookTo: [0, 0, 2.3], fov: [60, 54] },
+    ],
+  },
   'Cinder Colossus': {
     cues: [[0.1, 'beat'], [1.2, 'stir'], [2.95, 'roar']],
     shots: [

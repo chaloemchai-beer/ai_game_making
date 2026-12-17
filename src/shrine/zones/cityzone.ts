@@ -5,6 +5,8 @@ import { CITIES, type City, type CityId, type CityState } from '../cities';
 import { S } from '../map';
 import { lightmapOf, RANGE, unwrap } from '../lightmap';
 import { LavaGolem } from '../golem';
+import type { Keeper } from '../keeper';
+import { RimeQueen } from '../queen';
 import type { MapMarker } from '../hud';
 import { pillar, Site, type CityPlan, type Solid } from './citykit';
 import { buildFireCity } from './firecity';
@@ -52,7 +54,7 @@ export class CityZone implements Zone {
   readonly enemies: Enemies; readonly sparkles: Sparkles; readonly puffs: Sparkles;
   readonly spawn; readonly ceiling = Infinity; readonly bounds: [number, number, number];
   readonly plan: CityPlan;
-  readonly bosses: LavaGolem[] = [];
+  readonly bosses: Keeper[] = [];
   /** Floor height (m), where a city has raised plates. */
   height?: (x: number, z: number) => number;
   private walls: Walls; private portal: Portal;
@@ -77,8 +79,10 @@ export class CityZone implements Zone {
     this.enemies = new Enemies(this.scene, p.skin);
     if (!state.saved) p.roam.forEach((q, i) => { if (i % 2) return this.put(i === 3 ? 'wisp' : 'slime', q.x, q.z); this.put('slime', q.x, q.z); this.put('slime', q.x + 1.6, q.z + 0.8); });
     if (id === 'fire') this.height = (x, z) => { const d = Math.hypot(x, z); return d < 8 ? 0.71 : d < 14.5 ? 0.39 : d < 28.2 ? 0.23 : 0; }; // the forge's stepped floor
-    if (id === 'fire' && state.guarded) { // asleep before the great forge, facing the road in
-      const g = new LavaGolem(this.scene, this.enemies.haz); g.lit = state.done === 3; g.spawn(0, 8 * S, 0); this.bosses.push(g);
+    if (id === 'ice') this.height = (x, z) => { const d = Math.hypot(x, z); return d < 5.5 ? 0.77 : d < 10.3 ? 0.48 : d < 22.2 ? 0.25 : 0; }; // the crystal hall's
+    if (state.guarded) { // asleep at the heart of the city, facing the road in
+      const g = id === 'fire' ? new LavaGolem(this.scene, this.enemies.haz) : new RimeQueen(this.scene, this.enemies.haz);
+      g.lit = state.done === 3; g.spawn(0, (id === 'fire' ? 8 : 5.6) * S, 0); this.bosses.push(g);
     }
     this.sparkles = new Sparkles(this.scene, 0xb6ff6a, 260); this.puffs = new Sparkles(this.scene, 0x8a7a8a, 160, 0.45, 'smoke');
   }
@@ -140,7 +144,7 @@ export class CityZone implements Zone {
   /** Things besides foes worth aiming at. */
   marks(add: (ref: object, x: number, y: number, z: number, r: number) => void) { for (const s of this.plan.seals) if (s.hp > 0) add(s, s.x * S, s.y, s.z * S, 2); }
 
-  objective() { return this.state.done === 3 && this.state.guarded ? 'Defeat the Cinder Colossus at the great forge' : this.state.saved ? 'The city is at peace. The portal leads back out' : this.city.goal.replace('#', `${this.state.done}`); }
+  objective() { return this.state.done === 3 && this.state.guarded ? this.city.keeper!.goal : this.state.saved ? 'The city is at peace. The portal leads back out' : this.city.goal.replace('#', `${this.state.done}`); }
   markers(): MapMarker[] {
     const m: MapMarker[] = [{ x: this.plan.gate.x * S, z: this.plan.gate.z * S, kind: 'exit' }, { x: this.plan.pillar.x * S, z: this.plan.pillar.z * S, kind: this.state.mapped ? 'stoneOn' : 'stone' }], kind = this.city.seal === 'nest' ? 'nest' : this.city.seal === 'bell' ? 'bell' : 'beacon';
     this.plan.seals.forEach((q, i) => { if (!this.state.seals[i]) m.push({ x: q.x * S, z: q.z * S, kind }); });

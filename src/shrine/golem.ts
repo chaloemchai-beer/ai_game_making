@@ -1,13 +1,12 @@
 import * as THREE from 'three';
-import { Boss, type BossHit, type Move } from './boss';
+import type { Move } from './boss';
+import { Keeper } from './keeper';
 import type { Ground } from './map';
 import type { Knight } from './knight';
 import type { Hazards } from './hazards';
 import { NOISE_GLSL, useNoise } from './forest';
 import { ROAR, WAKE, burst, hurl, leap, plunge, smash, sweep } from './monstermoves';
 
-/** Where it may leap to: the forge island, metres from the city's centre. */
-const ISLE = 23;
 const N_POOL = 12, POOL_LIFE = 4.6;
 
 /** Lava left burning on the stone. Pooled discs; they hurt anyone standing in them. */
@@ -54,18 +53,18 @@ class Pools {
 
 /** Cinderhold's guardian. Cold stone until the third furnace is lit; then it fights in slabs and floods: every heavy
  *  blow leaves lava behind, and below half health it calls fire down from the crater. */
-export class LavaGolem extends Boss {
+export class LavaGolem extends Keeper {
   readonly name = 'Cinder Colossus';
   readonly title = 'Keeper of the Great Forge';
   readonly intro = { track: WAKE, end: 4.9, roar: 2.95 };
-  /** The furnaces are lit: it can wake, and be hurt. */
-  lit = false;
+  readonly tone: [number, number] = [0xff6a1a, 0xff7a20];
+  readonly fury = 'The Colossus splits open! Fire falls from the crater!';
   protected maxHp = 34;
   protected ember: [number, number, number] = [0.05, 0.012, 0];
   protected speed = 1.8; protected radius = 1.7; protected stride = 0.55; protected cadence = 1.35;
   private heat = { value: 0.06 }; private clock = { value: 0 };
   private pools: Pools; private burnT = 0;
-  private pool = (x: number, z: number, r: number) => { if (Math.hypot(x, z) < ISLE + 3) this.pools.add(x, this.haz.top(x, z, r * 0.9), z, r); };
+  private pool = (x: number, z: number, r: number) => { if (Math.hypot(x, z) < this.isle + 3) this.pools.add(x, this.haz.top(x, z, r * 0.9), z, r); };
 
   protected moves: Record<string, Move> = {
     slam: {
@@ -111,14 +110,9 @@ export class LavaGolem extends Boss {
     this.load('lava_golem.glb', GOLEM_SCALE);
   }
 
-  get dormant() { return this.lit && this.state === 'dormant'; }
-  slash(...a: Parameters<Boss['slash']>): BossHit { return this.lit ? super.slash(...a) : null; }
   protected armor(_rel: number, open: boolean) { return open ? 1.6 : 0.8; }
-  protected hurt() { if (this.phase === 1 && this.hp < this.maxHp / 2) { this.phase = 2; this.haz.cancel(this); this.pos.y = 0; this.begin('roar'); this.onPhase(2); } }
   clear() { super.clear(); this.pools.clear(); }
 
-  /** Keeps its leaps on the island when Wren has stepped off it. */
-  private hold() { const d = Math.hypot(this.kx, this.kz); if (d > ISLE) { this.kx *= ISLE / d; this.kz *= ISLE / d; } }
   private flood(x: number, z: number, r: number, delay: number) {
     if (!this.map.walkable(x, z)) return;
     this.haz.add({ shape: 'circle', x, z, r, delay, owner: this, hit: this.strike, boom: () => { this.onImpact(x, z, false); this.pool(x, z, r); } });
@@ -139,7 +133,6 @@ export class LavaGolem extends Boss {
 
   protected look(dt: number) {
     super.look(dt);
-    if (this.rig) this.rig.model.position.y += this.haz.ground?.(this.pos.x, this.pos.z) ?? 0.39; // the rig stands it at zero; the forge floor is higher
     if (!this.mats.length) return;
     for (const m of this.mats) if (!m.userData.lava) this.kindle(m);
     this.clock.value += dt;
@@ -160,7 +153,6 @@ export class LavaGolem extends Boss {
     m.customProgramCacheKey = () => 'lava-golem';
     m.needsUpdate = true;
   }
-  dispose() { for (const m of this.mats) for (const t of [m.normalMap, m.roughnessMap, m.metalnessMap]) t?.dispose(); }
 }
 /** The export stands just under one unit tall; this makes it about 4.6 m. */
 const GOLEM_SCALE = 4.7;
