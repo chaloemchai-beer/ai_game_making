@@ -38,6 +38,7 @@ npm run dev
 - 3D models: generated with Tripo. The models are Wren, Thorn Husk, Blight Heart, Glimmerbud and the slime.
 - Everything else is generated in code:
   - Terrain, trees, rocks and leaf textures are procedural canvas or noise textures.
+  - Baked light for the cities and the village: our own unwrapper writes a second UV set (`src/shrine/lightmap.ts`) and our own baker (`src/shrine/lightbake.ts`, run in the browser during development) renders soft sun, sky occlusion and lamps into `public/bake/`.
   - Shaders: wind, moss and bark detail, blight smoke, sword trail and particle effects.
   - A few sounds (bells, thunder, the Blight drone) are synthesized live with the Web Audio API, which also covers for recorded files until they load.
   - The story illustrations in `public/story/` are painted by our own code in the browser and saved as images. No outside images are used.

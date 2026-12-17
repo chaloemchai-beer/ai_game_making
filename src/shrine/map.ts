@@ -183,6 +183,14 @@ export function noise2(x: number, y: number) {
   const a = hash(xi, yi), b = hash(xi + 1, yi), c = hash(xi, yi + 1), d = hash(xi + 1, yi + 1);
   return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
 }
+/** The same kind of noise from a table: several times quicker, for tinting the hundreds of thousands of corners in a city.
+ *  It is not the same pattern as noise2, so nothing that shapes the land may use it. */
+const TN = 256, TABLE = (() => { const t = new Float32Array(TN * TN); let s = 9301; for (let i = 0; i < t.length; i++) { s = (s * 16807) % 2147483647; t[i] = s / 2147483647; } return t; })();
+export function tintNoise(x: number, y: number) {
+  const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi, u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf), x0 = xi & 255, x1 = (xi + 1) & 255, y0 = (yi & 255) * TN, y1 = ((yi + 1) & 255) * TN;
+  const a = TABLE[y0 + x0], b = TABLE[y0 + x1], c = TABLE[y1 + x0], d = TABLE[y1 + x1];
+  return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+}
 export const fbm = (x: number, y: number) => noise2(x, y) * 0.5 + noise2(x * 2.1, y * 2.1) * 0.3 + noise2(x * 4.3, y * 4.3) * 0.2;
 const sstep = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 

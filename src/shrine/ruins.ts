@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { noise2, S } from './map';
+import { tintNoise, S } from './map';
 
 /** Pieces of the world before the Blight: concrete shells, buses, cars, a fountain and cracked asphalt, overgrown with
  *  moss and vines. Plan units, on level ground. The Old City (zones/oldcity.ts) is put together from them. */
@@ -48,11 +48,11 @@ export class Builder {
     const col = new Float32Array(pos.count * 3), base = new THREE.Color(color);
     for (let i = 0; i < pos.count; i++) {
       const wx = pos.getX(i), wy = pos.getY(i), wz = pos.getZ(i), ny = nor.getY(i);
-      const n = noise2(wx * 0.9 + wy * 0.7, wz * 0.9 - wy * 0.5);
+      const n = tintNoise(wx * 0.9 + wy * 0.7, wz * 0.9 - wy * 0.5);
       TMP.copy(base).multiplyScalar(0.8 + 0.35 * n);
       TMP.lerp(GRIME, Math.max(0, 1 - wy / 1.4) * 0.45);
       // Rain streaks: dark vertical bands on walls.
-      if (Math.abs(ny) < 0.5) TMP.multiplyScalar(0.78 + 0.3 * noise2(wx * 2.3 + wz * 2.3, wy * 0.25));
+      if (Math.abs(ny) < 0.5) TMP.multiplyScalar(0.78 + 0.3 * tintNoise(wx * 2.3 + wz * 2.3, wy * 0.25));
       const hy = wy;
       const m = moss * (ny > 0.6 ? 0.95 : 0.4 + Math.max(0, 0.7 - hy * 0.35)) * THREE.MathUtils.smoothstep(n, 0.3, 0.62);
       TMP.lerp(MOSS, Math.min(0.9, m));
@@ -167,7 +167,10 @@ export function fountain(B: Builder, rnd: () => number, cx: number, cz: number) 
 // ---------------- textures ----------------
 
 /** Cracked, faded asphalt with a dashed centre line; transparent holes let the ground show through. */
-export function asphaltTexture() {
+let asphalt: THREE.CanvasTexture | null = null;
+/** Drawn once, then shared by every visit. */
+export const asphaltTexture = () => (asphalt ??= drawAsphalt());
+function drawAsphalt() {
   const N = 512, c = document.createElement('canvas'); c.width = c.height = N;
   const g = c.getContext('2d')!;
   const img = g.createImageData(N, N);
@@ -175,8 +178,8 @@ export function asphaltTexture() {
     for (let x = 0; x < N; x++) {
       // Tileable noise: sample on a torus so the texture repeats seamlessly along the street.
       const u = x / N, v = y / N;
-      const n = noise2(Math.cos(u * 6.283) * 3 + 10, Math.sin(u * 6.283) * 3 + v * 9) * 0.6 + noise2(u * 40, v * 40) * 0.4;
-      const hole = noise2(Math.cos(u * 6.283) * 1.6 + 30, Math.sin(u * 6.283) * 1.6 + v * 4.5);
+      const n = tintNoise(Math.cos(u * 6.283) * 3 + 10, Math.sin(u * 6.283) * 3 + v * 9) * 0.6 + tintNoise(u * 40, v * 40) * 0.4;
+      const hole = tintNoise(Math.cos(u * 6.283) * 1.6 + 30, Math.sin(u * 6.283) * 1.6 + v * 4.5);
       const edge = Math.min(v, 1 - v); // the asphalt crumbles toward the kerbs
       const o = (y * N + x) * 4, k = 52 + n * 34;
       img.data[o] = k; img.data[o + 1] = k * 0.98; img.data[o + 2] = k * 0.94;

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { NOISE_GLSL, surface, useNoise } from './forest';
 import { cards, puffTexture } from './scenery';
-import { noise2, S as LAND, type Shape } from './map';
+import { noise2, S as LAND, tintNoise, type Shape } from './map';
 
 /** The lake and what can be walked on it: a landing in the south, a cross of causeways over the rotunda's island, a
  *  square of them further out, and a small island at every corner. Plan units, centred on the Heart. */
@@ -46,8 +46,8 @@ class Kit {
     const p = g.attributes.position, col = new Float32Array(p.count * 3);
     for (let i = 0; i < p.count; i++) {
       const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
-      C.setHex(color).multiplyScalar(0.84 + 0.3 * noise2(x * 0.9 + y * 0.6, z * 0.9 - y * 0.4));
-      if (stain) C.lerp(TIDE, Math.max(0, Math.min(1, 1 - (y - 0.1 - noise2(x * 2, z * 2) * 0.9) / 1.3)) * 0.6); // waterline weed
+      C.setHex(color).multiplyScalar(0.84 + 0.3 * tintNoise(x * 0.9 + y * 0.6, z * 0.9 - y * 0.4));
+      if (stain) C.lerp(TIDE, Math.max(0, Math.min(1, 1 - (y - 0.1 - tintNoise(x * 2, z * 2) * 0.9) / 1.3)) * 0.6); // waterline weed
       col.set([C.r, C.g, C.b], i * 3);
     }
     g.setAttribute('color', new THREE.BufferAttribute(col, 3));

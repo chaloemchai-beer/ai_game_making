@@ -3,6 +3,8 @@ import * as THREE from 'three';
 /** Stops drawing things the haze hides. Whatever is wholly past `far` moves to a layer no camera looks at, so neither
  *  the picture nor the shadow map spends a draw call on it. `visible` is left alone: game code owns that. */
 const OFF = 30;
+/** Small things go sooner: a thing is dropped `NEAR` metres off, plus `PER` for each metre of its own radius. */
+const NEAR = 38, PER = 24;
 export class Culler {
   private items: { o: THREE.Object3D; mask: number; r: number; out: boolean }[] = [];
   private next = 0;
@@ -24,7 +26,7 @@ export class Culler {
     const n = this.items.length, step = Math.ceil(n / 8);
     for (let k = 0; k < step && n; k++) {
       const i = this.items[this.next = (this.next + 1) % n], c = (i.o as THREE.Mesh).isMesh ? this.p.copy((i.o as THREE.Mesh).geometry.boundingSphere!.center).applyMatrix4(i.o.matrixWorld) : this.p.setFromMatrixPosition(i.o.matrixWorld);
-      const out = Math.hypot(c.x - x, c.z - z) - i.r > far;
+      const out = Math.hypot(c.x - x, c.z - z) - i.r > Math.min(far, NEAR + i.r * PER);
       if (out !== i.out) { i.out = out; if (out) i.o.layers.set(OFF); else i.o.layers.mask = i.mask; }
     }
   }
