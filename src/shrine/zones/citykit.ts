@@ -111,7 +111,7 @@ export class Site {
     for (let i = 0; i < p.count; i++) { const x = p.getX(i), z = p.getZ(i); p.setY(i, height(x, z)); color(x, z, c); col.set([c.r, c.g, c.b], i * 3); }
     g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.computeVertexNormals();
     const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true })); m.receiveShadow = true;
-    this.land.add(m); this.flats.push(m);
+    this.land.add(m); this.flats.unshift(m); // first: the light baker takes the first flat as the terrain
     return m;
   }
 

@@ -7,6 +7,7 @@ import { lightmapOf, RANGE, unwrap } from '../lightmap';
 import { LavaGolem } from '../golem';
 import type { Keeper } from '../keeper';
 import { RimeQueen } from '../queen';
+import { ScrapTitan } from '../titan';
 import type { MapMarker } from '../hud';
 import { pillar, Site, type CityPlan, type Solid } from './citykit';
 import { buildFireCity } from './firecity';
@@ -22,7 +23,7 @@ export const CITY = {
   /** Guards stir when Wren is this near a seal; they hold it while any stands within `hold`. */
   stir: 26, hold: 13, guards: 4, spitters: 1, brute: { hp: 7, size: 1.45 },
   /** How strongly the baked light is shown. */
-  glow: { old: 1.5, mere: 1.05, fire: 1.1, ice: 1 } as Record<CityId, number>,
+  glow: { old: 1.05, mere: 1.05, fire: 1.1, ice: 1 } as Record<CityId, number>,
   touch: 4.4, read: 2.6, pillar: 5, nestSpawn: 10, maxFoes: 14,
 };
 /** Half of Wren's width, in plan units. */
@@ -79,10 +80,11 @@ export class CityZone implements Zone {
     this.enemies = new Enemies(this.scene, p.skin);
     if (!state.saved) p.roam.forEach((q, i) => { if (i % 2) return this.put(i === 3 ? 'wisp' : 'slime', q.x, q.z); this.put('slime', q.x, q.z); this.put('slime', q.x + 1.6, q.z + 0.8); });
     if (id === 'fire') this.height = (x, z) => { const d = Math.hypot(x, z); return d < 8 ? 0.71 : d < 14.5 ? 0.39 : d < 28.2 ? 0.23 : 0; }; // the forge's stepped floor
+    if (id === 'old') this.height = () => 0.08; // the road lies this far over the bare ground, and would hide the warnings
     if (id === 'ice') this.height = (x, z) => { const d = Math.hypot(x, z); return d < 5.5 ? 0.77 : d < 10.3 ? 0.48 : d < 22.2 ? 0.25 : 0; }; // the crystal hall's
     if (state.guarded) { // asleep at the heart of the city, facing the road in
-      const g = id === 'fire' ? new LavaGolem(this.scene, this.enemies.haz) : new RimeQueen(this.scene, this.enemies.haz);
-      g.lit = state.done === 3; g.spawn(0, (id === 'fire' ? 8 : 5.6) * S, 0); this.bosses.push(g);
+      const haz = this.enemies.haz, g = id === 'fire' ? new LavaGolem(this.scene, haz) : id === 'ice' ? new RimeQueen(this.scene, haz) : new ScrapTitan(this.scene, haz);
+      g.lit = state.done === 3; g.spawn(id === 'old' ? -3.2 * S : 0, (id === 'fire' ? 8 : id === 'ice' ? 5.6 : 6.6) * S, 0); this.bosses.push(g);
     }
     this.sparkles = new Sparkles(this.scene, 0xb6ff6a, 260); this.puffs = new Sparkles(this.scene, 0x8a7a8a, 160, 0.45, 'smoke');
   }

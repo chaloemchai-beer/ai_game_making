@@ -29,6 +29,16 @@ const SHOTS: Record<string, { shots: Shot[]; cues: [number, 'beat' | 'stir' | 'l
       { until: 9, from: [5.4, -1.8, 0.7], to: [8.8, -3, 1.6], look: [0, 0, 2.4], lookTo: [0, 0, 2.1], fov: [60, 54] },
     ],
   },
+  'Scrap Titan': {
+    cues: [[0.1, 'beat'], [0.8, 'beat'], [1.4, 'stir'], [2.95, 'roar']],
+    shots: [
+      { until: 0.9, from: [10, 4.6, 4.4], to: [8.2, 3.4, 2.4], look: [0, 0, 2.6], lookTo: [0, 0, 2.2], fov: [58, 50] },
+      { until: 1.5, from: [4.2, 0.9, 1.7], to: [3.6, 0.6, 1.9], look: [0.4, 0, 2.2], lookTo: [0.4, 0, 2.4], fov: [44, 36] },
+      { until: 2.8, from: [4.8, 2.6, 0.7], to: [5.6, 2, 0.8], look: [0, 0, 1.7], lookTo: [0, 0, 3.4], fov: [56, 58] },
+      { until: 3.8, from: [4.4, 0.3, 2.2], to: [3.8, 0.2, 2.6], look: [0, 0, 3.4], lookTo: [0, 0, 3.5], fov: [58, 50] },
+      { until: 9, from: [7, 2.6, 1.1], to: [9.4, 4, 2.2], look: [0, 0, 3.1], lookTo: [0, 0, 2.8], fov: [62, 56] },
+    ],
+  },
   'Rime Queen': {
     cues: [[0.1, 'beat'], [0.75, 'beat'], [1.25, 'stir'], [3.1, 'roar']],
     shots: [

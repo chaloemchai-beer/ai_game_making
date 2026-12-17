@@ -24,6 +24,7 @@ export interface City {
 export const CITIES: Record<CityId, City> = {
   old: {
     id: 'old', name: 'The Old City', sub: 'What the world built before', door: { x: -20, z: 25, face: 1.5 }, far: { x: -118, z: 118 },
+    keeper: { goal: 'Defeat the Scrap Titan in the plaza', wakes: 'The last nest bursts. In the plaza, the wreckage starts to move...' },
     light: [0x241a3a, 0xd08a3a, 0xffc98a], seal: 'nest', dread: 0.85,
     goal: 'Old City: burn out the nests #/3', prompt: '', guarded: '', step: 'Nest destroyed (#/3)',
     line: 'The towers remember the sun.', won: 'Sunstone found! Max HP up', voice: 'Sunstone',

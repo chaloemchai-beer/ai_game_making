@@ -619,7 +619,7 @@ function strikeGuardians(x: number, z: number, f: number, range: number, half: n
       fx.ring(bp.x, bp.z, 10, 0xb6ff8a, 1);
       if (!cave) for (let i = 0; i < 3; i++) life.dropHeart(bp.x + (Math.random() - 0.5) * 3, bp.z + (Math.random() - 0.5) * 3);
       banner(`${b.name} falls!`);
-      if (cave instanceof CityZone) { cave.state.guarded = false; objEl.textContent = cave.objective(); prog.earn(cave.id === 'fire' ? 'forge' : 'rime'); for (const q of cave.enemies.list) q.hp = Math.min(q.hp, 1); if (cave.state.saved) cityWon(cave, 4200); }
+      if (cave instanceof CityZone) { cave.state.guarded = false; objEl.textContent = cave.objective(); prog.earn(({ fire: 'forge', ice: 'rime', old: 'scrap', mere: '' })[cave.id]); for (const q of cave.enemies.list) q.hp = Math.min(q.hp, 1); if (cave.state.saved) cityWon(cave, 4200); }
     }
   }
   return any;
