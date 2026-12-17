@@ -11,6 +11,7 @@ import '@fontsource/sarabun/thai-600.css';
 import './shrine.css';
 import { Progress, XP, type Save } from './progress';
 import { Keeper } from './keeper';
+import { Colossus } from './colossus';
 import { onLang, tr } from './i18n';
 import { guessQuality, settings, SettingsScreen } from './settings';
 import { Story, OPENING, ENDING } from './story';
@@ -28,7 +29,7 @@ import { Visuals } from './visuals';
 import { ThornHusk, BlightHeart, MirestoneWarden, type Boss } from './boss';
 import { BossIntro } from './bossintro';
 import { Cine, type CineScene } from './cine';
-import { arrivalScene, beaconScene, bloomScene, bridgeScene, heartScene } from './scenes';
+import { arrivalScene, beaconScene, bloomScene, bridgeScene, heartScene, fallScene, fuseScene } from './scenes';
 import { Purse, Shop, MAX_TONICS, type Ware } from './merchant';
 import { MenuRays } from './menurays';
 import { Hud, HP_PER_HEART, type MapMarker } from './hud';
@@ -133,6 +134,15 @@ let slowT = 0; // seconds of slow motion left
 /** A blow worth stopping for: the picture ripples from it, and `ink` flashes stark for a few frames. */
 function blast(x: number, y: number, z: number, k: number, ink = false) { visuals.shock(x, y + fx.impact.ground(x, z), z, k); if (ink) visuals.ink(); }
 const buds = new Glimmerbuds(scene, groundY);
+/** The last guardian. `coreDown`: the slime Core is slain, so this is what waits at the tree. */
+let coreDown = false, coup = false, coupT = 0, shineTo = 0, scatter = false;
+const colossus = new Colossus(scene, enemies.haz, {
+  impact: (x, z, big) => { thud(x, z, big); if (big) shake = Math.max(shake, 0.8); },
+  hurt: (x, z) => hurtBy(enemies, sparkles, x, z),
+  warn: () => sfx.warn(), roar: () => { sfx.roar(); shake = Math.max(shake, 0.9); visuals.kick(0.8); }, say: (l) => banner(l),
+  burst(x, y, z) { sfx.kill(); sfx.chain(1); shake = Math.max(shake, 0.5); puffs.emit(x, z, 30, 2, 4); fx.impact.shatter(x, z, 3, 0xb040ff); fx.blade.glow(x, y, z, 7, 0x9a40ff, 0.8); life.dropHeart(x + 0.8, z); prog.gain(XP.seal); },
+  beaten() { coup = false; coupT = 0.5; slowT = 1.2; hitStop = 0.14; shake = 1; sfx.ultImpact(); const h = colossus.heart; blast(h.x, 2, h.z, 1, true); },
+});
 const prog = new Progress();
 let budBase = 0, budHint = false;
 const ui = new Hud();
@@ -332,10 +342,40 @@ onLang(titleMenu); titleMenu();
 
 // ---- flow ----
 /** Boss intro: the Blight's slimes fuse into the Core (slimemerge.ts drives the camera). */
+/** The Core is slain, and runs into the Ancient Tree. From here until the end the two are one. */
+function startHollow(x: number, z: number) {
+  if (ult.active) endUlt();
+  coreDown = true; { const s = prog.load(); if (s && s.beacons.length === 3) { s.coreDown = true; s.level = prog.level; s.xp = prog.xp; prog.store(s); } }
+  slowT = 0; hitStop = 0; wave.cancel(); aim.reset(); enemies.clear(); camped.clear(); shrine.openGate();
+  for (const b of bosses) if (b.engaged) b.clear();
+  const card = $('bossCut');
+  roll(fuseScene({ x, z }, {
+    melt() { colossus.melt(x, z); sfx.kill(); sfx.rumble(); shake = 0.4; puffs.emit(x, z, 50, 3, 4); },
+    climb() { sfx.orb(); sfx.rumble(); shake = 0.5; puffs.emit(0, 0, 40, 5, 6); placeKnight(0, 17.5, Math.PI); },
+    split() { colossus.openGround(); sfx.ultImpact(); sfx.rumble(); shake = 1.3; visuals.kick(0.9); blast(0, 1, 0, 1); for (let i = 0; i < 10; i++) { const a = i * 0.63; fx.impact.billow(Math.sin(a) * 11, Math.cos(a) * 11, 5, 2, 0x6a5a58, 2, 0.5); fx.impact.shatter(Math.sin(a) * 12, Math.cos(a) * 12, 3, 0xb040ff); } },
+    sink() { shrine.sinkTree(); sfx.rumble(); shake = 1.1; },
+    rise() { shrine.hideTree(); colossus.climb(0, 1); sfx.rumble(); sfx.thump(); shake = 1.2; puffs.emit(0, 0, 70, 9, 9); for (let i = 0; i < 8; i++) { const a = i * 0.785; fx.impact.billow(Math.sin(a) * 10, Math.cos(a) * 10, 4, 2.4, 0x4a3a50, 2.6, 0.5); } },
+    roar() { colossus.shout(); blast(0, 10, 0, 1, true); card.querySelector('b')!.textContent = tr(colossus.name); card.querySelector('small')!.textContent = tr(colossus.title); card.classList.add('on', 'name'); },
+  }, () => {
+    card.classList.remove('on', 'name'); shrine.hideTree(); placeKnight(0, 17.5, Math.PI); colossus.begin(); cam.pitch = 0.1; lockMouse();
+    knight.hearts = Math.min(knight.maxHearts, knight.hearts + 2); banner('Cut the roots. Bring it down!');
+  }));
+}
+/** Her last blow has landed. */
+function startFall() {
+  state = 'finale'; finaleT = 0.2; slowT = 0; shineTo = 0; scatter = false;
+  roll(fallScene(colossus.yaw, {
+    crack() { shineTo = 0.45; sfx.rumble(); sfx.beacon(); shake = 0.8; },
+    blaze() { shineTo = 1; sfx.roar(); sfx.chain(2); shake = 0.7; visuals.kick(0.7); },
+    scatter() { scatter = true; sfx.ultImpact(); sfx.chain(3); shake = 1; blast(0, 9, 0, 1); for (let i = 0; i < 9; i++) { const a = i * 0.7, r = 2 + (i % 3) * 3; sparkles.emit(Math.sin(a) * r, Math.cos(a) * r, 22, 4, 9 + (i % 3) * 4); } fx.ring(0, 0, 40, 0xffe0a0, 2.4); map.wave(0, 0, 60, 20); },
+  }, () => { colossus.clear(); startFinale(); }));
+}
+
 /** With all three beacons lit the Core must come, even if the moment finds her paused, in a menu or inside a city. */
 function wakeCore() {
-  if (shrine.awakeCount < 3 || enemies.core || state === 'menu' || state === 'end' || state === 'finale' || state === 'intro') return;
-  if (state === 'play' && !cave && !fading) startIntro(); else window.setTimeout(wakeCore, 700);
+  if (shrine.awakeCount < 3 || enemies.core || colossus.active || state === 'menu' || state === 'end' || state === 'finale' || state === 'intro') return;
+  colossus.load();
+  if (state === 'play' && !cave && !fading) { if (coreDown) startHollow(0, 9); else startIntro(); } else window.setTimeout(wakeCore, 700);
 }
 let introYaw = 0;
 function startIntro() {
@@ -393,7 +433,7 @@ let saveT = 0, hurtless = false;
 function bossNear(r: number) { return guardiansHere().some((b) => b.engaged && Math.hypot(b.pos.x - knight.pos.x, b.pos.z - knight.pos.z) < r); }
 /** Writes the journey down. Never mid-fight or mid-scene, so returning is always to somewhere safe. */
 function autosave() {
-  if (!['play', 'pause', 'map', 'shop'].includes(state) || fading || knight.hearts <= 0 || time < 1 || enemies.core || bossNear(24)) return;
+  if (!['play', 'pause', 'map', 'shop'].includes(state) || fading || knight.hearts <= 0 || time < 1 || enemies.core || colossus.active || bossNear(24)) return;
   saveT = 0;
   const at = cave ? exitSpot(cave.id) : { x: knight.lastSafe.x, z: knight.lastSafe.z, facing: knight.facing };
   prog.store({
@@ -403,14 +443,14 @@ function autosave() {
     stones: world.stones.map((q) => q.awake), views: world.views.map((q) => q.used), visited: [...world.visited], revealed: [...world.revealed],
     camps: wild.camps.map((c) => c.state === 'cleared'), chests: wild.chests.map((c) => c.open),
     cities: Object.fromEntries(CITY_LIST.map((c) => { const q = cities[c.id]; return [c.id, { seals: [...q.seals], read: [...q.read], seen: q.seen, mapped: q.mapped, guarded: q.guarded }]; })),
-    caveSeed, knowsVillage,
+    caveSeed, knowsVillage, coreDown,
   });
 }
 addEventListener('pagehide', autosave);
 document.addEventListener('visibilitychange', () => { if (document.hidden) autosave(); });
 /** Lays a saved journey over a fresh start. */
 function restore(s: Save) {
-  time = s.time; kills = s.kills; caveSeed = s.caveSeed; knowsVillage = s.knowsVillage;
+  time = s.time; kills = s.kills; caveSeed = s.caveSeed; knowsVillage = s.knowsVillage; coreDown = !!s.coreDown;
   Object.assign(purse, { shards: s.shards, tonics: s.tonics, ember: s.ember }); for (const id of s.owned) purse.owned.add(id);
   knight.maxHearts = knight.hearts = s.maxHearts; knight.swift = purse.stride; ult.energy = s.ult;
   shrine.restore(s.beacons, s.vines, s.plate); if (s.plate) map.openBridge();
@@ -435,7 +475,7 @@ function startGame(s?: Save) {
   slowT = 0;
   if (ult.active) endUlt();
   if (!s) prog.wipe();
-  prog.start(s?.level, s?.xp); saveT = 0; hurtless = false;
+  prog.start(s?.level, s?.xp); saveT = 0; hurtless = false; colossus.clear(); coreDown = coup = scatter = false; $('bossCut').classList.remove('on', 'name');
   ult.energy = 0.6; hitStop = 0; seen.clear(); purse.reset(); purse.might = prog.might; knight.swift = 1; shop.hide();
   $('hud').style.opacity = '';
   if (merge.active) { merge.clear(); $('hud').style.opacity = ''; }
@@ -506,7 +546,7 @@ function onKill(e: Enemy) {
   puffs.emit(p.x, p.z, e.kind === 'core' ? 80 : 10, e.radius * 1.5, 3);
   map.restoreCircle(p.x, p.z, e.kind === 'core' ? 6 : 2.2);
   if (e.kind !== 'core' && Math.random() < (e.kind === 'wisp' ? 0.4 : 0.25)) life.dropHeart(p.x, p.z);
-  if (e.kind === 'core') startFinale();
+  if (e.kind === 'core') startHollow(p.x, p.z);
 }
 
 /** What the hearts of fire and ice give for good. */
@@ -521,6 +561,7 @@ function nearestFoe(r: number) {
   const see = (x: number, z: number) => { const d = Math.hypot(x - knight.pos.x, z - knight.pos.z); if (d < foe.d) { foe.d = d; foe.x = x; foe.z = z; } };
   for (const e of (cave ? cave.enemies : enemies).list) see(e.obj.position.x, e.obj.position.z);
   for (const b of guardiansHere()) if (b.engaged) see(b.pos.x, b.pos.z);
+  if (!cave) colossus.marks((_, x, _y, z) => see(x, z));
   return foe.d < r;
 }
 /** Who can be struck at right now, and which of them Wren has marked. */
@@ -529,6 +570,7 @@ function pickTarget(dt: number) {
   aim.begin(p.x, p.z);
   for (const e of (cave ? cave.enemies : enemies).list) { const q = e.obj.position; aim.add(e, q.x, q.y + (e.kind === 'core' ? 2 : e.kind === 'slime' ? 0.9 : 0.2), q.z, e.radius); }
   for (const b of guardiansHere()) if (b.engaged) aim.add(b, b.pos.x, b.pos.y + b.tall * 0.55, b.pos.z, 1.1);
+  if (!cave) colossus.marks((ref, x, y, z, r) => aim.add(ref, x, y, z, r));
   if (cave instanceof CityZone) cave.marks((ref, x, y, z, r) => aim.add(ref, x, y, z, r, 1.6));
   const [dx, dz] = readMove();
   aim.update(dt, dx || dz ? Math.atan2(dx, dz) : cam.yaw + Math.PI, settings.assist);
@@ -583,7 +625,12 @@ function doStrike(step: number) {
 
 /** One blade (or bud) strike from x, z toward f against the overworld bosses and enemies. True if it hurt anything. */
 function strike(x: number, z: number, f: number, range: number, half: number, fin: boolean, bud: boolean): boolean {
-  const any = strikeGuardians(x, z, f, range, half, fin, bud);
+  let any = strikeGuardians(x, z, f, range, half, fin, bud);
+  if (colossus.fighting) for (const h of colossus.slash(x, z, f, range, half, bud ? 0.5 : (fin ? 2 : 1) * purse.power * (byWave ? 0.45 : 1))) {
+    any = true; if (!bud) sfx.hit();
+    ui.number(h.x, h.y + 1.6, h.z, dmgText(fin, bud), fin || h.what === 'heart' ? 'crit' : ''); fx.hit(h.x - knight.dirX * 0.8, h.y, h.z - knight.dirZ * 0.8, h.what === 'heart' ? 0xff9aff : fin ? 0xffd36a : 0xfff1b0, fin || h.dead, -knight.dirX, -knight.dirZ);
+    puffs.emit(h.x, h.z, 5, 0.9, 2);
+  }
   const killed = slashNumbers(enemies, fin, () => enemies.slash(x, z, f, range, half, (fin ? 2 : 1) * purse.power), bud);
   if (killed.length) sfx.hit();
   killed.forEach(onKill);
@@ -930,7 +977,7 @@ function startFinale() {
   roll(bloomScene({
     stir() { sfx.rumble(); },
     bloom() { shrine.bloomTree(); sfx.beacon(); shake = 0.5; fx.blade.glow(0, 0, 0, 26, 0x6a9a3a, 3); for (let i = 0; i < 6; i++) { const a = i * 1.05; sparkles.emit(Math.cos(a) * 7, Math.sin(a) * 7, 22, 5, 9); } },
-    heal() { map.wave(0, 0, 84, 22); fx.ring(0, 0, 60, 0xd8ffc0, 3.4); sfx.chain(3); visuals.kick(0.5); },
+    heal() { map.wave(0, 0, 84, 22); map.wave(0, 0, 300, 75); fx.ring(0, 0, 60, 0xd8ffc0, 3.4); sfx.chain(3); visuals.kick(0.5); },
   }, () => {}));
 }
 
@@ -1348,11 +1395,17 @@ function update(dt: number) {
   }
   growBuds();
   buds.update(dt, performance.now() / 1000, knight.pos.x, knight.pos.z, knight.facing, budTarget, budHit);
-  { const b = bosses.find((q) => q.engaged); bossBar(b ? b.name : null, b?.hpFrac); }
+  colossus.update(dt, knight);
+  if (colossus.state === 'beaten' && (coupT -= dt) <= 0) { // the last blow is Verdant Judgment, whatever she has left
+    if (!coup && !knight.airborne && knight.dashTime <= 0) { coup = true; ult.energy = 1; knight.facing = Math.atan2(-knight.pos.x, -knight.pos.z); aim.reset(); doUlt(); return; }
+    if (coup) { coup = false; startFall(); return; }
+  }
+  if (colossus.active) bossBar(colossus.name, colossus.hp / colossus.maxHp);
+  else { const b = bosses.find((q) => q.engaged); bossBar(b ? b.name : null, b?.hpFrac); }
   tryAwaken(false);
 
   roamTimer -= dt;
-  if (roamTimer <= 0 && enemies.list.length < 14 && !enemies.core) {
+  if (roamTimer <= 0 && enemies.list.length < 14 && !enemies.core && !colossus.active) {
     roamTimer = 9;
     const t = map.randomBlightedTile(knight.pos, 16);
     if (t && !(t.x > GAP.x0 && Math.abs(t.z) < 3 && !map.bridgeOpen)) enemies.spawn('slime', t.x * S, t.z * S, 'roam');
@@ -1363,9 +1416,9 @@ function update(dt: number) {
   if (healed) { knight.hearts = Math.min(knight.maxHearts, knight.hearts + healed); sfx.heart(); ui.number(knight.pos.x, 2.2, knight.pos.z, `+${healed * HP_PER_HEART}`, 'heal'); }
 
   $('beacons').textContent = tr(`Beacons ${shrine.awakeCount}/3`);
-  objEl.textContent = shrine.awakeCount < 3 ? 'Follow the purple beams to the beacons' : 'Destroy the Blight Core at the Ancient Tree';
+  objEl.textContent = colossus.active ? colossus.objective() : shrine.awakeCount < 3 ? 'Follow the purple beams to the beacons' : 'Destroy the Blight Core at the Ancient Tree';
   $('restorePct').textContent = `${Math.floor(map.percent * 100)}%`;
-  hud(prompt(), dt);
+  hud(colossus.active ? '' : prompt(), dt);
 
   if (knight.hearts <= 0) endGame(false);
 }
@@ -1435,9 +1488,13 @@ function updateCamera(dt: number) {
     const behind = knight.facing + Math.PI;
     cam.yaw += Math.atan2(Math.sin(behind - cam.yaw), Math.cos(behind - cam.yaw)) * Math.min(1, dt * 1.2);
   }
+  const giant = !finale && colossus.active;
+  if (giant && !aim.locked && performance.now() - cam.lastMouse > 1400) { // stays outside her, looking in at it
+    const to = Math.atan2(knight.pos.x, knight.pos.z) - cam.yaw; cam.yaw += Math.atan2(Math.sin(to), Math.cos(to)) * Math.min(1, dt * 1.8); cam.pitch += (0.12 - cam.pitch) * Math.min(1, dt);
+  }
   const held = !finale && state === 'play' && aim.locked ? aim.target : null;
   hold += ((held ? 1 : 0) - hold) * (1 - Math.exp(-dt * 5));
-  let dist = finale ? 46 : 6.5 + (TARGET.camDist - 6.5) * hold;
+  let dist = finale ? 46 : 6.5 + (TARGET.camDist - 6.5) * hold + (giant ? 3 : 0);
   const s = Math.sin(cam.yaw), c = Math.cos(cam.yaw), cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
   const shoulder = finale ? 0 : 0.7 + 0.55 * hold; // offset to the camera's right
   if (finale) focus.set(0, 19, 0);
@@ -1453,15 +1510,15 @@ function updateCamera(dt: number) {
   camera.position.lerp(camPos, 1 - Math.exp(-dt * (finale ? 2 : 14)));
   shake = Math.max(0, shake - dt);
   const j = shake * 0.25 * settings.shake;
-  look.set(focus.x - s * 2 + (Math.random() - 0.5) * j, focus.y - 0.2 + (Math.random() - 0.5) * j, focus.z - c * 2);
+  look.set(focus.x - s * 2 + (Math.random() - 0.5) * j, focus.y - 0.2 + (giant ? 0.62 : 0) + (Math.random() - 0.5) * j, focus.z - c * 2);
   camera.lookAt(finale ? focus : look);
   // Sprinting and rolling open the lens a little.
-  const fov = !finale && (knight.dashTime > 0 || (knight.running && knight.moving)) ? 66 : 60;
+  const fov = !finale && (knight.dashTime > 0 || (knight.running && knight.moving)) ? (giant ? 74 : 66) : giant ? 70 : 60;
   if (Math.abs(camera.fov - fov) > 0.05) { camera.fov += (fov - camera.fov) * Math.min(1, dt * 5); camera.updateProjectionMatrix(); }
 }
 
 guessQuality(renderer.getContext());
-batch(land, stoneMaterial(), 34, [shrine.block]); // pillars, ruins and pedestals of the hub
+batch(land, stoneMaterial(), 34, [shrine.block, ...map.arch] as THREE.Mesh[]); // pillars, ruins and pedestals of the hub
 visuals.cull.add(land, 150); for (const d of doors) visuals.cull.add(d.obj, 40);
 window.setTimeout(loadLightmaps, 2500); // after the title is up
 setScreen.init();
@@ -1477,13 +1534,14 @@ renderer.setAnimationLoop(() => {
   if (state === 'play') { pickTarget(dt); update(dt); watchFoes(); tutorial.tick(dt); } else aim.hide();
   if (state === 'story') story.tick(dt);
   countFrames(now);
-  const fighting = state !== 'menu' && state !== 'story' && state !== 'end', bossFight = fighting && !cave && (state === 'boss' || !!enemies.core || bossNear(40));
+  const fighting = state !== 'menu' && state !== 'story' && state !== 'end', bossFight = fighting && !cave && (state === 'boss' || !!enemies.core || (colossus.active && state !== 'finale' && colossus.state !== 'beaten') || bossNear(40));
   sfx.scene(state === 'end' ? null : fighting ? 'play' : 'title', bossFight, state === 'play' && !!knight.wpose?.alert);
   if (state === 'intro') { time += dt; merge.update(dt); if (enemies.core) enemies.poseCore(dt); knight.update(dt, map); }
   if (state === 'boss') { time += dt; bossIntro.update(dt); (cave ? cave.enemies.haz : enemies.haz).update(dt, null); knight.update(dt, cave ?? map); }
   if (state === 'cine') {
     time += dt; cine.update(dt);
     if (!cave) { knight.update(dt, map); life.update(dt, knight.pos, map); }
+    if (colossus.state === 'beaten') { colossus.shine(dt, shineTo); if (scatter) { colossus.gone.value = Math.min(1, colossus.gone.value + dt * 0.36); colossus.closeGround(dt); } }
   }
   if (state === 'vista') { time += dt; vistaT += dt; knight.update(dt, map); if (vistaT >= WORLD.sweep + 0.4) endVista(); }
   if (state === 'ult') { time += dt; knight.invuln = 1; knight.update(dt, cave ?? map); ult.update(dt, knight, camera); }
@@ -1511,6 +1569,8 @@ renderer.setAnimationLoop(() => {
   if (state === 'menu') knight.update(dt, map); // idle pose on the title screen
   map.update(dt);
   shrine.update(dt, now / 1000);
+  colossus.look(dt);
+  { const up = !colossus.active || state === 'finale'; for (const o of map.arch) o.visible = up; }
   world.update(now / 1000);
   for (const d of doors) d.update(now / 1000);
   fx.update(dt);
@@ -1519,7 +1579,7 @@ renderer.setAnimationLoop(() => {
   updateTrail(dt);
 
   fx.impact.face(camera);
-  visuals.vista = cine.clear;
+  visuals.vista = colossus.active ? Math.max(cine.clear, 1.5) : cine.clear;
   {
     // Wonder, not dread, on the title screen and in the finale; a cinematic keeps whatever it began with.
     const p = knight.pos;
@@ -1535,7 +1595,7 @@ renderer.setAnimationLoop(() => {
 });
 
 // Dev-only handles for play-testing from the console.
-if (import.meta.env.DEV) Object.assign(window, { prog, autosave, continueGame, sfx, aim, dread, knight, map, enemies, shrine, renderer, scene, visuals, husk, heart, warden, bosses, bossIntro, startBossIntro, cine, buds, ult, doUlt, story, tutorial, settings, purse, shop, openShop, closeShop, doSlash, swordTrail, wave, waveKey, tickWave, cam, ui, bossBar, merge, wild, far, cities, toPlace, DOORS, groundY, fx, sparkles, puffs, world, worldMap, openMap, closeMap, startVista, startIntro: () => startIntro(), zones: { enterCave, enterVillage, enterCity, leaveZone, interact, get cave() { return cave; } } });
+if (import.meta.env.DEV) Object.assign(window, { colossus, startHollow, startFall, prog, autosave, continueGame, sfx, aim, dread, knight, map, enemies, shrine, renderer, scene, visuals, husk, heart, warden, bosses, bossIntro, startBossIntro, cine, buds, ult, doUlt, story, tutorial, settings, purse, shop, openShop, closeShop, doSlash, swordTrail, wave, waveKey, tickWave, cam, ui, bossBar, merge, wild, far, cities, toPlace, DOORS, groundY, fx, sparkles, puffs, world, worldMap, openMap, closeMap, startVista, startIntro: () => startIntro(), zones: { enterCave, enterVillage, enterCity, leaveZone, interact, get cave() { return cave; } } });
 /** Bakes a place's light and hands it to the local saver (tools/save-bake.mjs), which writes public/bake. */
 if (import.meta.env.DEV) Object.assign(window, { bakeLight: async (id: Place) => {
   BAKING.on = true; leaveZone(); if (id === 'village') enterVillage(); else enterCity(id);

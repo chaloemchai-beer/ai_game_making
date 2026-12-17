@@ -20,6 +20,8 @@ export interface Save {
   stones: boolean[]; views: boolean[]; visited: string[]; revealed: string[];
   camps: boolean[]; chests: boolean[]; cities: Record<string, { seals: boolean[]; read: boolean[]; seen: boolean; mapped: boolean; guarded?: boolean }>;
   caveSeed: boolean; knowsVillage: boolean;
+  /** The Core is slain: only Hollowroot is left. */
+  coreDown?: boolean;
 }
 
 const SAVE_KEY = 'seed-journey', BADGE_KEY = 'seed-badges';
@@ -119,6 +121,14 @@ addText({
   'Defeat the Scrap Titan in the plaza': ['The Scrap Titan has woken. Defeat it in the plaza', 'ยักษ์เศษเหล็กตื่นแล้ว ไปปราบมันที่ลานกลางเมือง'],
   'The last nest bursts. In the plaza, the wreckage starts to move...': ['The last nest bursts. In the plaza, the wreckage starts to move...', 'รังสุดท้ายแตกแล้ว ซากเหล็กที่ลานกลางเมืองเริ่มขยับ...'],
   'Its chest tears open. Strike the heart!': ['Its chest tears open. Strike the heart!', 'อกของมันฉีกออก โจมตีที่หัวใจ!'],
+  Hollowroot: ['Hollowroot', 'ฮอลโลว์รูท'], 'The Tree That Forgot the Sun': ['The tree that forgot the sun', 'ต้นไม้ที่ลืมแสงตะวัน'],
+  'The Core does not die. It runs home.': ['The Core does not die. It runs home.', 'แกนมลทินยังไม่ตาย มันไหลกลับรัง'],
+  'The oldest thing in the Reach wakes wrong.': ['The oldest thing in the Reach wakes wrong.', 'สิ่งเก่าแก่ที่สุดในแดนนี้ ตื่นขึ้นมาอย่างผิดเพี้ยน'],
+  'Under the rot, the wood was still listening.': ['Under the rot, the wood was still listening.', 'ใต้ความเน่าเปื่อย เนื้อไม้ยังคงรับฟัง'], 'It remembers the sun.': ['It remembers the sun.', 'มันจำแสงตะวันได้แล้ว'],
+  'Cut the roots that hold it up (# left)': ['Cut the roots that hold it up (# left)', 'ตัดรากที่ค้ำร่างมันไว้ (เหลือ #)'], 'Its heart is bare. Strike!': ['Its heart is bare. Strike!', 'หัวใจเผยออกมาแล้ว โจมตี!'], 'Survive Hollowroot': ['Survive Hollowroot', 'เอาตัวรอดจากฮอลโลว์รูท'],
+  'Jump the arm!': ['Jump the arm!', 'กระโดดข้ามแขน!'], 'It falls! Strike the heart!': ['It falls! Strike the heart!', 'มันล้มแล้ว! โจมตีที่หัวใจ!'],
+  'Hollowroot wakes in a rage!': ['Hollowroot wakes in a rage!', 'ฮอลโลว์รูทตื่นขึ้นด้วยความเกรี้ยวกราด!'], 'Hollowroot wakes. Cut the roots again!': ['Hollowroot wakes. Cut the roots again!', 'ฮอลโลว์รูทตื่นแล้ว ตัดรากอีกครั้ง!'],
+  'Cut the roots. Bring it down!': ['Cut the roots. Bring it down!', 'ตัดรากให้หมด แล้วโค่นมันลง!'],
   'Fair Trade': ['Fair Trade', 'ค้าขายเป็นธรรม'], 'Buy something from Oren': ['Buy something from Oren', 'ซื้อของจากโอเรน'],
   'Heart of the Cave': ['Heart of the Cave', 'หัวใจแห่งถ้ำ'], 'Find the heart seed in the cave': ['Find the heart seed in the cave', 'ค้นพบเมล็ดหัวใจในถ้ำ'],
   Seasoned: ['Seasoned', 'ช่ำชอง'], 'Guardian of the Grove': ['Guardian of the Grove', 'ผู้พิทักษ์พงไพร'], 'Reach level #': ['Reach level #', 'ไปถึงเลเวล #'],

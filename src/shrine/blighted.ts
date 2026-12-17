@@ -119,6 +119,7 @@ export function buildVineGate(scene: THREE.Scene, x: number, z: number) {
   const vineMesh = new THREE.Mesh(vineGeo, vineMat);
   vineMesh.castShadow = true;
   scene.add(stoneMesh, vineMesh);
+  return [stoneMesh, vineMesh];
 }
 
 // ---------------- the Ancient Tree ----------------

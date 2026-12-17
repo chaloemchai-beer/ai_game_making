@@ -114,7 +114,7 @@ export class Shrine {
     this.gate.visible = true;
     this.smoke.uOp.value = 1;
     this.gate.scale.y = 1;
-    this.tree.bloom = 0;
+    this.tree.bloom = 0; this.sink = -1; this.tree.group.position.set(0, 0, 0); this.tree.group.visible = true;
     this.tree.group.scale.setScalar(1);
     this.treeBloom = 0;
   }
@@ -183,7 +183,11 @@ export class Shrine {
   }
 
   openGate() { this.gateOpen = true; }
-  bloomTree() { this.treeBloom = 0.0001; }
+  bloomTree() { this.treeBloom = 0.0001; this.sink = -1; this.tree.group.position.y = 0; this.tree.group.visible = true; }
+  /** The ground takes the tree: it goes down whole, shuddering. */
+  sinkTree() { this.sink = 0; }
+  hideTree() { this.sink = 1; this.tree.group.visible = false; }
+  private sink = -1;
 
   update(dt: number, time: number) {
     for (const b of this.beacons) {
@@ -202,6 +206,11 @@ export class Shrine {
       this.treeBloom = Math.min(1, this.treeBloom + dt * 0.6);
       this.tree.bloom = this.treeBloom;
       this.tree.group.scale.setScalar(1 + Math.sin(this.treeBloom * Math.PI) * 0.08 + this.treeBloom * 0.06);
+    }
+    if (this.sink >= 0 && this.sink < 1) {
+      this.sink = Math.min(1, this.sink + dt * 0.4);
+      this.tree.group.position.set(Math.sin(time * 47) * 0.12, -this.sink * this.sink * 34, Math.cos(time * 39) * 0.12);
+      if (this.sink >= 1) this.tree.group.visible = false;
     }
     this.tree.update(dt, time);
     beamTime.value = time;

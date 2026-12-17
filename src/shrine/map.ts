@@ -369,6 +369,8 @@ export interface Ground {
 export class ShrineMap implements Ground {
   tiles: Tile[] = [];
   restored = 0;
+  /** The vine gate south of the tree; it stands in the way of the last fight's camera. */
+  arch: THREE.Object3D[] = [];
   bridgeOpen = false;
   onRestored: (t: Tile) => void = () => {};
   private N = Math.ceil(52 / TILE);
@@ -411,7 +413,7 @@ export class ShrineMap implements Ground {
       p.castShadow = p.receiveShadow = true;
       scene.add(p);
     }
-    buildVineGate(scene, 0, 15);
+    this.arch = buildVineGate(scene, 0, 15);
     // Bridge planks (hidden below until raised).
     this.bridge = new THREE.Group();
     const plank = new THREE.MeshStandardMaterial({ color: 0x5f4a36, roughness: 0.95, flatShading: true });

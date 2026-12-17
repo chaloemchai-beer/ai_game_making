@@ -65,3 +65,34 @@ export function bloomScene(on: { stir(): void; bloom(): void; heal(): void }, do
     lines: [[1, 'The Blight lets go.'], [5.6, 'And the Reach draws breath.']], done,
   };
 }
+
+/** The slain Core melts and runs into the tree; the land splits, the tree goes under, and what comes up is both. */
+export function fuseScene(c: At, on: { melt(): void; climb(): void; split(): void; sink(): void; rise(): void; roar(): void }, done: () => void): CineScene {
+  const l = Math.hypot(c.x, c.z) || 1, ux = l > 1 ? c.x / l : 0, uz = l > 1 ? c.z / l : 1;
+  const by = (out: number, side: number, y: number): P => [c.x + ux * out + uz * side, y, c.z + uz * out - ux * side];
+  return {
+    shots: [
+      { dur: 2.2, from: by(9.5, 3.4, 3.6), to: by(8, 2.6, 2.3), look: by(0, 0, 1.2), lookTo: by(-1, 0, 0.5), fov: [52, 46] },
+      { dur: 2, from: [7, 1.5, 17], to: [5, 1.2, 13.5], look: [0, 2, 0], lookTo: [0, 15, 0], fov: [64, 74] },
+      { dur: 2.8, from: [10, 2.6, 17], to: [7, 6.5, 19.5], look: [0, 1, 4], lookTo: [0, 0, 5], fov: [66, 76], clear: 1.4 },
+      { dur: 3.2, from: [5, 1.5, 24], to: [2, 1.3, 27], look: [0, 1.5, 0], lookTo: [0, 10, 0], fov: [72, 80] },
+      { dur: 2.8, from: [5, 8.5, 18], to: [3, 10, 14], look: [0, 10.5, 2], lookTo: [0, 11, 2], fov: [56, 48] },
+    ],
+    cues: [[0.05, on.melt], [2.4, on.climb], [4.2, on.split], [5.1, on.sink], [7, on.rise], [10.3, on.roar]],
+    lines: [[0.5, 'The Core does not die. It runs home.'], [4.4, 'The oldest thing in the Reach wakes wrong.'], [7.2, '']], done,
+  };
+}
+
+/** The blow has landed: light cracks it open, it lifts its face, and goes to motes while the land closes. `a`: the way it faces. */
+export function fallScene(a: number, on: { crack(): void; blaze(): void; scatter(): void }, done: () => void): CineScene {
+  const fx = Math.sin(a), fz = Math.cos(a), at = (out: number, side: number, y: number): P => [fx * out + fz * side, y, fz * out - fx * side];
+  return {
+    shots: [
+      { dur: 2.6, from: at(22, 4.5, 1.5), to: at(25, 5.5, 1.4), look: [0, 5, 0], lookTo: [0, 10, 0], fov: [66, 74] },
+      { dur: 2.4, from: at(15, 4, 8.5), to: at(12, 2.6, 10), look: at(1, 0, 9.5), lookTo: at(0, 0, 12), fov: [56, 46] },
+      { dur: 4, from: at(32, 10, 12), to: at(44, 15, 25), look: [0, 8, 0], lookTo: [0, 7, 0], fov: [56, 58], clear: 1.6 },
+    ],
+    cues: [[0.1, on.crack], [2.7, on.blaze], [5, on.scatter]],
+    lines: [[0.9, 'Under the rot, the wood was still listening.'], [5.6, 'It remembers the sun.']], done,
+  };
+}
