@@ -229,7 +229,7 @@ export class VillageZone implements Zone {
     g.setAttribute('aP', new THREE.InstancedBufferAttribute(new Float32Array(halos.flat()), 4));
     const m = new THREE.Mesh(g, new THREE.ShaderMaterial({
       uniforms: { uMap: { value: haloTexture() }, uT: this.clock }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-      vertexShader: 'attribute vec4 aP; uniform float uT; varying vec2 vU; varying vec3 vC; void main(){ vU = uv; vec4 mv = modelViewMatrix * vec4(aP.xyz, 1.0); mv.xy += position.xy * abs(aP.w); mv.z += 0.25; vC = (aP.w < 0.0 ? vec3(0.12, 0.55, 0.5) : vec3(0.62, 0.34, 0.11)) * (0.92 + 0.08 * sin(uT * 7.0 + aP.x * 9.0) * sin(uT * 3.1 + aP.z)); gl_Position = projectionMatrix * mv; }',
+      vertexShader: 'attribute vec4 aP; uniform float uT; varying vec2 vU; varying vec3 vC; void main(){ vU = uv; vec4 mv = modelViewMatrix * vec4(aP.xyz, 1.0); mv.xy += position.xy * abs(aP.w); mv.z += 0.25; vC = (aP.w < 0.0 ? vec3(0.12, 0.55, 0.5) : vec3(0.62, 0.34, 0.11)) * (0.95 + 0.05 * sin(uT * 2.1 + aP.x * 9.0)); gl_Position = projectionMatrix * mv; }',
       fragmentShader: 'uniform sampler2D uMap; varying vec2 vU; varying vec3 vC; void main(){ gl_FragColor = vec4(vC * texture2D(uMap, vU).a, 1.0); }',
     }));
     m.frustumCulled = false; this.land.add(m);

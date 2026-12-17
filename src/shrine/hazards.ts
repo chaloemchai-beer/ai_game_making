@@ -81,7 +81,7 @@ export class Hazards {
         fragmentShader: `uniform float uA, uT; varying vec2 vUv; float h(vec2 p){ p.x = mod(p.x, 64.0); p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
           float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
           void main(){ float q = n(vec2(vUv.x * 64.0, vUv.y * 2.4 - uT * 3.4)) * 0.65 + n(vec2(vUv.x * 192.0, vUv.y * 5.0 - uT * 6.0)) * 0.35, f = smoothstep(0.0, 0.45, 1.05 - vUv.y * 1.25 - q * 0.85);
-            vec3 c = mix(vec3(0.22, 0.02, 0.42), vec3(0.95, 0.45, 1.0), smoothstep(0.35, 1.0, f) * (1.0 - vUv.y)) + vec3(1.0, 0.8, 1.0) * pow(1.0 - vUv.y, 14.0); gl_FragColor = vec4(c * f, f * uA); }`,
+            vec3 c = mix(vec3(0.22, 0.02, 0.42), vec3(0.95, 0.45, 1.0), smoothstep(0.35, 1.0, f) * (1.0 - vUv.y)) + vec3(1.0, 0.8, 1.0) * pow(clamp(1.0 - vUv.y, 0.0, 1.0), 14.0); gl_FragColor = vec4(c * f, f * uA); }`,
       });
       const mesh = new THREE.Mesh(ring, mat); mesh.visible = false; scene.add(mesh);
       this.waves.push({ x: 0, z: 0, r: -1, max: 1, done: true, hit: () => {}, mesh });

@@ -75,7 +75,7 @@ export class Mirrormere {
       vertexShader: 'varying vec3 vN, vV, vP; varying vec2 vUv; void main(){ vUv = uv; vP = position; vN = normalize(normalMatrix * normal); vec4 mv = modelViewMatrix * vec4(position, 1.0); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }',
       fragmentShader: `uniform float uT, uK; varying vec3 vN, vV, vP; varying vec2 vUv; ${NOISE_GLSL} void main(){ ${body} }`,
     });
-    const hm = new THREE.ShaderMaterial(fres(`float f = pow(1.0 - abs(dot(vN, vV)), 2.2), n = dFbm(vP.xy * 2.2 + vec2(uT * 0.25, -uT * 0.4)) * 0.6 + dFbm(vP.zy * 2.6 - uT * 0.3) * 0.4;
+    const hm = new THREE.ShaderMaterial(fres(`float f = pow(1.0 - min(1.0, abs(dot(vN, vV))), 2.2), n = dFbm(vP.xy * 2.2 + vec2(uT * 0.25, -uT * 0.4)) * 0.6 + dFbm(vP.zy * 2.6 - uT * 0.3) * 0.4;
       vec3 c = mix(vec3(0.03, 0.26, 0.42), vec3(0.25, 0.85, 0.95), smoothstep(0.35, 0.7, n)) + vec3(0.6, 0.95, 1.0) * f * 1.1 + smoothstep(0.66, 0.74, n) * 0.5;
       gl_FragColor = vec4(c * (0.8 + uK * 0.5), 0.72 + f * 0.28);`));
     useNoise(hm);
@@ -122,10 +122,10 @@ export class Mirrormere {
           float n1 = dFbm(f1), n2 = dFbm(f2), n = n1 * 0.6 + n2 * 0.4;
           vec2 g = vec2(dFbm(f1 + vec2(0.35, 0.0)) - n1, dFbm(f1 + vec2(0.0, 0.35)) - n1) * 1.6 + vec2(dNoise(f2 * 2.0 + 0.4) - n2, dNoise(f2 * 2.0 + 9.0) - n2) * 0.35;
           vec3 N = normalize(vec3(-g.x, 1.0, -g.y)), I = normalize(vW - cameraPosition), R = reflect(I, N);
-          float fr = 0.06 + 0.94 * pow(1.0 - max(0.0, dot(-I, N)), 4.0);
+          float fr = 0.06 + 0.94 * pow(1.0 - clamp(dot(-I, N), 0.0, 1.0), 4.0);
           vec3 deep = mix(vec3(0.045, 0.12, 0.17), vec3(0.01, 0.2, 0.34), uK), shal = mix(vec3(0.10, 0.26, 0.31), vec3(0.06, 0.55, 0.62), uK);
           vec3 c = mix(deep, shal, smoothstep(0.36, 0.72, n));
-          float net = pow(1.0 - abs(dFbm(p * 1.1 + g * 2.0 + uT * 0.1) * 2.0 - 1.0), 7.0);
+          float net = pow(max(0.0, 1.0 - abs(dFbm(p * 1.1 + g * 2.0 + uT * 0.1) * 2.0 - 1.0)), 7.0);
           c += vec3(0.25, 0.6, 0.6) * net * (0.12 + 0.2 * uK);
           c = mix(c, mix(uSky, vec3(0.45, 0.72, 0.95), 0.35 * uK) * (0.75 + 0.4 * max(0.0, R.y)), fr * 0.75);
           c += vec3(1.0, 0.92, 0.75) * pow(max(0.0, dot(R, normalize(vec3(18.0, 34.0, 14.0)))), 180.0) * 2.2;

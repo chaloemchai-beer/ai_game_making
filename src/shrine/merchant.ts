@@ -139,7 +139,7 @@ export class Merchant {
   /** Breathes, watches Wren, and holds out a hand when they come close. */
   update(dt: number, t: number, kp: { x: number; z: number }) {
     const dx = kp.x - this.obj.position.x, dz = kp.z - this.obj.position.z, d = Math.hypot(dx, dz);
-    this.lamp.intensity = 15 + Math.sin(t * 9) * 1.1 + Math.sin(t * 23) * 0.7;
+    this.lamp.intensity = 15 + Math.sin(t * 2.3) * 0.5 + Math.sin(t * 3.7) * 0.3;
     this.show(dt, t);
     this.near += ((d < 4.5 ? 1 : 0) - this.near) * Math.min(1, dt * 4);
     const to = d < 9 ? Math.atan2(dx, dz) : this.face, off = Math.max(-0.9, Math.min(0.9, Math.atan2(Math.sin(to - this.face), Math.cos(to - this.face))));

@@ -12,6 +12,8 @@ import { WildGrass } from './wildgrass';
 import { Landmarks } from './landmarks';
 import { Atmosphere } from './mood';
 
+/** Colour the haze takes when lightning shows far behind it. */
+const BOLT = new THREE.Color(0x8f7fc4);
 const CLUMPS_PER_TILE = 8;
 /** Tile grass is cut into blocks this wide (plan units), so only what is near gets drawn and updated. */
 const BLOCK = 13;
@@ -231,7 +233,6 @@ const GradeShader = {
         float vein = 1.0 - smoothstep(0.0, 0.045 + 0.05 * rim, abs(dFbm(q * 2.3 + dNoise(q * 3.0 + uT * 0.02) * 0.35) - 0.5));
         float creep = smoothstep(0.98 - 0.2 * uDread - 0.035 * beat, 1.04, rim + (dNoise(q * 3.4) - 0.5) * 0.3);
         c *= 1.0 - uDread * (0.34 * smoothstep(0.32, 0.85, d) + creep * (0.35 + 0.6 * vein));
-        c += (h1(dot(floor(vUv * vec2(900.0 * uAsp, 900.0)), vec2(0.0127, 0.0783)) + fract(uT) * 7.0) - 0.5) * 0.028 * uDread;
       }
       c = mix(c, vec3(0.42, 0.02, 0.03), uHurt * smoothstep(0.32, 0.85, d) * 0.75);
       if (uInk != 0.0) { // impact frame: two tones and radial ink strokes
@@ -389,10 +390,11 @@ export class Visuals {
     this.air.update(dt, t, x, z, k);
     (this.scene.background as THREE.Color).copy(this.air.dead).lerp(this.air.live, k);
     const fog = this.scene.fog as THREE.Fog;
+    if (this.air.flash > 0.01) (this.scene.background as THREE.Color).lerp(BOLT, this.air.flash * 0.14);
     fog.color.copy(this.scene.background as THREE.Color);
     fog.near = THREE.MathUtils.lerp(this.air.near, this.air.near + 30, k) * (this.vista > 1 ? 1.5 : 1);
     fog.far = THREE.MathUtils.lerp(this.air.far, this.air.far + 50, k) * this.view * this.vista;
-    this.grade.uniforms.uRestore.value = k; this.grade.uniforms.uDread.value = this.vista > 1 ? this.dreadTo * 0.5 : this.dreadTo; this.grade.uniforms.uT.value = t % 1000;
+    this.grade.uniforms.uRestore.value = k; { const u = this.grade.uniforms.uDread; u.value += ((this.vista > 1 ? this.dreadTo * 0.5 : this.dreadTo) - u.value) * Math.min(1, dt * 3); } this.grade.uniforms.uT.value = t % 1000;
     this.grass.update(t, x / S, z / S, (Math.min(fog.far, 78) * this.view) / S);
     this.forest.update(t, k, x, z, (fog.far + 12) * Math.min(1, this.view));
     this.wild.update(x, z);

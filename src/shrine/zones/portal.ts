@@ -118,7 +118,7 @@ export class Portal {
       this.beam = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.75, H, 16, 1, true).translate(0, H / 2 + 4.6, 0), new THREE.ShaderMaterial({
         uniforms: { uT: time }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
         vertexShader: 'varying float vY; varying vec3 vN, vV; void main(){ vY = uv.y; vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalMatrix * normal; vV = -mv.xyz; gl_Position = projectionMatrix * mv; }',
-        fragmentShader: 'varying float vY; varying vec3 vN, vV; uniform float uT; void main(){ float e = pow(abs(dot(normalize(vN), normalize(vV))), 2.0); gl_FragColor = vec4(vec3(1.0, 0.68, 0.26) * e * smoothstep(0.0, 0.05, vY) * pow(1.0 - vY, 1.3) * (0.42 + 0.06 * sin(uT * 1.7 - vY * 30.0)), 1.0); }',
+        fragmentShader: 'varying float vY; varying vec3 vN, vV; uniform float uT; void main(){ float e = pow(abs(dot(normalize(vN), normalize(vV))), 2.0); gl_FragColor = vec4(vec3(1.0, 0.68, 0.26) * e * smoothstep(0.0, 0.05, vY) * pow(clamp(1.0 - vY, 0.0, 1.0), 1.3) * (0.42 + 0.06 * sin(uT * 1.7 - vY * 30.0)), 1.0); }',
       }));
       g.add(this.beam);
     }

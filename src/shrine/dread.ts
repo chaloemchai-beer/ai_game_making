@@ -15,8 +15,8 @@ export const DREAD = {
   seed: 26,
   /** Eyes: pairs kept, how far off they open (metres), and how near Wren may come before they close. */
   eyes: 7, eyeFrom: 17, eyeTo: 34, eyeShy: 12,
-  /** Seconds between flickers of far lightning at full dread. */
-  flash: [9, 22],
+  /** Far lightning: seconds between glows, and how long one takes to swell and fade. Slow, so it never strobes. */
+  flash: [24, 50], glow: 1.9,
 };
 
 const AROUND: [number, number][] = [[0, 0], [4, 0], [-4, 0], [0, 4], [0, -4], [8, 8], [-8, 8], [8, -8], [-8, -8]];
@@ -37,7 +37,7 @@ export class Dread {
   flash = 0;
   /** Called when lightning shows, with its strength. */
   onFlash: (k: number) => void = () => {};
-  /** Steady light instead of flicker, for players who turn flashes off. */
+  /** No lightning at all, for players who turn flashes off. */
   calm = false;
   /** The seed Wren carries gives a little warm light when the dark closes in, so she and what comes at her stay readable. */
   private seed = new THREE.PointLight(0xffc98a, 0, 11, 1.5);
@@ -108,9 +108,9 @@ export class Dread {
 
   private lightning(dt: number) {
     this.flashAge += dt;
-    if (this.k > 0.55 && (this.flashT -= dt) <= 0) { const [a, b] = DREAD.flash; this.flashT = a + Math.random() * (b - a); this.flashAge = 0; this.onFlash(this.k); }
-    const t = this.flashAge;
-    this.flash = t > 1.2 ? 0 : (this.calm ? Math.sin(Math.min(1, t / 1.2) * Math.PI) * 0.35 : Math.exp(-t * 9) + 0.75 * Math.exp(-((t - 0.24) ** 2) * 160) + 0.3 * Math.exp(-Math.max(0, t - 0.3) * 5) * (t > 0.3 ? 1 : 0)) * this.k;
+    if (!this.calm && this.k > 0.55 && (this.flashT -= dt) <= 0) { const [a, b] = DREAD.flash; this.flashT = a + Math.random() * (b - a); this.flashAge = 0; this.onFlash(this.k); }
+    const t = this.flashAge / DREAD.glow;
+    this.flash = t >= 1 || this.calm ? 0 : Math.sin(Math.sqrt(t) * Math.PI) ** 2 * this.k;
   }
 
   reset() { this.k = 0; this.flash = 0; this.seed.intensity = 0; for (const e of this.eyes) e.life = 0; this.mesh.visible = false; }
