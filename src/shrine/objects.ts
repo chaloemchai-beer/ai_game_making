@@ -77,6 +77,7 @@ export class Shrine {
     rune.rotation.x = -Math.PI / 2;
     this.block.add(rune);
     this.block.castShadow = true;
+    this.block.position.set(SPOTS.block.x, 0.57, SPOTS.block.z); // beside the plate from the start, not under the tree
     scene.add(plate, this.block);
 
     for (const [r, h] of [[5.6, 7], [6.3, 6], [7.0, 4.2]]) {
@@ -158,11 +159,12 @@ export class Shrine {
     if (d < minD && d > 0.001) {
       const push = minD - d;
       const nx = b.x + (dx / d) * push, nz = b.z + (dz / d) * push;
-      const ok = map.walkable(nx, nz) && (this.gateOpen || Math.hypot(nx, nz) > 7.2 * S);
-      if (ok) { b.x = nx; b.z = nz; } else { kp.x -= (dx / d) * push; kp.z -= (dz / d) * push; }
+      const ok = (x: number, z: number) => map.walkable(x, z) && (this.gateOpen || Math.hypot(x, z) > 7.2 * S);
+      // Against a wall it slides along it instead of sticking, so it can never be wedged for good.
+      if (ok(nx, nz)) { b.x = nx; b.z = nz; } else if (ok(nx, b.z)) b.x = nx; else if (ok(b.x, nz)) b.z = nz; else { kp.x -= (dx / d) * push; kp.z -= (dz / d) * push; }
     }
     at.set(b.x / S, 0.57, b.z / S);
-    if (Math.hypot(b.x - SPOTS.plate.x * S, b.z) < 1.3) {
+    if (Math.hypot(b.x - SPOTS.plate.x * S, b.z) < 1.9) { // near enough: it slides home onto the plate
       at.set(SPOTS.plate.x, 0.57, 0);
       this.plateDone = true;
       this.plateMat.emissive.setHex(0x40ff80);

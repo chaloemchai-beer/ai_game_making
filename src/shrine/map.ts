@@ -10,8 +10,12 @@ import { stoneMaterial, stoneGeometry, barkMaterial, leafMaterial, shrubGeometry
  */
 export const S = 1.6;
 export const W = (p: { x: number; z: number }) => ({ x: p.x * S, z: p.z * S });
-/** Ground height in world metres. */
-export const groundY = (x: number, z: number) => groundHeight(x / S, z / S) * S;
+/** Ground height in world metres. Once the bridge is up its deck is the ground over the ravine. */
+let deck = false;
+export const groundY = (x: number, z: number) => {
+  const px = x / S, pz = z / S, h = groundHeight(px, pz) * S;
+  return deck && px > GAP.x0 - 0.6 && px < GAP.x1 + 0.6 && Math.abs(pz) < 2.1 ? Math.max(h, 0.01) : h;
+};
 export const TILE = 1;
 const BLIGHT = new THREE.Color(0x4b4552);
 const GREEN = new THREE.Color(0x62c24a);
@@ -443,7 +447,7 @@ export class ShrineMap implements Ground {
   canFall(x: number, z: number) { return inRavine(x / S, z / S) && !this.walkable(x, z); }
 
   private bridgeT = 0;
-  openBridge() { this.bridgeOpen = true; this.bridge.visible = true; this.bridgeT = 0; }
+  openBridge() { this.bridgeOpen = deck = true; this.bridge.visible = true; this.bridgeT = 0; }
 
   private paint(i: number) {
     const t = this.tiles[i];
@@ -543,7 +547,7 @@ export class ShrineMap implements Ground {
     this.sprouts.clear();
     for (const t of this.tiles) t.health = 0;
     this.restoreCircle(SPOTS.start.x * S, SPOTS.start.z * S, 6.6 * S);
-    this.bridgeOpen = false;
+    this.bridgeOpen = deck = false;
     this.bridge.visible = false;
   }
 }
